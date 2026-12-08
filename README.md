@@ -47,13 +47,16 @@ CoinGecko verisi gösterilen her yerde CoinGecko'ya atıf yapılır.
 
 ## Kurulum
 
-1. Repoyu klonla.
-2. `.env.example` dosyasını `.env` olarak kopyala ve kendi değerlerini gir (gerçek key'ler repoya girmez).
-3. Proxy'yi başlat (API key'leri yalnızca proxy'de durur, APK'da key yoktur).
-4. Uygulamayı Android Studio ile derle ya da hazır APK'yı kur.
-5. Emülatöre Phantom ya da Fake Wallet kur ve MWA ile bağlan.
+Hızlı başlangıç (~15 dk):
 
-_Ayrıntılı adımlar kod tamamlandıkça eklenecek._
+```bash
+npm run install:all
+npm run doctor
+cp app/.env.example app/.env
+```
+
+- Yalnızca uygulama geliştirme için `app/.env` içinde yayındaki proxy kullanılabilir (`https://proxy-murex-pi.vercel.app`); API key gerekmez.
+- Yerel proxy + Android emülatör (Fake Wallet / Phantom + MWA), `http://10.0.2.2:8787` bağlantısı, kendi API key'lerini alma ve sık karşılaşılan hatalar için ayrıntılı rehber: **[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)**.
 
 ## Test ortamı
 
@@ -63,5 +66,8 @@ Phantom ve Fake Wallet ile Android emülatöründe test edildi. MWA standart old
 
 ## Dokümanlar
 
+- [DEVELOPMENT.md](docs/DEVELOPMENT.md): yerel kurulum, emülatör, MWA cüzdan ve sorun giderme
+- [TEAM.md](docs/TEAM.md): ekip iş akışı, modül haritası ve hız sınırları
+- [DEPLOY.md](docs/DEPLOY.md): proxy (Vercel) ve Release APK dağıtımı
 - [TECHNICAL.md](docs/TECHNICAL.md): mimari ve ödeme akışı
 - [TODO.md](docs/TODO.md): yapılacaklar listesi

@@ -50,10 +50,10 @@ docs/     TECHNICAL.md, TODO.md, proxy API sözleşmesi
 
 ## Komutlar
 
-<!-- Prompt 2–5'ten sonra gerçek komutlarla doldur -->
+- Kök: `npm run install:all` · `npm run doctor` · `npm run dev:proxy` · `npm run dev:app` · `npm run typecheck` · `npm run lint` · `npm test`
 - Proxy: `cd proxy && npm install && npm run dev` · typecheck: `npm run typecheck` · lint: `npm run lint` · test: `npm test` · build: `npm run build` · start: `npm start`
 - App: `cd app && npm install && npm run dev` · typecheck: `npx tsc --noEmit` · lint: `npm run lint:check` · test: `npm test` · android build: `npm run android:build` (cihaz/emülatör: `npm run android`)
-- CI: `.github/workflows/ci.yml`
+- CI: `.github/workflows/ci.yml` · Release APK: `.github/workflows/release.yml`
 
 ## Çalışma şekli
 
