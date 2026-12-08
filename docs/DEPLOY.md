@@ -1,6 +1,6 @@
 # Proxy Deployment Guide (Vercel)
 
-The `proxy/` service is a Hono + TypeScript backend deployed to **Vercel (Hobby plan)** using Vercel's native zero-config Hono framework support (`proxy/src/index.ts` exports the `Hono` app instance as the default export, reusing `createApp` from `proxy/src/app.ts`).
+The `proxy/` service is a Hono + TypeScript backend deployed to **Vercel (Hobby plan)** using Vercel's native zero-config Hono framework support (`proxy/src/index.ts` exports the `Hono` app instance as the default export, reusing `createApp` from `proxy/src/create-app.ts`). Do not add other files named `app.ts`, `index.ts` or `server.ts` under `proxy/src`: Vercel treats them as entrypoints and may pick the wrong one.
 
 Local development (`cd proxy && npm run dev` / `npm start`) continues to run on Node.js via `proxy/src/local.ts` (`@hono/node-server` + `dotenv`).
 

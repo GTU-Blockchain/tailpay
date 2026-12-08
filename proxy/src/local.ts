@@ -1,7 +1,7 @@
 import 'dotenv/config'
 import { serve } from '@hono/node-server'
 import { getConnInfo } from '@hono/node-server/conninfo'
-import { createApp } from './app.js'
+import { createApp } from './create-app.js'
 import { loadConfig } from './config.js'
 import { defaultClientIpResolver } from './rate-limit.js'
 
