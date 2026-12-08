@@ -82,5 +82,6 @@ export function createSeekerWalletMock({
     sendTransactions: vi.fn((_instructions: Instruction[]) => Promise.resolve('SignatureFromMockedWallet')),
     signIn: vi.fn(),
     signMessages: vi.fn((_message: Uint8Array) => Promise.resolve([])),
+    signTransactions: vi.fn((payloads: Uint8Array[]) => Promise.resolve(payloads)),
   }
 }

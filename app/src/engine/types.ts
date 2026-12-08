@@ -1,0 +1,52 @@
+/**
+ * Token evaluation engine types (docs/TECHNICAL.md "Değerlendirme motoru").
+ */
+
+export type RiskLabel = 'green' | 'yellow' | 'red'
+
+export interface TokenScore {
+  mint: string
+  symbol: string
+  /**
+   * Estimated total USD cost to complete the payment using this token
+   * (quoted input token amount * CoinGecko reference price).
+   * `null` when the token is locked, unquotable, or cannot fit in a single transaction.
+   */
+  paymentCost: number | null
+  /** Confidence in the CoinGecko reference price (0..1). */
+  referenceConfidence: number
+  /** Traffic-light summary: green (good), yellow (caution), red (unquotable/locked/high risk). */
+  riskLabel: RiskLabel
+  /** Factual human-readable reasons shown on screen; the user always makes the final decision. */
+  reasons: string[]
+  /** Locked tokens (e.g. SOL, wSOL, SKR) are never recommended for spending. */
+  locked: boolean
+}
+
+export interface WalletTokenHolding {
+  mint: string
+  symbol: string
+  name: string
+  decimals: number
+  /** Balance in UI units (e.g. 12.5 WIF). */
+  uiBalance: number
+  /** True for native SOL pseudo-entry. */
+  isNativeSol?: boolean
+}
+
+export interface TokenMarketSnapshot {
+  priceUsd: number | null
+  liquidityUsd: number | null
+  volume24hUsd: number | null
+  priceChange24hPct: number | null
+  coingeckoListed: boolean
+  poolAgeDays?: number | null
+}
+
+export interface RankTokensInput {
+  holdings: WalletTokenHolding[]
+  /** Target payment amount in USD / USDC. */
+  targetAmountUsd: number
+  /** Optional CoinGecko market snapshots keyed by mint. */
+  marketByMint?: Record<string, TokenMarketSnapshot>
+}
