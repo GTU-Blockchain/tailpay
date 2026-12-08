@@ -66,7 +66,7 @@ export function createSeekerWalletMock({
 
   return {
     account: account === undefined ? { address: TEST_ADDRESS, label: 'Test Wallet' } : account,
-    chain: 'solana:devnet',
+    chain: 'solana:mainnet',
     client: {
       rpc: {
         getBalance: vi.fn((_address: Address) => ({ send: send('getBalance', { value: balance }) })),
@@ -78,7 +78,7 @@ export function createSeekerWalletMock({
     },
     connect: vi.fn(() => Promise.resolve({ address: TEST_ADDRESS, label: 'Test Wallet' })),
     disconnect: vi.fn(),
-    identity: { name: 'app', uri: 'https://example.com' },
+    identity: { name: 'Tap & Swap Pay', uri: 'https://github.com/GTU-Blockchain/tap-swap-pay' },
     sendTransactions: vi.fn((_instructions: Instruction[]) => Promise.resolve('SignatureFromMockedWallet')),
     signIn: vi.fn(),
     signMessages: vi.fn((_message: Uint8Array) => Promise.resolve([])),
