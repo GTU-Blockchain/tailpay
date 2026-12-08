@@ -18,6 +18,10 @@ The repo skeleton, the deployed proxy, and CI are already in place, so neither o
 
 ### Nazan's tasks (in order)
 
+> [!IMPORTANT]
+> **Nazan, please complete this first:** add the selected token's real `decimals` and `priceUsd` to [`app/src/state/pay-flow-context.tsx`](../app/src/state/pay-flow-context.tsx) and set them in `app/app/pay/tokens.tsx`.
+> The confirm screen still reads both from mock data, so Uğur cannot make a real payment until this is done. It can be its own small PR, ahead of the rest of task 1. Look for `TODO(Nazan)` in the code.
+
 Start here: follow [`docs/DEVELOPMENT.md`](./DEVELOPMENT.md) to set up the emulator, then read "Değerlendirme motoru" in [`docs/TECHNICAL.md`](./TECHNICAL.md). The ranking code is in `app/src/engine/rankTokens.ts`, where the unfinished parts are marked `STUB`.
 
 1. [ ] Read real wallet balances through the proxy `/rpc` and replace `MOCK_WALLET_HOLDINGS` / `MOCK_MARKET_SNAPSHOTS` with live data on the token screen

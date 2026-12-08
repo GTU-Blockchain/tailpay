@@ -14,7 +14,13 @@ export interface PayFlowContextValue {
   /** Parsed Solana Pay transfer request from the QR / pasted URL. */
   parsedRequest: SolanaPayTransferRequest | null
   setParsedRequest: (request: SolanaPayTransferRequest | null) => void
-  /** User-selected token from the ranked token list. */
+  /**
+   * User-selected token from the ranked token list.
+   *
+   * TODO(Nazan): COMPLETE THIS FIRST. Uğur's payment work is blocked on it.
+   * Add the selected token's real `decimals` and `priceUsd` here and set them in `app/app/pay/tokens.tsx`.
+   * `confirm.tsx` still reads both from mock data, so real payments cannot work until this is done.
+   */
   selectedToken: TokenScore | null
   setSelectedToken: (token: TokenScore | null) => void
   /** Last payment execution result (simulation or live). */
