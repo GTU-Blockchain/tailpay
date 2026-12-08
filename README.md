@@ -19,12 +19,17 @@ Solana Pay ile ödeme yapmak için elinde tam olarak istenen token'dan (genelde 
 
 ## Ekran görüntüleri
 
-_Yakında (2–4 ekran görüntüsü ya da GIF)._
+> **[PLACEHOLDER — Teslimden önce 2–4 ekran görüntüsü ya da GIF eklenecek]**
+>
+> - `[TODO: Ekran görüntüsü 1 — Ana ekran / Solana Pay QR okutma]`
+> - `[TODO: Ekran görüntüsü 2 — CoinGecko maliyet ve risk etiketli token sıralaması]`
+> - `[TODO: Ekran görüntüsü 3 — Tek imzalı atomik swap + USDC ödeme onay ekranı]`
+> - `[TODO: Ekran görüntüsü 4 — Para iste QR ekranı ve findReference "Ödendi" doğrulaması]`
 
 ## Demo
 
-- APK: _yakında_
-- Demo videosu (≤3 dk): _yakında_
+- **APK (GitHub Release):** `[PLACEHOLDER — İmzalı release APK linki eklenecek]` ([GitHub Releases](https://github.com/GTU-Blockchain/tap-swap-pay/releases))
+- **Demo videosu (≤3 dk):** `[PLACEHOLDER — Herkese açık ≤3 dk demo video linki eklenecek]`
 
 ## How CoinGecko API is used
 
@@ -35,7 +40,7 @@ CoinGecko verisi önerinin kendisidir:
 - **Risk etiketi:** Likidite, 24 saatlik hacim, havuz yaşı, 24s/7g trend ve listelenme durumu onchain havuz verisinden okunur (ör. "havuz bu sabah açılmış, 1,3k $ likidite, −%20").
 - **Fiat kuru:** "Para iste" ekranında USD / EUR / TRY tutarı USDC'ye çevrilir.
 
-CoinGecko verisi gösterilen her yerde CoinGecko'ya atıf yapılır.
+CoinGecko verisi gösterilen her yerde CoinGecko'ya atıf yapılır. Fiyat, onchain havuz ve kur verileri [CoinGecko](https://www.coingecko.com) tarafından sağlanır (*Powered by CoinGecko*).
 
 ## How Solana Mobile is used
 
@@ -53,8 +58,11 @@ Hızlı başlangıç (~15 dk):
 npm run install:all
 npm run doctor
 cp app/.env.example app/.env
+# Yerel proxy çalıştırmak istersen (isteğe bağlı, kendi API key'lerinle):
+cp proxy/.env.example proxy/.env
 ```
 
+- Her iki `.env.example` dosyası da yalnızca örnek yapılandırma içerir; repoda gerçek API key ya da sır bulunmaz.
 - Yalnızca uygulama geliştirme için `app/.env` içinde yayındaki proxy kullanılabilir (`https://proxy-murex-pi.vercel.app`); API key gerekmez.
 - Yerel proxy + Android emülatör (Fake Wallet / Phantom + MWA), `http://10.0.2.2:8787` bağlantısı, kendi API key'lerini alma ve sık karşılaşılan hatalar için ayrıntılı rehber: **[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)**.
 
@@ -66,8 +74,13 @@ Phantom ve Fake Wallet ile Android emülatöründe test edildi. MWA standart old
 
 ## Dokümanlar
 
+- [CONTRIBUTING.md](CONTRIBUTING.md): katkı rehberi, dal/PR akışı, `CLAUDE.md` ve gizli anahtar kuralları
 - [DEVELOPMENT.md](docs/DEVELOPMENT.md): yerel kurulum, emülatör, MWA cüzdan ve sorun giderme
 - [TEAM.md](docs/TEAM.md): ekip iş akışı, modül haritası ve hız sınırları
 - [DEPLOY.md](docs/DEPLOY.md): proxy (Vercel) ve Release APK dağıtımı
 - [TECHNICAL.md](docs/TECHNICAL.md): mimari ve ödeme akışı
 - [TODO.md](docs/TODO.md): yapılacaklar listesi
+
+---
+
+License: MIT ([LICENSE](LICENSE))
