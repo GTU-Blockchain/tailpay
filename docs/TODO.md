@@ -5,12 +5,12 @@ Görevi alan yanına adını yazar, bitince kutuyu işaretler. Teslim: **15 Aral
 **Asla kesilmeyecekler:** mainnet'te tek işlemde ödeme ve token sıralaması.
 
 ## Kurulum ve hesaplar
-- [ ] Projenin kendi CoinGecko API key'ini al (form 12 Aralık 23:59 UTC'de kapanıyor)
-- [ ] Jupiter API key al
-- [ ] Mainnet RPC key al (Helius ya da QuickNode)
-- [ ] Android Studio + emülatör, emülatöre Phantom ve Fake Wallet
-- [ ] Kod dilini seç, `npx solana-mobile@latest create` ile şablonu oluştur
-- [ ] `.env.example` ekle, `main` dalını koru
+- [x] Projenin kendi CoinGecko API key'ini al (Analyst plan, Vercel'de)
+- [x] Jupiter API key al (ücretsiz plan, 1 istek/sn)
+- [x] Mainnet RPC key al (Helius)
+- [x] Android Studio + emülatör, emülatöre Phantom ve Fake Wallet
+- [x] Kod dilini seç, `npx solana-mobile@latest create` ile şablonu oluştur (`expo-kit-minimal`, TypeScript)
+- [x] `.env.example` ekle, `main` dalını koru (PR + `ci` zorunlu)
 - [ ] Test cüzdanına biraz SOL ve birkaç memecoin koy
 
 ## Doğrulama testleri
@@ -20,19 +20,19 @@ Görevi alan yanına adını yazar, bitince kutuyu işaretler. Teslim: **15 Aral
 - [ ] CoinGecko çağrı bütçesi ölçümü: bir ödeme ekranı kaç çağrı harcıyor
 
 ## Proxy ve altyapı
-- [ ] Proxy iskeleti ve barındırma
-- [ ] CoinGecko ve Jupiter uçları, önbellek, hız sınırı
-- [ ] Proxy ile uygulama arasındaki veri biçimini yazılı sabitle
-- [ ] Proxy'yi yayına al, hata ve zaman aşımı davranışı
-- [ ] CI build ve ilk debug APK
+- [x] Proxy iskeleti ve barındırma (Vercel: https://proxy-murex-pi.vercel.app)
+- [x] CoinGecko ve Jupiter uçları, önbellek, hız sınırı
+- [x] Proxy ile uygulama arasındaki veri biçimini yazılı sabitle (`docs/proxy-api.md`)
+- [x] Proxy'yi yayına al, hata ve zaman aşımı davranışı
+- [x] CI build ve ilk debug APK
 - [ ] İmzalı release APK, temiz emülatöre kurulum testi
 
 ## Öde akışı ve MWA
-- [ ] MWA ile cüzdana bağlanma
+- [x] MWA ile cüzdana bağlanma (Fake Wallet, mainnet; imzalama ödeme akışıyla test edilecek)
 - [ ] Swap + alıcı hesabı + tam tutarda USDC transferi + `reference`, tek imza
 - [ ] Onaydan hemen önce teklif tazeleme
 - [ ] "Üstü" gösterimi
-- [ ] QR okutma, adres yapıştırma, Solana Pay URL ayrıştırma
+- [ ] QR okutma, adres yapıştırma, Solana Pay URL ayrıştırma (ayrıştırıcı + yapıştırma hazır; kamera ile QR okutma eksik)
 - [ ] Sığmayan işlemde `maxAccounts` düşürme
 - [ ] Bölünmüş ödeme, ayrı işlemler (olmalı)
 
@@ -45,7 +45,7 @@ Görevi alan yanına adını yazar, bitince kutuyu işaretler. Teslim: **15 Aral
 - [ ] Gerekirse iki işlemli yedek
 
 ## Arayüz ve Para iste
-- [ ] Ekran akışı taslağı ve tasarım sistemi
+- [ ] Ekran akışı taslağı ve tasarım sistemi (ekran iskeleti mock veriyle hazır; tasarım eksik)
 - [ ] Token kartları
 - [ ] Öde ekranı ve onay ekranı
 - [ ] Para iste: tutar → CoinGecko kuru → Solana Pay QR
