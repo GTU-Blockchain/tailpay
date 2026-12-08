@@ -142,7 +142,7 @@ describe('reset-project', () => {
       await reset(project)
 
       const appConfig = await fs.readFile(path.join(project, 'constants/app-config.ts'), 'utf8')
-      expect(appConfig).toContain('static cluster: SolanaCluster = createSolanaDevnet(')
+      expect(appConfig).toContain('static cluster: SolanaCluster = createSolanaMainnet(')
       expect(appConfig).not.toContain('networks')
       expect(appConfig).not.toContain('createSolanaTestnet')
 
