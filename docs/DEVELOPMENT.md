@@ -176,6 +176,8 @@ npm run dev:app
 
 *(If you add or update native modules, re-run `cd app && npx expo prebuild --clean -p android && npm run android`.)*
 
+> **Package name (`com.gtublockchain.tapswappay`):** The Android package ID changed from the template default `com.anonymous.app` to `com.gtublockchain.tapswappay`. After pulling this change, rebuild and reinstall the dev build once (`cd app && npm run android`, or `npx expo prebuild --clean -p android && npm run android` if `app/android/` already exists locally), and you can uninstall the old `com.anonymous.app` app from your emulator/device (`adb uninstall com.anonymous.app`).
+
 ---
 
 ## 5. Root Commands Reference
