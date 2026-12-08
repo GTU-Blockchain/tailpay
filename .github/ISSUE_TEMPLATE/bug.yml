@@ -1,0 +1,58 @@
+name: Bug Report
+description: Report a bug in the mobile app, proxy, or developer tooling
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! **Never paste `.env` contents, API keys, RPC URLs with keys, private keys, or seed phrases.**
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Mobile App (app/)
+        - Proxy (proxy/)
+        - CI / Tooling
+        - Docs
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Concise description of the bug.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Tap ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What you expected to happen instead.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: |
+        - Device / Emulator: e.g. Seeker / Pixel 9 API 35
+        - Wallet: e.g. Phantom / Fake Wallet / Seed Vault
+        - Proxy: Deployed Vercel / Local
+        - SIMULATE_ONLY / USE_MOCKS: true / false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Paste relevant redacted logs or attach screenshots (no secrets or keys).

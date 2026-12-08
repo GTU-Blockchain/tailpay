@@ -1,0 +1,47 @@
+name: Task
+description: Track a feature, improvement, or docs/TODO.md work item
+body:
+  - type: dropdown
+    id: category
+    attributes:
+      label: TODO Section / Area
+      description: Matches the section labels from docs/TODO.md.
+      options:
+        - setup
+        - test
+        - proxy
+        - payment
+        - engine
+        - ui
+        - submission
+    validations:
+      required: true
+  - type: input
+    id: todo_ref
+    attributes:
+      label: Related docs/TODO.md item
+      placeholder: e.g. Token cards (docs/TODO.md)
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal & scope
+      description: What needs to be built or updated, and any out-of-scope notes.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria & verification
+      placeholder: |
+        - [ ] Behavior implemented
+        - [ ] Unit tests / manual verification completed
+        - [ ] `npm run typecheck && npm run lint && npm test` passes
+    validations:
+      required: true
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Guardrails
+      options:
+        - label: No API keys or secrets will be committed or placed in `app/`
+          required: true
