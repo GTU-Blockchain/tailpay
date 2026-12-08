@@ -17,7 +17,7 @@ jobs:
   ci:
     name: ci
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
@@ -71,6 +71,28 @@ jobs:
           EXPO_PUBLIC_USE_MOCKS: 'true'
         run: npm test
 
+  android-debug-apk:
+    name: android-debug-apk
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      EXPO_PUBLIC_PROXY_URL: 'https://proxy-murex-pi.vercel.app'
+      EXPO_PUBLIC_SOLANA_CLUSTER: 'mainnet-beta'
+      EXPO_PUBLIC_SIMULATE_ONLY: 'true'
+      EXPO_PUBLIC_USE_MOCKS: 'true'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+          cache-dependency-path: app/package-lock.json
+
       # --- Android debug APK build (Expo CNG prebuild + Gradle) ---
       # RN 0.88 / @react-native/gradle-plugin pins JavaVersion.VERSION_17 & jvmToolchain(17);
       # Gradle 9.4.1 / AGP 9.2.1 require JDK 17+.
@@ -83,23 +105,17 @@ jobs:
       - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Install app dependencies
+        working-directory: app
+        run: npm ci
+
       - name: Expo prebuild (Android)
         working-directory: app
-        env:
-          EXPO_PUBLIC_PROXY_URL: 'https://proxy-murex-pi.vercel.app'
-          EXPO_PUBLIC_SOLANA_CLUSTER: 'mainnet-beta'
-          EXPO_PUBLIC_SIMULATE_ONLY: 'true'
-          EXPO_PUBLIC_USE_MOCKS: 'true'
         run: npx expo prebuild --platform android --no-install
 
-      - name: Build Android debug APK
+      - name: Build Android debug APK (arm64-v8a)
         working-directory: app/android
-        env:
-          EXPO_PUBLIC_PROXY_URL: 'https://proxy-murex-pi.vercel.app'
-          EXPO_PUBLIC_SOLANA_CLUSTER: 'mainnet-beta'
-          EXPO_PUBLIC_SIMULATE_ONLY: 'true'
-          EXPO_PUBLIC_USE_MOCKS: 'true'
-        run: ./gradlew :app:assembleDebug
+        run: ./gradlew :app:assembleDebug -PreactNativeArchitectures=arm64-v8a
 
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
