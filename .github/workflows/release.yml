@@ -1,0 +1,209 @@
+name: Release APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.1.0). Leave empty to auto-generate from app version and commit SHA.'
+        required: false
+        type: string
+      release_notes:
+        description: 'Optional notes for the draft GitHub Release'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-apk
+  cancel-in-progress: false
+
+jobs:
+  release-apk:
+    name: Build Signed Release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      EXPO_PUBLIC_PROXY_URL: 'https://proxy-murex-pi.vercel.app'
+      EXPO_PUBLIC_SOLANA_CLUSTER: 'mainnet-beta'
+      EXPO_PUBLIC_USE_MOCKS: 'false'
+      EXPO_PUBLIC_SIMULATE_ONLY: 'true'
+
+    steps:
+      - name: Validate signing secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          missing=""
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              missing="${missing} ${name}"
+            fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing required GitHub Actions secrets:${missing}. See docs/DEPLOY.md (Release APK)."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+          cache-dependency-path: app/package-lock.json
+
+      # RN 0.88 / @react-native/gradle-plugin pins JavaVersion.VERSION_17 & jvmToolchain(17);
+      # Gradle 9.4.1 / AGP 9.2.1 require JDK 17+.
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install app dependencies
+        working-directory: app
+        run: npm ci
+
+      - name: Run app verification checks
+        working-directory: app
+        env:
+          EXPO_PUBLIC_USE_MOCKS: 'true'
+        run: |
+          npm run lint:check
+          npx tsc --noEmit
+          npm test
+
+      - name: Expo prebuild (Android)
+        working-directory: app
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Decode release keystore and configure Gradle signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          KEYSTORE_PATH="${RUNNER_TEMP}/release.keystore"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+
+          BUILD_GRADLE="app/android/app/build.gradle"
+          if [ ! -f "$BUILD_GRADLE" ]; then
+            echo "::error::Expected $BUILD_GRADLE after expo prebuild."
+            exit 1
+          fi
+
+          cat >> "$BUILD_GRADLE" <<'EOF'
+
+          // Injected by CI release workflow — reads credentials strictly from env vars.
+          android {
+              signingConfigs {
+                  release {
+                      def keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+                      if (keystorePath) {
+                          storeFile file(keystorePath)
+                          storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                          keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                          keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+                      }
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                  }
+              }
+          }
+          EOF
+
+      - name: Build signed release APK
+        working-directory: app/android
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/release.keystore
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew :app:assembleRelease
+
+      - name: Verify release APK signature
+        run: |
+          set -euo pipefail
+          APK_PATH="app/android/app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$APK_PATH" ]; then
+            echo "::error::Release APK not found at $APK_PATH"
+            exit 1
+          fi
+
+          BUILD_TOOLS_DIR="$(find "${ANDROID_HOME}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          if [ -z "$BUILD_TOOLS_DIR" ] || [ ! -x "${BUILD_TOOLS_DIR}/apksigner" ]; then
+            echo "::error::apksigner not found under ${ANDROID_HOME}/build-tools"
+            exit 1
+          fi
+
+          CERT_INFO="$("${BUILD_TOOLS_DIR}/apksigner" verify --print-certs "$APK_PATH")"
+          printf '%s\n' "$CERT_INFO"
+          if printf '%s\n' "$CERT_INFO" | grep -q 'CN=Android Debug'; then
+            echo "::error::Release APK was signed with the Android Debug keystore instead of the release keystore!"
+            exit 1
+          fi
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/release.keystore"
+
+      - name: Prepare release asset metadata
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          else
+            APP_VER="$(node -p "require('./app/app.json').expo.version || '0.1.0'")"
+            SHORT_SHA="${GITHUB_SHA::7}"
+            TAG="v${APP_VER}-${SHORT_SHA}"
+          fi
+          ASSET_PATH="${RUNNER_TEMP}/tap-swap-pay-${TAG}.apk"
+          cp "app/android/app/build/outputs/apk/release/app-release.apk" "$ASSET_PATH"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "asset_path=${ASSET_PATH}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tap-swap-pay-release-apk-${{ steps.meta.outputs.tag }}
+          path: ${{ steps.meta.outputs.asset_path }}
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Create draft GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          ASSET_PATH: ${{ steps.meta.outputs.asset_path }}
+          INPUT_NOTES: ${{ inputs.release_notes }}
+        run: |
+          set -euo pipefail
+          NOTES="${INPUT_NOTES:-Signed Android release APK built from commit ${GITHUB_SHA}.
+
+          Build configuration:
+          - EXPO_PUBLIC_PROXY_URL=${EXPO_PUBLIC_PROXY_URL}
+          - EXPO_PUBLIC_SOLANA_CLUSTER=${EXPO_PUBLIC_SOLANA_CLUSTER}
+          - EXPO_PUBLIC_USE_MOCKS=${EXPO_PUBLIC_USE_MOCKS}
+          - EXPO_PUBLIC_SIMULATE_ONLY=${EXPO_PUBLIC_SIMULATE_ONLY}}"
+
+          gh release create "$RELEASE_TAG" "$ASSET_PATH" \
+            --draft \
+            --target "$GITHUB_SHA" \
+            --title "Tap & Swap Pay ${RELEASE_TAG}" \
+            --notes "$NOTES"

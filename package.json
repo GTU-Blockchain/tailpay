@@ -1,0 +1,17 @@
+{
+  "name": "tap-swap-pay",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Tap & Swap Pay monorepo (Expo React Native Android app + Hono proxy)",
+  "scripts": {
+    "install:all": "npm --prefix proxy install && npm --prefix app install",
+    "dev:proxy": "npm --prefix proxy run dev",
+    "dev:app": "npm --prefix app run dev",
+    "doctor": "bash scripts/doctor.sh",
+    "typecheck": "npm --prefix proxy run typecheck && (cd app && npx tsc --noEmit)",
+    "lint": "npm --prefix proxy run lint && npm --prefix app run lint:check",
+    "format": "npm --prefix proxy run format && npm --prefix app run format",
+    "format:check": "npm --prefix proxy run format:check && npm --prefix app run format:check",
+    "test": "npm --prefix proxy test && npm --prefix app test"
+  }
+}

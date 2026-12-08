@@ -69,19 +69,69 @@ Expected response (`200 OK`):
 curl -sS "https://<project>.vercel.app/cg/fiat?vs=usd,eur,try"
 ```
 
-## Configure the Mobile App (Release APK)
+## Release APK
 
-Set `EXPO_PUBLIC_PROXY_URL` to your deployed Vercel URL (no trailing slash) when building the release APK.
+Signed release APKs are built manually via the **Release APK** GitHub Actions workflow ([`.github/workflows/release.yml`](../.github/workflows/release.yml), `workflow_dispatch` only) and attached to a **draft** GitHub Release. The `app/android/` native directory stays gitignored (Expo CNG) and is generated fresh in CI via `npx expo prebuild --platform android --no-install`.
 
-In `app/.env` (untracked, copied from `app/.env.example`) or in your release build environment:
+The release workflow bakes in the following public build flags (no API keys are ever embedded in the APK):
 
-```bash
-EXPO_PUBLIC_PROXY_URL=https://<project>.vercel.app
+```env
+EXPO_PUBLIC_PROXY_URL=https://proxy-murex-pi.vercel.app
 EXPO_PUBLIC_SOLANA_CLUSTER=mainnet-beta
+EXPO_PUBLIC_USE_MOCKS=false
 EXPO_PUBLIC_SIMULATE_ONLY=true
 ```
 
-> **Security reminder:** `EXPO_PUBLIC_*` values are embedded into the compiled APK and are readable by anyone. Put **only** the public proxy URL and non-secret flags in `app/.env` — never put `COINGECKO_API_KEY`, `JUPITER_API_KEY`, or `SOLANA_RPC_URL` in `app/`.
+> **Security reminder:** `EXPO_PUBLIC_*` values are embedded into the compiled APK and are readable by anyone. Put **only** the public proxy URL and non-secret flags in `app/.env` or release build env — never put `COINGECKO_API_KEY`, `JUPITER_API_KEY`, or `SOLANA_RPC_URL` in `app/`.
+
+### 1. Generate a Release Keystore Locally (One-Time)
+
+> **Permanent decision:** Every future app update must be signed with the exact same keystore. **Never** create or store a keystore inside the git repository, and back up the keystore file and both passwords in a password manager / secrets vault immediately. (If you also publish to Google Play, use a separate keystore for each store.)
+
+Generate the keystore outside the repo using `keytool` (included with JDK 17):
+
+```bash
+mkdir -p ~/.keystores
+keytool -genkeypair -v \
+  -keystore ~/.keystores/tap-swap-pay-release.keystore \
+  -alias tap-swap-pay \
+  -keyalg RSA \
+  -keysize 2048 \
+  -validity 10000
+```
+
+Base64-encode the keystore file into a single line (for the `ANDROID_KEYSTORE_BASE64` GitHub secret):
+
+- **macOS:**
+  ```bash
+  base64 -i ~/.keystores/tap-swap-pay-release.keystore | tr -d '\n' | pbcopy
+  ```
+- **Linux:**
+  ```bash
+  base64 -w 0 ~/.keystores/tap-swap-pay-release.keystore
+  ```
+
+### 2. Add GitHub Actions Secrets (Repo Owner)
+
+In GitHub, open **Repository Settings → Secrets and variables → Actions → New repository secret** and add all four secrets by hand:
+
+| Secret Name | Value |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | Single-line base64 string of `tap-swap-pay-release.keystore` |
+| `ANDROID_KEYSTORE_PASSWORD` | Keystore password chosen during `keytool -genkeypair` |
+| `ANDROID_KEY_ALIAS` | Key alias (e.g., `tap-swap-pay`) |
+| `ANDROID_KEY_PASSWORD` | Key password chosen during `keytool -genkeypair` |
+
+### 3. Trigger a Release Build & Verify Signature
+
+1. Open **GitHub → Actions → Release APK → Run workflow**.
+2. Optionally specify a `tag` (e.g., `v0.1.0`) and `release_notes`.
+3. Wait for the workflow to finish; it runs `apksigner verify --print-certs` automatically and fails if the APK was signed with `CN=Android Debug`.
+4. Download the APK from the newly created **draft** GitHub Release (under **Releases**) and double-check the certificate locally if desired:
+   ```bash
+   "$ANDROID_HOME"/build-tools/<version>/apksigner verify --print-certs tap-swap-pay-<tag>.apk
+   ```
+5. Publish the draft release once verified on a real device / emulator.
 
 ## Serverless Runtime Notes
 

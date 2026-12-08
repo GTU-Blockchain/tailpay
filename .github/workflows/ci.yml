@@ -1,0 +1,110 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  ci:
+    name: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+          cache-dependency-path: |
+            proxy/package-lock.json
+            app/package-lock.json
+
+      # --- Fast-fail checks: proxy ---
+      - name: Install proxy dependencies
+        working-directory: proxy
+        run: npm ci
+
+      - name: Lint proxy
+        working-directory: proxy
+        run: npm run lint
+
+      - name: Typecheck proxy
+        working-directory: proxy
+        run: npm run typecheck
+
+      - name: Test proxy
+        working-directory: proxy
+        run: npm test
+
+      # --- Fast-fail checks: app ---
+      - name: Install app dependencies
+        working-directory: app
+        run: npm ci
+
+      - name: Lint app
+        working-directory: app
+        run: npm run lint:check
+
+      - name: Typecheck app
+        working-directory: app
+        run: npx tsc --noEmit
+
+      - name: Test app
+        working-directory: app
+        env:
+          EXPO_PUBLIC_PROXY_URL: 'https://proxy-murex-pi.vercel.app'
+          EXPO_PUBLIC_SOLANA_CLUSTER: 'mainnet-beta'
+          EXPO_PUBLIC_SIMULATE_ONLY: 'true'
+          EXPO_PUBLIC_USE_MOCKS: 'true'
+        run: npm test
+
+      # --- Android debug APK build (Expo CNG prebuild + Gradle) ---
+      # RN 0.88 / @react-native/gradle-plugin pins JavaVersion.VERSION_17 & jvmToolchain(17);
+      # Gradle 9.4.1 / AGP 9.2.1 require JDK 17+.
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Expo prebuild (Android)
+        working-directory: app
+        env:
+          EXPO_PUBLIC_PROXY_URL: 'https://proxy-murex-pi.vercel.app'
+          EXPO_PUBLIC_SOLANA_CLUSTER: 'mainnet-beta'
+          EXPO_PUBLIC_SIMULATE_ONLY: 'true'
+          EXPO_PUBLIC_USE_MOCKS: 'true'
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Build Android debug APK
+        working-directory: app/android
+        env:
+          EXPO_PUBLIC_PROXY_URL: 'https://proxy-murex-pi.vercel.app'
+          EXPO_PUBLIC_SOLANA_CLUSTER: 'mainnet-beta'
+          EXPO_PUBLIC_SIMULATE_ONLY: 'true'
+          EXPO_PUBLIC_USE_MOCKS: 'true'
+        run: ./gradlew :app:assembleDebug
+
+      - name: Upload debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tap-swap-pay-debug-apk
+          path: app/android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 7
+          if-no-files-found: error
