@@ -70,7 +70,7 @@ Never commit `proxy/.env` or print its contents. For production deployment instr
 - Local setup, emulator, MWA wallet & troubleshooting: [`docs/DEVELOPMENT.md`](./DEVELOPMENT.md)
 - Architecture, payment flow, and instruction order: [`docs/TECHNICAL.md`](./TECHNICAL.md)
 - Proxy HTTP contract: [`docs/proxy-api.md`](./proxy-api.md)
-- Vercel deployment & Release APK: [`docs/DEPLOY.md`](./DEPLOY.md)
+- Vercel deployment: [`docs/DEPLOY.md`](./DEPLOY.md) · Release APK (admin only, teammates can skip): [`docs/RELEASE.md`](./RELEASE.md)
 - Tasks & cut order: [`docs/TODO.md`](./TODO.md)
 - Root checks: `npm run doctor`, `npm run typecheck`, `npm run lint`, `npm test`
 - Branch naming: `feat/...`, `fix/...`, `docs/...`, `chore/...` — always PR into `main`, never push directly to `main`.

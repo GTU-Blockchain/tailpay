@@ -30,3 +30,7 @@ Welcome! For local setup and emulator instructions, see [docs/DEVELOPMENT.md](do
   2. **Tell the team immediately** so shared environments (such as Vercel) can be rotated and verified.
   3. Clean up the accidental commit or history as a follow-up, only after rotation is complete.
 - **GitGuardian on PRs:** GitGuardian scans every PR for secrets. Public Solana mint addresses (such as USDC or token mints) can occasionally trigger false positives. If that happens, **mark the specific alert as a false positive in the GitGuardian dashboard** — never weaken, bypass, or disable the scanning rules.
+
+## Releases
+
+Signed release APKs are built by the repo admin only, near submission. Teammates never need the release key or its secrets. See [`docs/RELEASE.md`](docs/RELEASE.md).
