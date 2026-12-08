@@ -1,0 +1,280 @@
+import { MOCK_MINTS } from '@/src/api/mockFixtures'
+import { isLockedToken, NATIVE_SOL_MINT, SKR_MINT, WSOL_MINT } from '@/src/engine/constants'
+import { RankTokensInput, RiskLabel, TokenMarketSnapshot, TokenScore, WalletTokenHolding } from '@/src/engine/types'
+
+/** Minimum USD holding value required to survive dust filtering during preselection. */
+export const DUST_THRESHOLD_USD = 0.05
+
+/** Minimum pool liquidity in USD required to survive illiquid filtering during preselection. */
+export const MIN_LIQUIDITY_USD = 5_000
+
+/** Mock wallet holdings used by the app skeleton UI and default mock ranking. */
+export const MOCK_WALLET_HOLDINGS: WalletTokenHolding[] = [
+  {
+    decimals: 6,
+    mint: MOCK_MINTS.WIF,
+    name: 'dogwifhat',
+    symbol: 'WIF',
+    uiBalance: 18.5,
+  },
+  {
+    decimals: 5,
+    mint: MOCK_MINTS.BONK,
+    name: 'Bonk',
+    symbol: 'BONK',
+    uiBalance: 1_250_000,
+  },
+  {
+    decimals: 9,
+    mint: MOCK_MINTS.POPCAT,
+    name: 'Popcat',
+    symbol: 'POPCAT',
+    uiBalance: 42,
+  },
+  {
+    decimals: 9,
+    isNativeSol: true,
+    mint: NATIVE_SOL_MINT,
+    name: 'Solana',
+    symbol: 'SOL',
+    uiBalance: 1.45,
+  },
+  {
+    decimals: 9,
+    mint: WSOL_MINT,
+    name: 'Wrapped SOL',
+    symbol: 'wSOL',
+    uiBalance: 0.25,
+  },
+  {
+    decimals: 6,
+    mint: SKR_MINT,
+    name: 'Seeker',
+    symbol: 'SKR',
+    uiBalance: 500,
+  },
+]
+
+export const MOCK_MARKET_SNAPSHOTS: Record<string, TokenMarketSnapshot> = {
+  [MOCK_MINTS.WIF]: {
+    coingeckoListed: true,
+    liquidityUsd: 8_500_000,
+    poolAgeDays: 420,
+    priceChange24hPct: 4.75,
+    priceUsd: 2.45,
+    volume24hUsd: 15_000_000,
+  },
+  [MOCK_MINTS.BONK]: {
+    coingeckoListed: true,
+    liquidityUsd: 12_400_000,
+    poolAgeDays: 720,
+    priceChange24hPct: -1.8,
+    priceUsd: 0.000028,
+    volume24hUsd: 24_000_000,
+  },
+  [MOCK_MINTS.POPCAT]: {
+    coingeckoListed: true,
+    liquidityUsd: 950_000,
+    poolAgeDays: 280,
+    priceChange24hPct: -8.4,
+    priceUsd: 0.72,
+    volume24hUsd: 3_200_000,
+  },
+  [NATIVE_SOL_MINT]: {
+    coingeckoListed: true,
+    liquidityUsd: 600_000_000,
+    poolAgeDays: 1500,
+    priceChange24hPct: 2.1,
+    priceUsd: 185,
+    volume24hUsd: 900_000_000,
+  },
+  [WSOL_MINT]: {
+    coingeckoListed: true,
+    liquidityUsd: 600_000_000,
+    poolAgeDays: 1500,
+    priceChange24hPct: 2.1,
+    priceUsd: 185,
+    volume24hUsd: 900_000_000,
+  },
+  [SKR_MINT]: {
+    coingeckoListed: true,
+    liquidityUsd: 2_100_000,
+    poolAgeDays: 180,
+    priceChange24hPct: 1.25,
+    priceUsd: 0.42,
+    volume24hUsd: 1_200_000,
+  },
+}
+
+/**
+ * Jupiter free tier is rate-limited to 1 request/second (shared on the deployed proxy).
+ *
+ * Pre-filter wallet tokens with batch CoinGecko data (drop locked tokens, illiquid pools,
+ * and dust balances) and only request Jupiter `/jup/build` quotes for the top `max` candidates.
+ *
+ * STUB: Drops locked tokens, non-positive / dust balances, and illiquid snapshots, then returns
+ * up to `max` holdings ordered by estimated USD value.
+ */
+export function preselectCandidates(
+  tokens: WalletTokenHolding[],
+  max = 5,
+  marketByMint: Record<string, TokenMarketSnapshot> = MOCK_MARKET_SNAPSHOTS,
+): WalletTokenHolding[] {
+  if (max <= 0) {
+    return []
+  }
+
+  const eligible = tokens.filter((token) => {
+    if (token.isNativeSol || isLockedToken(token.mint)) {
+      return false
+    }
+    if (!Number.isFinite(token.uiBalance) || token.uiBalance <= 0) {
+      return false
+    }
+    const market = marketByMint[token.mint]
+    if (!market) {
+      return true
+    }
+    if (market.liquidityUsd !== null && market.liquidityUsd < MIN_LIQUIDITY_USD) {
+      return false
+    }
+    if (market.priceUsd !== null && token.uiBalance * market.priceUsd < DUST_THRESHOLD_USD) {
+      return false
+    }
+    return true
+  })
+
+  return eligible
+    .sort((a, b) => {
+      const aVal = a.uiBalance * (marketByMint[a.mint]?.priceUsd ?? 0)
+      const bVal = b.uiBalance * (marketByMint[b.mint]?.priceUsd ?? 0)
+      return bVal - aVal
+    })
+    .slice(0, max)
+}
+
+/**
+ * Ranks wallet tokens by estimated payment cost + factual holding-risk signals.
+ *
+ * STUB (mock/heuristic scoring): Real thresholds, exact Jupiter quote comparison, and holding-risk
+ * weights remain `[Açık]` in docs/TECHNICAL.md and will be tuned with real mainnet test data.
+ *
+ * Product rules enforced even in the stub:
+ * - Locked tokens (SOL, wSOL, SKR) are always marked `locked: true` and never recommended first.
+ * - Every token includes visible `reasons` so the user makes the final decision.
+ */
+export function rankTokens(input: RankTokensInput): TokenScore[] {
+  const marketMap = input.marketByMint ?? MOCK_MARKET_SNAPSHOTS
+
+  const scores: TokenScore[] = input.holdings.map((holding) => {
+    const locked = Boolean(holding.isNativeSol) || isLockedToken(holding.mint)
+    const market = marketMap[holding.mint]
+
+    if (locked) {
+      return {
+        locked: true,
+        mint: holding.mint,
+        paymentCost: null,
+        reasons: ['Locked token (reserved for gas / Seeker ecosystem; never recommended)'],
+        referenceConfidence: 1,
+        riskLabel: 'red',
+        symbol: holding.symbol,
+      }
+    }
+
+    const priceUsd = market?.priceUsd ?? null
+    const balanceUsd = priceUsd !== null ? holding.uiBalance * priceUsd : null
+
+    if (priceUsd === null || balanceUsd === null) {
+      return {
+        locked: false,
+        mint: holding.mint,
+        paymentCost: null,
+        reasons: ['No CoinGecko reference price available'],
+        referenceConfidence: 0.1,
+        riskLabel: 'red',
+        symbol: holding.symbol,
+      }
+    }
+
+    if (balanceUsd < input.targetAmountUsd) {
+      return {
+        locked: false,
+        mint: holding.mint,
+        paymentCost: null,
+        reasons: [
+          `Insufficient balance (~$${balanceUsd.toFixed(2)} available vs $${input.targetAmountUsd.toFixed(2)})`,
+        ],
+        referenceConfidence: market?.coingeckoListed ? 0.9 : 0.5,
+        riskLabel: 'red',
+        symbol: holding.symbol,
+      }
+    }
+
+    const liquidityUsd = market?.liquidityUsd ?? 0
+    const volume24hUsd = market?.volume24hUsd ?? 0
+    const change24h = market?.priceChange24hPct ?? 0
+
+    // Stubbed fee/slippage estimate: higher liquidity -> lower estimated spread
+    const spreadRate = liquidityUsd >= 5_000_000 ? 0.004 : liquidityUsd >= 500_000 ? 0.012 : 0.035
+    const paymentCost = Number((input.targetAmountUsd * (1 + spreadRate)).toFixed(4))
+
+    const reasons: string[] = []
+    let riskLabel: RiskLabel = 'green'
+
+    if (liquidityUsd >= 5_000_000) {
+      reasons.push(`Deep liquidity ($${(liquidityUsd / 1_000_000).toFixed(1)}M)`)
+    } else if (liquidityUsd >= 500_000) {
+      reasons.push(`Moderate liquidity ($${Math.round(liquidityUsd / 1_000)}k)`)
+      riskLabel = 'yellow'
+    } else {
+      reasons.push(`Low liquidity ($${Math.round(liquidityUsd / 1_000)}k)`)
+      riskLabel = 'red'
+    }
+
+    if (volume24hUsd > 0) {
+      reasons.push(`24h volume $${(volume24hUsd / 1_000_000).toFixed(1)}M`)
+    }
+
+    if (Math.abs(change24h) >= 7) {
+      reasons.push(`Volatile 24h move (${change24h > 0 ? '+' : ''}${change24h.toFixed(1)}%)`)
+      if (riskLabel === 'green') {
+        riskLabel = 'yellow'
+      }
+    } else {
+      reasons.push(`24h change ${change24h >= 0 ? '+' : ''}${change24h.toFixed(1)}%`)
+    }
+
+    if (market?.coingeckoListed) {
+      reasons.push('Listed on CoinGecko')
+    } else {
+      reasons.push('Unlisted on CoinGecko (DEX-only pool)')
+      if (riskLabel === 'green') {
+        riskLabel = 'yellow'
+      }
+    }
+
+    return {
+      locked: false,
+      mint: holding.mint,
+      paymentCost,
+      reasons,
+      referenceConfidence: market?.coingeckoListed ? 0.95 : 0.55,
+      riskLabel,
+      symbol: holding.symbol,
+    }
+  })
+
+  // Sort: unlocked & quotable first by lowest paymentCost, then unquotable, then locked last
+  return scores.sort((a, b) => {
+    if (a.locked !== b.locked) {
+      return a.locked ? 1 : -1
+    }
+    if (a.paymentCost === null && b.paymentCost === null) {
+      return a.symbol.localeCompare(b.symbol)
+    }
+    if (a.paymentCost === null) return 1
+    if (b.paymentCost === null) return -1
+    return a.paymentCost - b.paymentCost
+  })
+}
