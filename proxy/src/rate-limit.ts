@@ -1,0 +1,135 @@
+import type { Context, MiddlewareHandler } from 'hono'
+import { jsonError } from './errors.js'
+
+interface RateLimitBucket {
+  count: number
+  resetAt: number
+}
+
+export interface RateLimitResult {
+  allowed: boolean
+  limit: number
+  remaining: number
+  resetAt: number
+  retryAfterSeconds: number
+}
+
+export interface RateLimiterOptions {
+  limitPerMin: number
+  windowMs?: number
+  maxKeys?: number
+  now?: () => number
+}
+
+export class RateLimiter {
+  private readonly buckets = new Map<string, RateLimitBucket>()
+  private readonly limitPerMin: number
+  private readonly windowMs: number
+  private readonly maxKeys: number
+  private readonly now: () => number
+
+  constructor(options: RateLimiterOptions) {
+    this.limitPerMin = options.limitPerMin
+    this.windowMs = options.windowMs ?? 60_000
+    this.maxKeys = options.maxKeys ?? 5_000
+    this.now = options.now ?? (() => Date.now())
+  }
+
+  consume(key: string): RateLimitResult {
+    const currentTime = this.now()
+    const existing = this.buckets.get(key)
+
+    if (!existing || currentTime >= existing.resetAt) {
+      if (this.buckets.size >= this.maxKeys) {
+        this.prune(currentTime)
+      }
+      const resetAt = currentTime + this.windowMs
+      this.buckets.set(key, { count: 1, resetAt })
+      return {
+        allowed: true,
+        limit: this.limitPerMin,
+        remaining: Math.max(0, this.limitPerMin - 1),
+        resetAt,
+        retryAfterSeconds: 0,
+      }
+    }
+
+    if (existing.count >= this.limitPerMin) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((existing.resetAt - currentTime) / 1000))
+      return {
+        allowed: false,
+        limit: this.limitPerMin,
+        remaining: 0,
+        resetAt: existing.resetAt,
+        retryAfterSeconds,
+      }
+    }
+
+    existing.count += 1
+    return {
+      allowed: true,
+      limit: this.limitPerMin,
+      remaining: Math.max(0, this.limitPerMin - existing.count),
+      resetAt: existing.resetAt,
+      retryAfterSeconds: 0,
+    }
+  }
+
+  private prune(currentTime: number): void {
+    for (const [key, bucket] of this.buckets.entries()) {
+      if (currentTime >= bucket.resetAt) {
+        this.buckets.delete(key)
+      }
+    }
+    if (this.buckets.size >= this.maxKeys) {
+      const oldestKey = this.buckets.keys().next().value
+      if (oldestKey !== undefined) {
+        this.buckets.delete(oldestKey)
+      }
+    }
+  }
+}
+
+export type ClientIpResolver = (c: Context) => string
+
+export function defaultClientIpResolver(c: Context): string {
+  const cfConnectingIp = c.req.header('cf-connecting-ip')?.trim()
+  if (cfConnectingIp) return cfConnectingIp
+
+  const forwardedFor = c.req.header('x-forwarded-for')
+  if (forwardedFor) {
+    const firstIp = forwardedFor.split(',')[0]?.trim()
+    if (firstIp) return firstIp
+  }
+
+  const realIp = c.req.header('x-real-ip')?.trim()
+  if (realIp) return realIp
+
+  return 'unknown'
+}
+
+export function createRateLimitMiddleware(
+  limiter: RateLimiter,
+  resolveIp: ClientIpResolver = defaultClientIpResolver,
+): MiddlewareHandler {
+  return async (c, next) => {
+    if (c.req.method === 'OPTIONS') {
+      await next()
+      return
+    }
+
+    const clientIp = resolveIp(c)
+    const result = limiter.consume(clientIp)
+
+    c.header('X-RateLimit-Limit', String(result.limit))
+    c.header('X-RateLimit-Remaining', String(result.remaining))
+    c.header('X-RateLimit-Reset', String(Math.ceil(result.resetAt / 1000)))
+
+    if (!result.allowed) {
+      c.header('Retry-After', String(result.retryAfterSeconds))
+      return jsonError(c, 429, 'RATE_LIMITED', 'Rate limit exceeded. Try again later.')
+    }
+
+    await next()
+  }
+}
