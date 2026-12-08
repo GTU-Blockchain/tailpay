@@ -43,10 +43,13 @@ import {
 import {
   assertValidAddress,
   assertValidTransferAmount,
+  ceilDivBigInt,
   convertJupInstruction,
   convertLookupTables,
   decodeBlockhashWithMetadata,
   isOversizedTransactionError,
+  MAX_U64,
+  numberToRational,
   parseDecimalToBaseUnits,
   parseUnsignedBigInt,
 } from '@/src/payment/validation'
@@ -154,34 +157,53 @@ export async function quoteForToken(params: QuoteForTokenParams): Promise<TokenP
   const client = params.client ?? proxyClient
   const delayFn = params.delayFn ?? defaultDelay
   const maxAccounts = params.maxAccounts ?? 64
-  const outputScale = 10 ** USDC_DECIMALS
-  const inputScale = 10 ** params.inputDecimals
+  const outputScale = 10n ** BigInt(USDC_DECIMALS)
+  const inputScale = 10n ** BigInt(params.inputDecimals)
+  const inputPrice = numberToRational(params.inputPriceUsd, 'inputPriceUsd')
+  const outputPrice = numberToRational(outputPriceUsd, 'outputPriceUsd')
+  const baseBuffer = numberToRational(initialBufferPct, 'initialBufferPct')
 
-  let bufferPct = initialBufferPct
   let previousInputUnits = 0n
   let lastThreshold = 0n
+  let lastBufferPct = initialBufferPct
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     if (attempt > 0) {
       await delayFn(retryDelayMs)
     }
 
-    const numerator = Number(params.requiredOutputBaseUnits) * (100 + bufferPct) * outputPriceUsd * inputScale
-    const denominator = 100 * outputScale * params.inputPriceUsd
-    const estimatedUnits = Math.ceil(numerator / denominator)
-    if (!Number.isFinite(estimatedUnits) || estimatedUnits <= 0 || !Number.isSafeInteger(estimatedUnits)) {
-      throw new Error(`Unable to compute valid input token amount for bufferPct=${bufferPct}`)
-    }
+    const bufferNumerator = baseBuffer.numerator + BigInt(attempt) * baseBuffer.denominator
+    const bufferDenominator = baseBuffer.denominator
+    const bufferRatio = Number(bufferNumerator) / Number(bufferDenominator)
+    const currentBufferPct = Number.isFinite(bufferRatio) ? bufferRatio : initialBufferPct + attempt
+    lastBufferPct = currentBufferPct
 
-    let rawInputUnits = BigInt(Math.max(1, estimatedUnits))
+    const bufferFactorNumerator = 100n * bufferDenominator + bufferNumerator
+    const bufferFactorDenominator = 100n * bufferDenominator
+
+    const numerator =
+      params.requiredOutputBaseUnits *
+      outputPrice.numerator *
+      bufferFactorNumerator *
+      inputPrice.denominator *
+      inputScale
+    const denominator = outputScale * outputPrice.denominator * bufferFactorDenominator * inputPrice.numerator
+
+    let rawInputUnits = ceilDivBigInt(numerator, denominator)
     if (rawInputUnits <= previousInputUnits) {
       // Ensure each +1% retry requests strictly more input units even for very small amounts.
       rawInputUnits = previousInputUnits + 1n
     }
+    if (rawInputUnits > MAX_U64) {
+      throw new Error(
+        `Computed input token amount (${rawInputUnits.toString()}) exceeds u64 maximum (${MAX_U64.toString()}) for bufferPct=${currentBufferPct}`,
+      )
+    }
     previousInputUnits = rawInputUnits
 
+    const requestedAmount = rawInputUnits.toString()
     const jupBuild = await client.buildSwap({
-      amount: rawInputUnits.toString(),
+      amount: requestedAmount,
       inputMint: params.inputMint,
       maxAccounts: String(maxAccounts),
       outputMint: params.outputMint,
@@ -196,18 +218,19 @@ export async function quoteForToken(params: QuoteForTokenParams): Promise<TokenP
     }
 
     const inBig = parseUnsignedBigInt(jupBuild.inAmount, 'jupBuild.inAmount')
+    if (jupBuild.inAmount !== requestedAmount || inBig !== rawInputUnits) {
+      throw new Error(`Jupiter build inAmount mismatch: requested ${requestedAmount}, got ${jupBuild.inAmount}`)
+    }
+
     const outBig = parseUnsignedBigInt(jupBuild.outAmount, 'jupBuild.outAmount')
     const thresholdBig = parseUnsignedBigInt(jupBuild.otherAmountThreshold, 'jupBuild.otherAmountThreshold')
-    if (inBig <= 0n) {
-      throw new Error(`Jupiter build returned non-positive inAmount: ${jupBuild.inAmount}`)
-    }
 
     lastThreshold = thresholdBig
 
     if (thresholdBig >= params.requiredOutputBaseUnits) {
       const changeBig = outBig > params.requiredOutputBaseUnits ? outBig - params.requiredOutputBaseUnits : 0n
       return {
-        bufferPct,
+        bufferPct: currentBufferPct,
         estimatedChangeBaseUnits: changeBig.toString(),
         expectedOutputBaseUnits: jupBuild.outAmount,
         inputAmountBaseUnits: jupBuild.inAmount,
@@ -219,12 +242,10 @@ export async function quoteForToken(params: QuoteForTokenParams): Promise<TokenP
         quotedAtMs: Date.now(),
       }
     }
-
-    bufferPct += 1
   }
 
   throw new Error(
-    `Jupiter quote minimum output (${lastThreshold.toString()}) remained below required output (${params.requiredOutputBaseUnits.toString()}) after ${maxRetries + 1} attempts (max bufferPct=${bufferPct - 1}%)`,
+    `Jupiter quote minimum output (${lastThreshold.toString()}) remained below required output (${params.requiredOutputBaseUnits.toString()}) after ${maxRetries + 1} attempts (max bufferPct=${lastBufferPct}%)`,
   )
 }
 

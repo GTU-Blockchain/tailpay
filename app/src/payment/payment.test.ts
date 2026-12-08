@@ -827,6 +827,208 @@ describe('quoteForToken — input validation and threshold retry loop', () => {
     expect(delaySpy).toHaveBeenCalledTimes(3)
     expect(delaySpy).toHaveBeenCalledWith(1_250)
   })
+
+  it('rejects mismatched jupBuild.inAmount (both larger and smaller) immediately without retrying', async () => {
+    for (const returnedInAmount of ['5100000', '50999']) {
+      const buildSwapSpy = vi.fn(async () =>
+        makeJupBuild({
+          inAmount: returnedInAmount,
+          otherAmountThreshold: '101000',
+          outAmount: '102000',
+        }),
+      )
+      const delaySpy = vi.fn(async () => {})
+
+      await expect(
+        quoteForToken({
+          client: makeMockProxyClient(buildSwapSpy),
+          delayFn: delaySpy,
+          initialBufferPct: 2,
+          inputDecimals: 6,
+          inputMint: MOCK_MINTS.WIF,
+          inputPriceUsd: 2.0,
+          outputMint: USDC_MAINNET_MINT,
+          requiredOutputBaseUnits: 100_000n,
+          taker: TAKER,
+        }),
+      ).rejects.toThrow(/inAmount mismatch/)
+
+      expect(buildSwapSpy).toHaveBeenCalledTimes(1)
+      expect(delaySpy).not.toHaveBeenCalled()
+    }
+  })
+
+  it('rejects mismatched jupBuild.inAmount on a retry attempt without continuing retries', async () => {
+    let call = 0
+    const buildSwapSpy = vi.fn(async (query: JupBuildQuery) => {
+      call += 1
+      if (call === 1) {
+        return makeJupBuild({
+          inAmount: query.amount,
+          otherAmountThreshold: '95000',
+          outAmount: '96000',
+        })
+      }
+      return makeJupBuild({
+        inAmount: String(BigInt(query.amount) * 10n),
+        otherAmountThreshold: '101000',
+        outAmount: '102000',
+      })
+    })
+    const delaySpy = vi.fn(async () => {})
+
+    await expect(
+      quoteForToken({
+        client: makeMockProxyClient(buildSwapSpy),
+        delayFn: delaySpy,
+        initialBufferPct: 2,
+        inputDecimals: 6,
+        inputMint: MOCK_MINTS.WIF,
+        inputPriceUsd: 2.0,
+        maxRetries: 5,
+        outputMint: USDC_MAINNET_MINT,
+        requiredOutputBaseUnits: 100_000n,
+        taker: TAKER,
+      }),
+    ).rejects.toThrow(/inAmount mismatch/)
+
+    expect(buildSwapSpy).toHaveBeenCalledTimes(2)
+    expect(delaySpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('computes exact BigInt input amounts above Number.MAX_SAFE_INTEGER for cheap long-tail tokens', async () => {
+    const requestedAmounts: string[] = []
+    const client = makeMockProxyClient(async (query) => {
+      requestedAmounts.push(query.amount)
+      return makeJupBuild({
+        inAmount: query.amount,
+        inputMint: query.inputMint,
+        otherAmountThreshold: '5050000',
+        outAmount: '5100000',
+      })
+    })
+
+    const quote = await quoteForToken({
+      client,
+      delayFn: noDelay,
+      initialBufferPct: 2,
+      inputDecimals: 9,
+      inputMint: MOCK_MINTS.POPCAT,
+      inputPriceUsd: 1e-7,
+      outputMint: USDC_MAINNET_MINT,
+      requiredOutputBaseUnits: 5_000_000n,
+      taker: TAKER,
+    })
+
+    expect(requestedAmounts).toEqual(['51000000000000000'])
+    expect(quote.inputAmountBaseUnits).toBe('51000000000000000')
+  })
+
+  it('handles scientific-notation prices accurately with BigInt rational math', async () => {
+    const requestedAmounts: string[] = []
+    const client = makeMockProxyClient(async (query) => {
+      requestedAmounts.push(query.amount)
+      return makeJupBuild({
+        inAmount: query.amount,
+        otherAmountThreshold: '1000000',
+        outAmount: '1020000',
+      })
+    })
+
+    // 1.00 USDC * 1.02 / 2.5e-8 * 10^6 = 40_800_000_000_000
+    await quoteForToken({
+      client,
+      delayFn: noDelay,
+      initialBufferPct: 2,
+      inputDecimals: 6,
+      inputMint: MOCK_MINTS.WIF,
+      inputPriceUsd: 2.5e-8,
+      outputMint: USDC_MAINNET_MINT,
+      requiredOutputBaseUnits: 1_000_000n,
+      taker: TAKER,
+    })
+
+    expect(requestedAmounts).toEqual(['40800000000000'])
+  })
+
+  it('rounds fractional input base units up with exact integer ceil division', async () => {
+    const requestedAmounts: string[] = []
+    const client = makeMockProxyClient(async (query) => {
+      requestedAmounts.push(query.amount)
+      return makeJupBuild({
+        inAmount: query.amount,
+        otherAmountThreshold: '100000',
+        outAmount: '100000',
+      })
+    })
+
+    // 100_000 * 1.00 / 3 = 33_333.333... -> ceil = 33_334
+    await quoteForToken({
+      client,
+      delayFn: noDelay,
+      initialBufferPct: 0,
+      inputDecimals: 6,
+      inputMint: MOCK_MINTS.WIF,
+      inputPriceUsd: 3,
+      outputMint: USDC_MAINNET_MINT,
+      requiredOutputBaseUnits: 100_000n,
+      taker: TAKER,
+    })
+
+    expect(requestedAmounts).toEqual(['33334'])
+  })
+
+  it('rejects computed input amounts exceeding u64 maximum with a clear error', async () => {
+    const buildSwapSpy = vi.fn(async (query: JupBuildQuery) => makeJupBuild({ inAmount: query.amount }))
+
+    // 5.00 USDC * 1.02 / 1e-10 * 10^9 = 51_000_000_000_000_000_000 > u64 max (18_446_744_073_709_551_615)
+    await expect(
+      quoteForToken({
+        client: makeMockProxyClient(buildSwapSpy),
+        delayFn: noDelay,
+        initialBufferPct: 2,
+        inputDecimals: 9,
+        inputMint: MOCK_MINTS.POPCAT,
+        inputPriceUsd: 1e-10,
+        outputMint: USDC_MAINNET_MINT,
+        requiredOutputBaseUnits: 5_000_000n,
+        taker: TAKER,
+      }),
+    ).rejects.toThrow(/exceeds u64 maximum/)
+
+    expect(buildSwapSpy).not.toHaveBeenCalled()
+  })
+
+  it('supports fractional initialBufferPct across retries without float drift', async () => {
+    const requestedAmounts: string[] = []
+    let call = 0
+    const client = makeMockProxyClient(async (query) => {
+      requestedAmounts.push(query.amount)
+      call += 1
+      return makeJupBuild({
+        inAmount: query.amount,
+        otherAmountThreshold: call === 1 ? '99000' : '101000',
+        outAmount: call === 1 ? '99500' : '102000',
+      })
+    })
+
+    // Attempt 0 (2.5%): 100_000 * 1.025 / 2 = 51_250
+    // Attempt 1 (3.5%): 100_000 * 1.035 / 2 = 51_750
+    const quote = await quoteForToken({
+      client,
+      delayFn: noDelay,
+      initialBufferPct: 2.5,
+      inputDecimals: 6,
+      inputMint: MOCK_MINTS.WIF,
+      inputPriceUsd: 2,
+      outputMint: USDC_MAINNET_MINT,
+      requiredOutputBaseUnits: 100_000n,
+      taker: TAKER,
+    })
+
+    expect(requestedAmounts).toEqual(['51250', '51750'])
+    expect(quote.bufferPct).toBe(3.5)
+  })
 })
 
 describe('shrinkIfTooLarge — real wire size ladder (64 -> 40 -> 30 -> 20) and Kit overflow recovery', () => {

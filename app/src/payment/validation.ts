@@ -21,8 +21,59 @@ import { TransactionTooLargeError } from '@/src/payment/types'
 
 const UNSIGNED_INT_REGEX = /^\d+$/
 const DECIMAL_AMOUNT_REGEX = /^(0|[1-9]\d*)(?:\.(\d+))?$/
+const NON_NEGATIVE_NUMBER_STR_REGEX = /^(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/
 const MAX_ALT_ADDRESSES = 256
-const MAX_U64 = 0xffff_ffff_ffff_ffffn
+export const MAX_U64 = 0xffff_ffff_ffff_ffffn
+
+export interface Rational {
+  numerator: bigint
+  denominator: bigint
+}
+
+/**
+ * Converts a finite non-negative JS number (including scientific notation like `1e-7`)
+ * into an exact rational `numerator / denominator` for arbitrary-precision BigInt math.
+ */
+export function numberToRational(value: number, label: string): Rational {
+  if (!Number.isFinite(value) || value < 0) {
+    throw new Error(`${label} must be a non-negative finite number, got ${value}`)
+  }
+
+  const normalized = Object.is(value, -0) ? '0' : String(value)
+  const match = NON_NEGATIVE_NUMBER_STR_REGEX.exec(normalized)
+  if (!match) {
+    throw new Error(`Unable to parse ${label} as decimal rational: ${normalized}`)
+  }
+
+  const wholePart = match[1]
+  const fracPart = match[2] ?? ''
+  const exponent = match[3] !== undefined ? Number(match[3]) : 0
+  const digits = BigInt(wholePart + fracPart)
+
+  if (digits === 0n) {
+    return { denominator: 1n, numerator: 0n }
+  }
+
+  const scaleExp = exponent - fracPart.length
+  if (scaleExp >= 0) {
+    return {
+      denominator: 1n,
+      numerator: digits * 10n ** BigInt(scaleExp),
+    }
+  }
+
+  return {
+    denominator: 10n ** BigInt(-scaleExp),
+    numerator: digits,
+  }
+}
+
+export function ceilDivBigInt(numerator: bigint, denominator: bigint): bigint {
+  if (numerator <= 0n || denominator <= 0n) {
+    throw new Error('ceilDivBigInt requires positive numerator and denominator')
+  }
+  return (numerator + denominator - 1n) / denominator
+}
 
 const base58Decoder = getBase58Decoder()
 const base64Encoder = getBase64Encoder()
