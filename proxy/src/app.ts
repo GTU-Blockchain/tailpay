@@ -11,6 +11,7 @@ import { createRpcRoutes } from './routes/rpc.js'
 import type { FetchLike } from './upstream.js'
 
 export interface AppDependencies {
+  app?: Hono
   fetchFn?: FetchLike
   now?: () => number
   cache?: TtlCache
@@ -26,7 +27,7 @@ export function createApp(config: ProxyConfig, deps: AppDependencies = {}): Hono
   const rateLimiter = deps.rateLimiter ?? new RateLimiter({ limitPerMin: config.rateLimitPerMin, now })
   const getClientIp = deps.getClientIp ?? defaultClientIpResolver
 
-  const app = new Hono()
+  const app = deps.app ?? new Hono()
 
   app.use(
     '*',

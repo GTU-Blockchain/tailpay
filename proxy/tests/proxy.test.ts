@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest'
+import { Hono } from 'hono'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { loadConfig } from '../src/config.js'
 import {
@@ -10,6 +11,7 @@ import {
   type HealthResponse,
   type JupBuildResponse,
 } from '../src/contract.js'
+import { defaultClientIpResolver } from '../src/rate-limit.js'
 
 const WIF_MINT = 'EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm'
 const BONK_MINT = 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263'
@@ -555,6 +557,125 @@ describe('Tap & Swap Pay proxy', () => {
         headers: { Origin: 'https://evil.example' },
       })
       expect(blocked.headers.get('Access-Control-Allow-Origin')).toBeNull()
+    })
+
+    it('resolves client IP preferring Vercel edge headers over x-forwarded-for and cf-connecting-ip', async () => {
+      const probe = new Hono()
+      probe.get('/ip', (c) => c.text(defaultClientIpResolver(c)))
+
+      // 1. x-vercel-forwarded-for takes highest precedence (even if cf-connecting-ip is spoofed)
+      const r1 = await probe.request('/ip', {
+        headers: {
+          'x-vercel-forwarded-for': ' 198.51.100.10 , 10.0.0.1 ',
+          'x-real-ip': '198.51.100.20',
+          'x-forwarded-for': '198.51.100.30, 10.0.0.2',
+          'cf-connecting-ip': '198.51.100.40',
+        },
+      })
+      expect(await r1.text()).toBe('198.51.100.10')
+
+      // 2. x-real-ip takes precedence over x-forwarded-for and cf-connecting-ip
+      const r2 = await probe.request('/ip', {
+        headers: {
+          'x-real-ip': ' 198.51.100.20 ',
+          'x-forwarded-for': '198.51.100.30, 10.0.0.2',
+          'cf-connecting-ip': '198.51.100.40',
+        },
+      })
+      expect(await r2.text()).toBe('198.51.100.20')
+
+      // 3. First entry of x-forwarded-for takes precedence over cf-connecting-ip
+      const r3 = await probe.request('/ip', {
+        headers: {
+          'x-forwarded-for': ' 198.51.100.30, 10.0.0.2 ',
+          'cf-connecting-ip': '198.51.100.40',
+        },
+      })
+      expect(await r3.text()).toBe('198.51.100.30')
+
+      // 4. Falls back to cf-connecting-ip when Vercel / standard headers are absent or blank
+      const r4 = await probe.request('/ip', {
+        headers: {
+          'x-vercel-forwarded-for': '   ',
+          'x-real-ip': '',
+          'cf-connecting-ip': '198.51.100.40',
+        },
+      })
+      expect(await r4.text()).toBe('198.51.100.40')
+
+      // 5. Falls back to unknown when no IP header is present
+      const r5 = await probe.request('/ip')
+      expect(await r5.text()).toBe('unknown')
+    })
+
+    it('prevents cf-connecting-ip spoofing from bypassing rate limits when Vercel IP header is set', async () => {
+      const fetchFn = vi
+        .fn<typeof fetch>()
+        .mockImplementation(async () => jsonResponse({ 'usd-coin': { usd: 1, last_updated_at: 1733600000 } }))
+
+      const config = loadConfig({
+        COINGECKO_API_KEY: 'test-key',
+        RATE_LIMIT_PER_MIN: '2',
+      })
+      const app = createApp(config, { fetchFn })
+
+      const r1 = await app.request('/cg/fiat?vs=usd', {
+        headers: { 'x-vercel-forwarded-for': '203.0.113.99', 'cf-connecting-ip': '192.0.2.1' },
+      })
+      const r2 = await app.request('/cg/fiat?vs=usd', {
+        headers: { 'x-vercel-forwarded-for': '203.0.113.99', 'cf-connecting-ip': '192.0.2.2' },
+      })
+      const r3 = await app.request('/cg/fiat?vs=usd', {
+        headers: { 'x-vercel-forwarded-for': '203.0.113.99', 'cf-connecting-ip': '192.0.2.3' },
+      })
+
+      expect(r1.status).toBe(200)
+      expect(r2.status).toBe(200)
+      expect(r3.status).toBe(429)
+    })
+  })
+
+  describe('Vercel zero-config entrypoint (src/index.ts)', () => {
+    afterEach(() => {
+      vi.unstubAllEnvs()
+      vi.resetModules()
+    })
+
+    it('exports a default Hono app reading process.env at runtime with per-endpoint 503 and JSON 404', async () => {
+      vi.resetModules()
+      vi.stubEnv('COINGECKO_API_KEY', '')
+      vi.stubEnv('JUPITER_API_KEY', 'stub-jup-configured')
+      vi.stubEnv('SOLANA_RPC_URL', '')
+
+      const mod = await import('../src/index.js')
+      const vercelApp = mod.default
+
+      expect(typeof vercelApp.fetch).toBe('function')
+
+      const healthRes = await vercelApp.request('/health')
+      expect(healthRes.status).toBe(200)
+      const healthBody = (await healthRes.json()) as HealthResponse
+      expect(healthBody.status).toBe('ok')
+      expect(healthBody.services).toEqual({
+        coingecko: false,
+        jupiter: true,
+        rpc: false,
+      })
+
+      // Missing CoinGecko key still returns 503 with rate-limit headers
+      const cgRes = await vercelApp.request(`/cg/prices?addresses=${WIF_MINT}`, {
+        headers: { 'x-vercel-forwarded-for': '198.51.100.77' },
+      })
+      expect(cgRes.status).toBe(503)
+      expect(cgRes.headers.get('X-RateLimit-Limit')).toBe('60')
+      const cgErr = (await cgRes.json()) as ApiErrorResponse
+      expect(cgErr.error.code).toBe('UPSTREAM_NOT_CONFIGURED')
+
+      // Unknown route returns JSON 404 NOT_FOUND directly on the exported Hono app
+      const notFoundRes = await vercelApp.request('/does-not-exist')
+      expect(notFoundRes.status).toBe(404)
+      const notFoundErr = (await notFoundRes.json()) as ApiErrorResponse
+      expect(notFoundErr.error.code).toBe('NOT_FOUND')
     })
   })
 })
