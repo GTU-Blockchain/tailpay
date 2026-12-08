@@ -1,0 +1,33 @@
+# Dependencies
+node_modules/
+
+# Environment variables (keep .env.example tracked)
+.env
+.env.*
+!.env.example
+
+# Android & Gradle build outputs
+build/
+.gradle/
+*.apk
+*.aab
+local.properties
+
+# Keystores & signing
+*.jks
+*.keystore
+
+# Expo
+.expo/
+
+# Tests & coverage
+coverage/
+
+# Logs & caches
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+*.tsbuildinfo
+
+# OS
+.DS_Store

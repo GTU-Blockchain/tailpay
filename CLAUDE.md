@@ -19,8 +19,7 @@ docs/     TECHNICAL.md, TODO.md, proxy API sözleşmesi
 .github/  CI
 ```
 
-<!-- Prompt 1'den sonra burayı güncelle: seçilen şablon adı ve dili (ör. "app: expo-..., TypeScript") -->
-**App şablonu ve dili:** _henüz seçilmedi_
+**App şablonu ve dili:** app: expo-kit-minimal, TypeScript, Expo + React Native, Solana Kit, MWA
 
 ## Asla yapma
 
@@ -53,7 +52,7 @@ docs/     TECHNICAL.md, TODO.md, proxy API sözleşmesi
 
 <!-- Prompt 2–5'ten sonra gerçek komutlarla doldur -->
 - Proxy: `cd proxy && npm install && npm run dev` · test: `npm test`
-- App: _şablon kurulunca eklenecek_
+- App: `cd app && npm install && npm run dev` · typecheck: `npx tsc --noEmit` · lint: `npm run lint:check` · test: `npm test` · android build: `npm run android:build` (cihaz/emülatör: `npm run android`)
 - CI: `.github/workflows/ci.yml`
 
 ## Çalışma şekli
