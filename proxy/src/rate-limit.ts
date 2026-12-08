@@ -92,18 +92,27 @@ export class RateLimiter {
 
 export type ClientIpResolver = (c: Context) => string
 
-export function defaultClientIpResolver(c: Context): string {
-  const cfConnectingIp = c.req.header('cf-connecting-ip')?.trim()
-  if (cfConnectingIp) return cfConnectingIp
+function firstForwardedIp(headerValue: string | undefined): string | undefined {
+  if (!headerValue) return undefined
+  const firstIp = headerValue.split(',')[0]?.trim()
+  return firstIp || undefined
+}
 
-  const forwardedFor = c.req.header('x-forwarded-for')
-  if (forwardedFor) {
-    const firstIp = forwardedFor.split(',')[0]?.trim()
-    if (firstIp) return firstIp
-  }
+export function defaultClientIpResolver(c: Context): string {
+  // Prefer Vercel-managed edge headers first (`x-vercel-forwarded-for`, `x-real-ip`,
+  // `x-forwarded-for`) so clients cannot spoof third-party headers like `cf-connecting-ip`
+  // to bypass per-IP rate limiting on Vercel.
+  const vercelForwardedFor = firstForwardedIp(c.req.header('x-vercel-forwarded-for'))
+  if (vercelForwardedFor) return vercelForwardedFor
 
   const realIp = c.req.header('x-real-ip')?.trim()
   if (realIp) return realIp
+
+  const forwardedFor = firstForwardedIp(c.req.header('x-forwarded-for'))
+  if (forwardedFor) return forwardedFor
+
+  const cfConnectingIp = c.req.header('cf-connecting-ip')?.trim()
+  if (cfConnectingIp) return cfConnectingIp
 
   return 'unknown'
 }

@@ -20,6 +20,9 @@ local.properties
 # Expo
 .expo/
 
+# Vercel
+.vercel/
+
 # Tests & coverage
 coverage/
 

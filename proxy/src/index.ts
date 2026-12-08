@@ -1,37 +1,11 @@
-import 'dotenv/config'
-import { serve } from '@hono/node-server'
-import { getConnInfo } from '@hono/node-server/conninfo'
+import { Hono } from 'hono'
 import { createApp } from './app.js'
 import { loadConfig } from './config.js'
-import { defaultClientIpResolver } from './rate-limit.js'
 
-const config = loadConfig()
+// Vercel zero-config Hono entrypoint:
+// Vercel detects a default-exported `Hono` instance in `src/index.ts` and injects
+// configured environment variables into `process.env` at runtime (no dotenv needed).
+const app = new Hono()
+createApp(loadConfig(), { app })
 
-const app = createApp(config, {
-  getClientIp: (c) => {
-    const headerIp = defaultClientIpResolver(c)
-    if (headerIp !== 'unknown') return headerIp
-    try {
-      const info = getConnInfo(c)
-      return info.remote.address ?? 'unknown'
-    } catch {
-      return 'unknown'
-    }
-  },
-})
-
-serve(
-  {
-    fetch: app.fetch,
-    port: config.port,
-  },
-  (info) => {
-    // Log only non-sensitive readiness flags; never log API keys or RPC URLs.
-    console.log(
-      `[proxy] listening on http://localhost:${info.port} ` +
-        `(coingecko=${Boolean(config.coingeckoApiKey)}, ` +
-        `jupiter=${Boolean(config.jupiterApiKey)}, ` +
-        `rpc=${Boolean(config.solanaRpcUrl)})`,
-    )
-  },
-)
+export default app

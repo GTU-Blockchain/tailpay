@@ -16,7 +16,7 @@ Android uygulaması ──MWA──> Cüzdan (Phantom / Fake Wallet / Seed Vault
 |---|---|---|
 | Android uygulaması | Ekranlar, değerlendirme motoru, işlemi kurma | `npx solana-mobile@latest create` şablonu; React Native ya da Kotlin `[Açık]` |
 | Cüzdan | İşlemi imzalamak | MWA |
-| Proxy | Key saklama, istekleri iletme, önbellek, hız sınırı | Node + TypeScript (Hono), yerelde Node; barındırma `[Açık]` |
+| Proxy | Key saklama, istekleri iletme, önbellek, hız sınırı | Node + TypeScript (Hono), yerelde Node, canlıda Vercel (Fluid Compute, `docs/DEPLOY.md`) |
 | CoinGecko | Fiyat, havuz verisi, likidite, hacim, trend, fiat kuru | REST API, network ID `solana` |
 | Jupiter Swap V2 `/build` | Ham swap talimatları | ExactIn |
 | Solana RPC | Bakiyeler, işlem gönderme, `findReference` | Helius ya da QuickNode |
