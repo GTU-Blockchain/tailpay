@@ -1,6 +1,57 @@
 # Team Onboarding Guide
 
-Quick setup reference so teammates can work on `app/` and `proxy/` in parallel without sharing secrets.
+Quick setup reference so teammates can work on `app/` and `proxy/` in parallel without sharing secrets. For the task split, see [Who Does What](#who-does-what).
+
+## Who Does What
+
+Two people, split by module so we rarely touch the same files. Task details live in [`docs/TODO.md`](./TODO.md). Deadline: **15 December 2026, 23:59 UTC**.
+
+- **Nazan** decides *which token to pay with*: wallet data, token ranking, Request money, and the look of the app.
+- **Uğur (`@ugurkrca`)** makes *the payment happen*: quote, atomic transaction, MWA signature, and sending.
+
+The repo skeleton, the deployed proxy, and CI are already in place, so neither of us starts from zero.
+
+| | Nazan | Uğur |
+|---|---|---|
+| Modules | `app/src/engine/`, `app/src/solanaPay/`, `app/src/components/` | `app/src/payment/`, `app/src/wallet/`, `app/src/api/`, `proxy/`, `.github/` |
+| Screens | `app/app/index.tsx`, `pay/index.tsx`, `pay/tokens.tsx`, `request/*`, `settings.tsx` | `pay/confirm.tsx`, `pay/paid.tsx` |
+
+### Nazan's tasks (in order)
+
+Start here: follow [`docs/DEVELOPMENT.md`](./DEVELOPMENT.md) to set up the emulator, then read "Değerlendirme motoru" in [`docs/TECHNICAL.md`](./TECHNICAL.md). The ranking code is in `app/src/engine/rankTokens.ts`, where the unfinished parts are marked `STUB`.
+
+1. [ ] Read real wallet balances through the proxy `/rpc` and replace `MOCK_WALLET_HOLDINGS` / `MOCK_MARKET_SNAPSHOTS` with live data on the token screen
+2. [ ] Ranking: real payment cost (Jupiter quote × CoinGecko price), risk labels, locked tokens, "cheapest way" recommendation with visible reasons
+3. [ ] Request money: amount → CoinGecko rate → Solana Pay QR, then `findReference` → "Paid" screen
+4. [ ] Camera QR scanning on the Pay screen (parser and paste already work)
+5. [ ] Design system, token cards, empty/loading/error states, icon, CoinGecko attribution
+6. [ ] Measure how many CoinGecko calls one payment screen uses
+7. [ ] README required sections and screenshots
+8. [ ] If time allows: Genesis Token and SKR, split recommendation (max 3 tokens)
+
+### Uğur's tasks (in order)
+
+1. [ ] `buildAtomicPayTx`: compile the real v0 transaction in the fixed instruction order (swap + recipient account + exact USDC transfer + `reference`)
+2. [ ] `quoteForToken`: raise the buffer and re-quote when the threshold is below the payment amount
+3. [ ] MWA signing on the confirm screen, with a fresh quote right before signing
+4. [ ] `sendAndConfirm`: live send and confirmation, Solscan link, and change ("üstü") on the paid screen; keep simulate-only as the default
+5. [ ] Check the `maxAccounts` 64 → 40 → 30 → 20 fallback with real transactions
+6. [ ] Fund the test wallet, then run the first real $0.10 payment, the long-tail token test, and the `/build` vs `/order` comparison
+7. [ ] Clean-emulator install test of the signed release APK (the repo admin builds it, see [`docs/RELEASE.md`](./RELEASE.md))
+8. [ ] Phantom comparison recording, mainnet demo payments and Solscan links
+9. [ ] If time allows: split payment execution, two-transaction fallback
+
+### Together
+
+- [ ] Install test from the README: each person follows it from scratch
+- [ ] Demo script, demo video (max 3 minutes), and the Superteam Earn submission
+
+### Where our work meets
+
+- **Token screen → confirm screen:** `app/src/state/pay-flow-context.tsx`. `confirm.tsx` still looks up decimals and price in the mock data, so Nazan will add the selected token's real `decimals` and `priceUsd` to this context, and Uğur will read them from there.
+- **Ranking → quotes:** the engine calls `quoteForToken()` from the payment module for at most 5 preselected tokens. Its signature already exists, so Nazan can build against mocks now.
+- **Shared files** (`pay-flow-context.tsx`, `app/src/api/contract.ts`, `proxy/src/contract.ts`, `docs/proxy-api.md`): tell the other person before changing them.
+- Need a change in the other person's module? Ask them, or open a small PR and request their review.
 
 ## 1. Working on the Mobile App (`app/`)
 
@@ -30,7 +81,7 @@ You do **not** need any CoinGecko, Jupiter, or Solana RPC API keys to work on th
    ```
    > **Security reminder:** Every `EXPO_PUBLIC_*` variable is embedded into the compiled APK. Never put API keys or RPC secrets in `app/.env` or anywhere under `app/`.
 
-### App Module Map (Parallel Ownership)
+### App Module Map
 
 | Module | Path | Status |
 |---|---|---|

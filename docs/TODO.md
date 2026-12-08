@@ -11,13 +11,13 @@ Görevi alan yanına adını yazar, bitince kutuyu işaretler. Teslim: **15 Aral
 - [x] Android Studio + emülatör, emülatöre Phantom ve Fake Wallet
 - [x] Kod dilini seç, `npx solana-mobile@latest create` ile şablonu oluştur (`expo-kit-minimal`, TypeScript)
 - [x] `.env.example` ekle, `main` dalını koru (PR + `ci` zorunlu)
-- [ ] Test cüzdanına biraz SOL ve birkaç memecoin koy
+- [ ] Test cüzdanına biraz SOL ve birkaç memecoin koy — **Uğur**
 
 ## Doğrulama testleri
-- [ ] Long-tail token ödeme testi: düşük likiditeli gerçek token'larla swap + ödeme tek işleme sığıyor mu
-- [ ] Gerçek cüzdanla ilk ödeme testi: emülatörde Phantom ile 0,10 $ mainnet ödemesi, `findReference` ile doğrulama
-- [ ] Jupiter teklif karşılaştırması: `/build` ile `/order` fiyat farkı
-- [ ] CoinGecko çağrı bütçesi ölçümü: bir ödeme ekranı kaç çağrı harcıyor
+- [ ] Long-tail token ödeme testi: düşük likiditeli gerçek token'larla swap + ödeme tek işleme sığıyor mu — **Uğur**
+- [ ] Gerçek cüzdanla ilk ödeme testi: emülatörde Phantom ile 0,10 $ mainnet ödemesi, `findReference` ile doğrulama — **Uğur**
+- [ ] Jupiter teklif karşılaştırması: `/build` ile `/order` fiyat farkı — **Uğur**
+- [ ] CoinGecko çağrı bütçesi ölçümü: bir ödeme ekranı kaç çağrı harcıyor — **Nazan**
 
 ## Proxy ve altyapı
 - [x] Proxy iskeleti ve barındırma (Vercel: https://proxy-murex-pi.vercel.app)
@@ -25,43 +25,43 @@ Görevi alan yanına adını yazar, bitince kutuyu işaretler. Teslim: **15 Aral
 - [x] Proxy ile uygulama arasındaki veri biçimini yazılı sabitle (`docs/proxy-api.md`)
 - [x] Proxy'yi yayına al, hata ve zaman aşımı davranışı
 - [x] CI build ve ilk debug APK
-- [ ] İmzalı release APK, temiz emülatöre kurulum testi
+- [ ] İmzalı release APK, temiz emülatöre kurulum testi — **Uğur**
 
 ## Öde akışı ve MWA
 - [x] MWA ile cüzdana bağlanma (Fake Wallet, mainnet; imzalama ödeme akışıyla test edilecek)
-- [ ] Swap + alıcı hesabı + tam tutarda USDC transferi + `reference`, tek imza
-- [ ] Onaydan hemen önce teklif tazeleme
-- [ ] "Üstü" gösterimi
-- [ ] QR okutma, adres yapıştırma, Solana Pay URL ayrıştırma (ayrıştırıcı + yapıştırma hazır; kamera ile QR okutma eksik)
-- [ ] Sığmayan işlemde `maxAccounts` düşürme
-- [ ] Bölünmüş ödeme, ayrı işlemler (olmalı)
+- [ ] Swap + alıcı hesabı + tam tutarda USDC transferi + `reference`, tek imza — **Uğur**
+- [ ] Onaydan hemen önce teklif tazeleme — **Uğur**
+- [ ] "Üstü" gösterimi — **Uğur**
+- [ ] QR okutma, adres yapıştırma, Solana Pay URL ayrıştırma (ayrıştırıcı + yapıştırma hazır; kamera ile QR okutma eksik) — **Nazan**
+- [ ] Sığmayan işlemde `maxAccounts` düşürme — **Uğur**
+- [ ] Bölünmüş ödeme, ayrı işlemler (olmalı) — **Uğur**
 
 ## Değerlendirme motoru
-- [ ] Ödeme maliyeti: Jupiter teklifi × CoinGecko referans fiyatı
-- [ ] Referansa güven + risk etiketi (yeşil/sarı/kırmızı), kilitli token'lar
-- [ ] Öneri: "en ucuz yol" + görünür gerekçe
-- [ ] Yalnızca simülasyon yapan mod
-- [ ] Bölünmüş öneri, en fazla 3 token (olmalı)
-- [ ] Gerekirse iki işlemli yedek
+- [ ] Ödeme maliyeti: Jupiter teklifi × CoinGecko referans fiyatı — **Nazan**
+- [ ] Referansa güven + risk etiketi (yeşil/sarı/kırmızı), kilitli token'lar — **Nazan**
+- [ ] Öneri: "en ucuz yol" + görünür gerekçe — **Nazan**
+- [ ] Yalnızca simülasyon yapan mod — **Uğur**
+- [ ] Bölünmüş öneri, en fazla 3 token (olmalı) — **Nazan**
+- [ ] Gerekirse iki işlemli yedek — **Uğur**
 
 ## Arayüz ve Para iste
-- [ ] Ekran akışı taslağı ve tasarım sistemi (ekran iskeleti mock veriyle hazır; tasarım eksik)
-- [ ] Token kartları
-- [ ] Öde ekranı ve onay ekranı
-- [ ] Para iste: tutar → CoinGecko kuru → Solana Pay QR
-- [ ] `findReference` ile "Ödendi" ekranı
-- [ ] Genesis Token ve SKR (olmalı)
-- [ ] Cila: ikon, boş/yükleniyor/hata durumları, CoinGecko atfı
+- [ ] Ekran akışı taslağı ve tasarım sistemi (ekran iskeleti mock veriyle hazır; tasarım eksik) — **Nazan**
+- [ ] Token kartları — **Nazan**
+- [ ] Öde ekranı ve onay ekranı — **Uğur + Nazan**
+- [ ] Para iste: tutar → CoinGecko kuru → Solana Pay QR — **Nazan**
+- [ ] `findReference` ile "Ödendi" ekranı — **Nazan**
+- [ ] Genesis Token ve SKR (olmalı) — **Nazan**
+- [ ] Cila: ikon, boş/yükleniyor/hata durumları, CoinGecko atfı — **Nazan**
 
 ## README, video ve teslim
-- [ ] README zorunlu bölümleri: kurulum, `.env.example`, "How CoinGecko API is used", "How Solana Mobile is used", test ortamı
-- [ ] README için 2–4 ekran görüntüsü ya da GIF
-- [ ] README'den sıfırdan kurulum testi, APK linki
-- [ ] Phantom karşılaştırma ekran kaydı
-- [ ] Demo senaryosu
-- [ ] Demo için mainnet ödemeleri + Solscan linkleri
-- [ ] ≤3 dk demo videosu, herkese açık link
-- [ ] Superteam Earn'de teslim
+- [ ] README zorunlu bölümleri: kurulum, `.env.example`, "How CoinGecko API is used", "How Solana Mobile is used", test ortamı — **Nazan**
+- [ ] README için 2–4 ekran görüntüsü ya da GIF — **Nazan**
+- [ ] README'den sıfırdan kurulum testi, APK linki — **Uğur + Nazan**
+- [ ] Phantom karşılaştırma ekran kaydı — **Uğur**
+- [ ] Demo senaryosu — **Uğur + Nazan**
+- [ ] Demo için mainnet ödemeleri + Solscan linkleri — **Uğur**
+- [ ] ≤3 dk demo videosu, herkese açık link — **Uğur + Nazan**
+- [ ] Superteam Earn'de teslim — **Uğur + Nazan**
 
 ## Kesme sırası
 
