@@ -208,6 +208,17 @@ export function getMockFiatRates(vs: string[]): CgFiatResponse {
 
 export function getMockJupBuild(query: JupBuildQuery): JupBuildResponse {
   const slippageBps = Number(query.slippageBps ?? '100') || 100
+  const priceUsd = Number(MOCK_PRICE_TABLE[query.inputMint]?.priceUsd ?? '0.05')
+  const decimals = MOCK_POOLS_TABLE[query.inputMint]?.decimals ?? 6
+  const inputUnits = Number(query.amount)
+  const computedOut =
+    Number.isFinite(inputUnits) && inputUnits > 0
+      ? Math.max(1, Math.floor((inputUnits / 10 ** decimals) * priceUsd * 1e6))
+      : 102_000
+  const computedThreshold = Math.max(1, Math.floor((computedOut * (10_000 - slippageBps)) / 10_000))
+  const outAmount = String(computedOut)
+  const otherAmountThreshold = String(computedThreshold)
+
   return {
     addressesByLookupTableAddress: {},
     blockhashWithMetadata: {
@@ -215,23 +226,19 @@ export function getMockJupBuild(query: JupBuildQuery): JupBuildResponse {
       lastValidBlockHeight: 300_000_150,
     },
     cleanupInstruction: null,
+    // Matches real Jupiter Swap V2 /build responses: only SetComputeUnitPrice is returned (4,472 microLamports).
     computeBudgetInstructions: [
       {
         accounts: [],
-        data: 'AgCwBAE=',
-        programId: 'ComputeBudget111111111111111111111111111111',
-      },
-      {
-        accounts: [],
-        data: 'AwAAAAAAAAAA',
+        data: 'A3gRAAAAAAAA',
         programId: 'ComputeBudget111111111111111111111111111111',
       },
     ],
     inAmount: query.amount,
     inputMint: query.inputMint,
-    otherAmountThreshold: '101000',
+    otherAmountThreshold,
     otherInstructions: [],
-    outAmount: '102000',
+    outAmount,
     outputMint: query.outputMint,
     priceImpactPct: '0.0012',
     routePlan: [
@@ -243,7 +250,7 @@ export function getMockJupBuild(query: JupBuildQuery): JupBuildResponse {
           inAmount: query.amount,
           inputMint: query.inputMint,
           label: 'Raydium',
-          outAmount: '102000',
+          outAmount,
           outputMint: query.outputMint,
         },
       },
