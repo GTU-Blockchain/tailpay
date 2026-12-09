@@ -153,13 +153,86 @@ export function preselectCandidates(
     .slice(0, max)
 }
 
+/** Net cost above the payment amount (%) that turns the label yellow. `[Açık]`: tune with mainnet data. */
+export const COST_OVERHEAD_YELLOW_PCT = 3
+
+/** Net cost above the payment amount (%) that turns the label red. `[Açık]`: tune with mainnet data. */
+export const COST_OVERHEAD_RED_PCT = 10
+
+const RISK_ORDER: Record<RiskLabel, number> = { green: 0, red: 2, yellow: 1 }
+
+function worseRisk(a: RiskLabel, b: RiskLabel): RiskLabel {
+  return RISK_ORDER[a] >= RISK_ORDER[b] ? a : b
+}
+
+function formatTokenAmount(amount: number): string {
+  if (amount >= 1_000) return Math.round(amount).toLocaleString('en-US')
+  if (amount >= 1) return amount.toFixed(2)
+  return amount.toPrecision(3)
+}
+
+function formatSignedPct(pct: number): string {
+  return `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`
+}
+
+/** Factual holding-risk signals from CoinGecko market data (liquidity, volume, 24h move, listing). */
+function assessMarketRisk(market: TokenMarketSnapshot | undefined): { reasons: string[]; riskLabel: RiskLabel } {
+  const liquidityUsd = market?.liquidityUsd ?? 0
+  const volume24hUsd = market?.volume24hUsd ?? 0
+  const change24h = market?.priceChange24hPct ?? 0
+
+  const reasons: string[] = []
+  let riskLabel: RiskLabel = 'green'
+
+  if (liquidityUsd >= 5_000_000) {
+    reasons.push(`Deep liquidity ($${(liquidityUsd / 1_000_000).toFixed(1)}M)`)
+  } else if (liquidityUsd >= 500_000) {
+    reasons.push(`Moderate liquidity ($${Math.round(liquidityUsd / 1_000)}k)`)
+    riskLabel = 'yellow'
+  } else {
+    reasons.push(`Low liquidity ($${Math.round(liquidityUsd / 1_000)}k)`)
+    riskLabel = 'red'
+  }
+
+  if (volume24hUsd > 0) {
+    reasons.push(`24h volume $${(volume24hUsd / 1_000_000).toFixed(1)}M`)
+  }
+
+  if (Math.abs(change24h) >= 7) {
+    reasons.push(`Volatile 24h move (${formatSignedPct(change24h)})`)
+    riskLabel = worseRisk(riskLabel, 'yellow')
+  } else {
+    reasons.push(`24h change ${formatSignedPct(change24h)}`)
+  }
+
+  if (market?.coingeckoListed) {
+    reasons.push('Listed on CoinGecko')
+  } else {
+    reasons.push('Unlisted on CoinGecko (DEX-only pool)')
+    riskLabel = worseRisk(riskLabel, 'yellow')
+  }
+
+  return { reasons, riskLabel }
+}
+
+/** Liquidity-based cost guess for tokens that were not quoted on Jupiter. */
+function estimateCostFromLiquidity(targetAmountUsd: number, liquidityUsd: number): number {
+  const spreadRate = liquidityUsd >= 5_000_000 ? 0.004 : liquidityUsd >= 500_000 ? 0.012 : 0.035
+  return Number((targetAmountUsd * (1 + spreadRate)).toFixed(4))
+}
+
 /**
- * Ranks wallet tokens by estimated payment cost + factual holding-risk signals.
+ * Ranks wallet tokens by payment cost + factual holding-risk signals (docs/TECHNICAL.md
+ * "Değerlendirme motoru").
  *
- * STUB (mock/heuristic scoring): Real thresholds, exact Jupiter quote comparison, and holding-risk
- * weights remain `[Açık]` in docs/TECHNICAL.md and will be tuned with real mainnet test data.
+ * Payment cost:
+ * - Quoted tokens (`jupiterCostByMint`): real Jupiter `/build` quote × CoinGecko price, net of the
+ *   change returned to the payer. Overhead above the payment drives the label
+ *   (> `COST_OVERHEAD_YELLOW_PCT` yellow, > `COST_OVERHEAD_RED_PCT` red).
+ * - Tokens without a Jupiter route are red and not selectable.
+ * - Tokens that were not quoted keep a liquidity-based estimate, marked as such in `costSource`.
  *
- * Product rules enforced even in the stub:
+ * Product rules:
  * - Locked tokens (SOL, wSOL, SKR) are always marked `locked: true` and never recommended first.
  * - Every token includes visible `reasons` so the user makes the final decision.
  */
@@ -175,6 +248,7 @@ export function rankTokens(input: RankTokensInput): TokenScore[] {
     if (locked) {
       return {
         ...tokenData,
+        costSource: null,
         locked: true,
         mint: holding.mint,
         paymentCost: null,
@@ -191,6 +265,7 @@ export function rankTokens(input: RankTokensInput): TokenScore[] {
     if (priceUsd === null || balanceUsd === null) {
       return {
         ...tokenData,
+        costSource: null,
         locked: false,
         mint: holding.mint,
         paymentCost: null,
@@ -204,6 +279,7 @@ export function rankTokens(input: RankTokensInput): TokenScore[] {
     if (balanceUsd < input.targetAmountUsd) {
       return {
         ...tokenData,
+        costSource: null,
         locked: false,
         mint: holding.mint,
         paymentCost: null,
@@ -216,71 +292,67 @@ export function rankTokens(input: RankTokensInput): TokenScore[] {
       }
     }
 
-    const liquidityUsd = market?.liquidityUsd ?? 0
-    const volume24hUsd = market?.volume24hUsd ?? 0
-    const change24h = market?.priceChange24hPct ?? 0
+    const marketRisk = assessMarketRisk(market)
+    const referenceConfidence = market?.coingeckoListed ? 0.95 : 0.55
+    const jupiterCost = input.jupiterCostByMint?.[holding.mint]
 
-    // Stubbed fee/slippage estimate: higher liquidity -> lower estimated spread
-    const spreadRate = liquidityUsd >= 5_000_000 ? 0.004 : liquidityUsd >= 500_000 ? 0.012 : 0.035
-    const paymentCost = Number((input.targetAmountUsd * (1 + spreadRate)).toFixed(4))
-
-    const reasons: string[] = []
-    let riskLabel: RiskLabel = 'green'
-
-    if (liquidityUsd >= 5_000_000) {
-      reasons.push(`Deep liquidity ($${(liquidityUsd / 1_000_000).toFixed(1)}M)`)
-    } else if (liquidityUsd >= 500_000) {
-      reasons.push(`Moderate liquidity ($${Math.round(liquidityUsd / 1_000)}k)`)
-      riskLabel = 'yellow'
-    } else {
-      reasons.push(`Low liquidity ($${Math.round(liquidityUsd / 1_000)}k)`)
-      riskLabel = 'red'
-    }
-
-    if (volume24hUsd > 0) {
-      reasons.push(`24h volume $${(volume24hUsd / 1_000_000).toFixed(1)}M`)
-    }
-
-    if (Math.abs(change24h) >= 7) {
-      reasons.push(`Volatile 24h move (${change24h > 0 ? '+' : ''}${change24h.toFixed(1)}%)`)
-      if (riskLabel === 'green') {
-        riskLabel = 'yellow'
+    if (jupiterCost && !jupiterCost.ok) {
+      return {
+        ...tokenData,
+        costSource: null,
+        locked: false,
+        mint: holding.mint,
+        paymentCost: null,
+        reasons: [jupiterCost.reason, ...marketRisk.reasons],
+        referenceConfidence,
+        riskLabel: 'red',
+        symbol: holding.symbol,
       }
-    } else {
-      reasons.push(`24h change ${change24h >= 0 ? '+' : ''}${change24h.toFixed(1)}%`)
     }
 
-    if (market?.coingeckoListed) {
-      reasons.push('Listed on CoinGecko')
-    } else {
-      reasons.push('Unlisted on CoinGecko (DEX-only pool)')
-      if (riskLabel === 'green') {
-        riskLabel = 'yellow'
+    if (jupiterCost && jupiterCost.ok) {
+      const overheadPct = ((jupiterCost.netCostUsd - input.targetAmountUsd) / input.targetAmountUsd) * 100
+      const costRisk: RiskLabel =
+        overheadPct > COST_OVERHEAD_RED_PCT ? 'red' : overheadPct > COST_OVERHEAD_YELLOW_PCT ? 'yellow' : 'green'
+      return {
+        ...tokenData,
+        costSource: 'jupiter',
+        locked: false,
+        mint: holding.mint,
+        paymentCost: Number(jupiterCost.netCostUsd.toFixed(4)),
+        reasons: [
+          `Jupiter quote: sells ${formatTokenAmount(jupiterCost.inputAmountUi)} ${holding.symbol} ≈ $${jupiterCost.netCostUsd.toFixed(4)} after change (${formatSignedPct(overheadPct)} vs payment)`,
+          ...marketRisk.reasons,
+        ],
+        referenceConfidence,
+        riskLabel: worseRisk(marketRisk.riskLabel, costRisk),
+        symbol: holding.symbol,
       }
     }
 
     return {
       ...tokenData,
+      costSource: 'estimate',
       locked: false,
       mint: holding.mint,
-      paymentCost,
-      reasons,
-      referenceConfidence: market?.coingeckoListed ? 0.95 : 0.55,
-      riskLabel,
+      paymentCost: estimateCostFromLiquidity(input.targetAmountUsd, market?.liquidityUsd ?? 0),
+      reasons: ['Estimated cost from liquidity (no Jupiter quote yet)', ...marketRisk.reasons],
+      referenceConfidence,
+      riskLabel: marketRisk.riskLabel,
       symbol: holding.symbol,
     }
   })
 
-  // Sort: unlocked & quotable first by lowest paymentCost, then unquotable, then locked last
+  // Sort: Jupiter-quoted by cost, then estimates by cost, then unselectable, then locked last.
+  const group = (token: TokenScore): number =>
+    token.locked ? 3 : token.costSource === 'jupiter' ? 0 : token.costSource === 'estimate' ? 1 : 2
+
   return scores.sort((a, b) => {
-    if (a.locked !== b.locked) {
-      return a.locked ? 1 : -1
+    const groupDiff = group(a) - group(b)
+    if (groupDiff !== 0) return groupDiff
+    if (a.paymentCost !== null && b.paymentCost !== null && a.paymentCost !== b.paymentCost) {
+      return a.paymentCost - b.paymentCost
     }
-    if (a.paymentCost === null && b.paymentCost === null) {
-      return a.symbol.localeCompare(b.symbol)
-    }
-    if (a.paymentCost === null) return 1
-    if (b.paymentCost === null) return -1
-    return a.paymentCost - b.paymentCost
+    return a.symbol.localeCompare(b.symbol)
   })
 }

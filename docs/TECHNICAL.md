@@ -72,11 +72,31 @@ Her token için iki şey hesaplanır:
 
 Sonuç yeşil / sarı / kırmızı olarak gösterilir. Rota bulunamayan ya da tek işleme sığmayan token kırmızıdır. Öneri "bu ödemeyi yapmanın en ucuz yolu"dur.
 
+### Veri kaynağı
+
+Token listesi bağlı cüzdanın gerçek verisiyle çalışır (`app/src/engine/liveHoldings.ts`):
+
+- **Bakiyeler:** Proxy RPC üzerinden `getBalance` (SOL) ve `getTokenAccountsByOwner` (yalnızca klasik Token Program; Token-2022 kapsam dışı). Aynı mint'in hesapları toplanır; sıfır bakiyeler ve USDC listeye girmez.
+- **CoinGecko:** `/cg/pools` (sembol, ad, likidite, havuz yaşı, listelenme) ve `/cg/prices` (taze fiyat), 30'arlı gruplar halinde. Ödeme tutarı yalnızca `/cg/prices` fiyatıyla hesaplanır; havuz verisindeki fiyat dakikalarca eski olabileceği için kullanılmaz.
+- Mock veri yalnızca `EXPO_PUBLIC_USE_MOCKS=true` iken kullanılır ve `dataSource: 'mock'` olarak işaretlenir; mock fiyat canlı ödemeye hiçbir zaman geçmez.
+
+### Ödeme maliyeti hesabı
+
+`app/src/engine/jupiterCosts.ts`:
+
+- **Adaylar:** `preselectCandidates` ile kilitli, toz ve likiditesi düşük token'lar elenir; CoinGecko fiyatı olan ve bakiyesi ödeme tutarının en az %103'ünü karşılayan **en fazla 5 token** seçilir (Jupiter ücretsiz planı saniyede 1 istek).
+- **Teklif:** Adaylara sırayla, 1,1 sn arayla ödeme akışının kendi `quoteForToken` fonksiyonuyla Jupiter `/build` teklifi alınır (sıralama için en fazla 1 yeniden deneme). Bu teklifler yalnızca karşılaştırma içindir; onay ekranı imzadan önce teklifi tazeler.
+- **Net maliyet:** `satılan token × CoinGecko fiyatı − geri dönen üstü`. Ödeme akışı %2 fazla token sattığı için fazlası USDC olarak cüzdana döner; net maliyet bu yüzden üstü düşülerek hesaplanır.
+- **Sıralama:** Önce gerçek teklifi olanlar (net maliyete göre), sonra teklif alınmamış token'lar (likiditeye dayalı tahmin, `costSource: 'estimate'` ve gerekçede "tahmini" olarak işaretli), sonra seçilemeyenler, en sonda kilitli token'lar.
+- **Öneri:** Yalnızca gerçek Jupiter teklifi olan token'lar arasından seçilir. Teklif alınamazsa (mock mod, geçersiz istek ya da teklif hatası) tahmine düşülür ve ekranda "tahmini" olarak gösterilir.
+- **Renk:** Piyasa riski ile maliyet riskinden kötü olanı. Maliyet riski: net maliyet ödeme tutarını %3'ten fazla aşarsa sarı, %10'dan fazla aşarsa kırmızı. Rota bulunamayan token kırmızıdır ve seçilemez.
+- **Henüz yok:** Listede tek işleme sığma (1232 bayt) kontrolü yapılmaz; onay ekranı bunu `maxAccounts` merdiveniyle zaten ele alır.
+
 Kurallar:
 - Kilitli token'lar (SOL, SKR vb.) önerilmez.
 - Gerekçe her zaman görünür, karar kullanıcıdadır.
 - CoinGecko verisi gösterilen her yerde atıf yapılır.
-- Renk eşikleri ve sıralama formülü `[Açık]`; test verisiyle ayarlanacak.
+- Renk eşikleri (%3 / %10), aday sayısı (5) ve likiditeye dayalı tahmin oranları şimdilik bu değerlerde; mainnet test verisiyle yeniden ayarlanacak `[Açık]`.
 
 ## Veri ve önbellek
 
