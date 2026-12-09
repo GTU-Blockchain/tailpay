@@ -11,11 +11,11 @@ Görevi alan yanına adını yazar, bitince kutuyu işaretler. Teslim: **15 Aral
 - [x] Android Studio + emülatör, emülatöre Phantom ve Fake Wallet
 - [x] Kod dilini seç, `npx solana-mobile@latest create` ile şablonu oluştur (`expo-kit-minimal`, TypeScript)
 - [x] `.env.example` ekle, `main` dalını koru (PR + `ci` zorunlu)
-- [ ] Test cüzdanına biraz SOL ve birkaç memecoin koy — **Uğur**
+- [x] Test cüzdanına biraz SOL ve birkaç memecoin koy — **Uğur**
 
 ## Doğrulama testleri
 - [ ] Long-tail token ödeme testi: düşük likiditeli gerçek token'larla swap + ödeme tek işleme sığıyor mu — **Uğur**
-- [ ] Gerçek cüzdanla ilk ödeme testi: emülatörde Phantom ile 0,10 $ mainnet ödemesi, `findReference` ile doğrulama — **Uğur**
+- [x] Gerçek cüzdanla ilk ödeme testi: emülatörde Phantom ile 0,10 $ mainnet ödemesi, `findReference` ile doğrulama (findReference doğrulaması ayrı madde) — **Uğur**
 - [ ] Jupiter teklif karşılaştırması: `/build` ile `/order` fiyat farkı — **Uğur**
 - [ ] CoinGecko çağrı bütçesi ölçümü: bir ödeme ekranı kaç çağrı harcıyor — **Nazan**
 
@@ -29,11 +29,11 @@ Görevi alan yanına adını yazar, bitince kutuyu işaretler. Teslim: **15 Aral
 
 ## Öde akışı ve MWA
 - [x] MWA ile cüzdana bağlanma (Fake Wallet, mainnet; imzalama ödeme akışıyla test edilecek)
-- [ ] Swap + alıcı hesabı + tam tutarda USDC transferi + `reference`, tek imza — **Uğur**
-- [ ] Onaydan hemen önce teklif tazeleme — **Uğur**
-- [ ] "Üstü" gösterimi — **Uğur**
+- [x] Swap + alıcı hesabı + tam tutarda USDC transferi + `reference`, tek imza — **Uğur**
+- [x] Onaydan hemen önce teklif tazeleme — **Uğur**
+- [x] "Üstü" gösterimi — **Uğur**
 - [x] QR okutma, adres yapıştırma, Solana Pay URL ayrıştırma (`expo-camera` ile kamera taraması eklendi; native paket olduğu için APK yeniden derlenmeli) — **Nazan**
-- [ ] Sığmayan işlemde `maxAccounts` düşürme — **Uğur**
+- [x] Sığmayan işlemde `maxAccounts` düşürme — **Uğur**
 - [ ] Bölünmüş ödeme, ayrı işlemler (olmalı) — **Uğur**
 
 ## Değerlendirme motoru
@@ -41,9 +41,9 @@ Görevi alan yanına adını yazar, bitince kutuyu işaretler. Teslim: **15 Aral
 - [x] Ödeme maliyeti: Jupiter teklifi × CoinGecko referans fiyatı — **Nazan**
 - [ ] Referansa güven + risk etiketi (yeşil/sarı/kırmızı), kilitli token'lar — **Nazan**
 - [ ] Öneri: "en ucuz yol" + görünür gerekçe — **Nazan**
-- [ ] Yalnızca simülasyon yapan mod — **Uğur**
+- [x] Yalnızca simülasyon yapan mod — **Uğur**
 - [ ] Bölünmüş öneri, en fazla 3 token (olmalı) — **Nazan**
-- [ ] Gerekirse iki işlemli yedek — **Uğur**
+- [x] Gerekirse iki işlemli yedek — **Uğur**
 
 ## Arayüz ve Para iste
 - [ ] Ekran akışı taslağı ve tasarım sistemi (ekran iskeleti mock veriyle hazır; tasarım eksik) — **Nazan**
