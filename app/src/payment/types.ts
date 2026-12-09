@@ -68,6 +68,8 @@ export interface QuoteForTokenParams {
   retryDelayMs?: number
   /** Injectable delay function so automated tests run without real timers. */
   delayFn?: DelayFn
+  /** Injectable clock function for deterministic freshness tests. */
+  nowFn?: () => number
   client?: ProxyClient
 }
 
@@ -128,6 +130,8 @@ export interface RefreshQuoteParams {
   quoteParams: QuoteForTokenParams
   /** Max age in milliseconds before a quote is considered stale (default 15_000 ms). */
   maxAgeMs?: number
+  /** Injectable clock function for deterministic staleness tests. */
+  nowFn?: () => number
 }
 
 export interface SendAndConfirmParams {

@@ -1,32 +1,60 @@
 import { useRouter } from 'expo-router'
-import React, { useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { proxyClient } from '@/src/api/proxyClient'
 import { CoinGeckoAttribution } from '@/src/components/CoinGeckoAttribution'
 import { skeletonStyles } from '@/src/components/skeleton-styles'
-import { MOCK_MARKET_SNAPSHOTS, MOCK_WALLET_HOLDINGS } from '@/src/engine'
 import {
-  buildAtomicPayTx,
-  quoteForToken,
-  refreshQuoteBeforeSign,
-  sendAndConfirm,
-  shrinkIfTooLarge,
+  CONFIRM_STAGE_LABELS,
+  ConfirmPaymentStage,
+  executeConfirmPayment,
+  PaymentFlowAbortedError,
+  resolveUsdcPaymentRequest,
 } from '@/src/payment'
-import { USDC_MAINNET_MINT } from '@/src/solanaPay'
 import { usePayFlow } from '@/src/state/pay-flow-context'
 import { useSettings } from '@/src/state/settings-context'
-import { useWallet } from '@/src/wallet'
-
-const MOCK_TAKER_ADDRESS = 'GsbwXfJraMomNxBcjK9jJ3YuPBQTd7pTvbwEfJvvZoP1'
+import { formatWalletError, REQUIRED_WALLET_CHAIN, useWallet } from '@/src/wallet'
 
 export default function PayConfirmScreen() {
   const router = useRouter()
-  const { account } = useWallet()
+  const { account, chain, connect, connected, signTransactions } = useWallet()
   const { simulateOnly } = useSettings()
   const { parsedRequest, selectedToken, setExecutionResult } = usePayFlow()
+
+  const [connecting, setConnecting] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [stage, setStage] = useState<ConfirmPaymentStage | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+
+  const mountedRef = useRef(true)
+  const inFlightRef = useRef(false)
+  const latestWalletRef = useRef({ account, chain })
+
+  useEffect(() => {
+    latestWalletRef.current = { account, chain }
+  }, [account, chain])
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  const requestResolution = useMemo(() => {
+    if (!parsedRequest) {
+      return null
+    }
+    try {
+      return { ok: true as const, value: resolveUsdcPaymentRequest(parsedRequest) }
+    } catch (error) {
+      return {
+        error: error instanceof Error ? error.message : 'Unsupported payment request.',
+        ok: false as const,
+      }
+    }
+  }, [parsedRequest])
 
   if (!parsedRequest || !selectedToken) {
     return (
@@ -41,62 +69,79 @@ export default function PayConfirmScreen() {
     )
   }
 
+  const resolvedRequest = requestResolution?.ok ? requestResolution.value : null
+  const requestError = requestResolution && !requestResolution.ok ? requestResolution.error : null
+  const isWrongChain = connected && chain !== REQUIRED_WALLET_CHAIN
   const qrRecipient = parsedRequest.recipient
-  const qrAmountDisplay = parsedRequest.amount ? `${parsedRequest.amount} USDC` : '0.10 USDC (default)'
+  const qrAmountDisplay = resolvedRequest
+    ? resolvedRequest.amountDisplay
+    : parsedRequest.amount
+      ? `${parsedRequest.amount} (unsupported)`
+      : 'Unsupported request'
+
+  async function handleConnect() {
+    if (connecting || inFlightRef.current) return
+    setConnecting(true)
+    setErrorMessage(null)
+    try {
+      await connect()
+    } catch (error) {
+      if (mountedRef.current) {
+        setErrorMessage(formatWalletError(error))
+      }
+    } finally {
+      if (mountedRef.current) {
+        setConnecting(false)
+      }
+    }
+  }
 
   async function handleConfirm() {
-    if (!parsedRequest || !selectedToken) return
+    if (!parsedRequest || !selectedToken || inFlightRef.current) return
+    inFlightRef.current = true
     setSubmitting(true)
+    setStage('quoting')
     setErrorMessage(null)
 
     try {
-      const amountNum = Number(parsedRequest.amount ?? '0.10')
-      const requiredOutputBaseUnits = BigInt(Math.max(1, Math.round(amountNum * 1e6)))
-      const holding = MOCK_WALLET_HOLDINGS.find((h) => h.mint === selectedToken.mint)
-      const market = MOCK_MARKET_SNAPSHOTS[selectedToken.mint]
-      const taker = account?.address ?? MOCK_TAKER_ADDRESS
-
-      const quoteParams = {
+      const result = await executeConfirmPayment({
         client: proxyClient,
-        inputDecimals: holding?.decimals ?? 6,
-        inputMint: selectedToken.mint,
-        inputPriceUsd: market?.priceUsd ?? 1,
-        outputMint: parsedRequest.splToken ?? USDC_MAINNET_MINT,
-        requiredOutputBaseUnits,
-        taker,
-      }
-
-      const initialQuote = await quoteForToken(quoteParams)
-      const freshQuote = await refreshQuoteBeforeSign({ currentQuote: initialQuote, quoteParams })
-      const builtTx = await buildAtomicPayTx({
-        payer: taker,
-        quote: freshQuote,
+        getCurrentWallet: () => latestWalletRef.current,
+        isAborted: () => !mountedRef.current,
+        onProgress: (nextStage) => {
+          if (mountedRef.current) {
+            setStage(nextStage)
+          }
+        },
         request: parsedRequest,
-        transferAmountBaseUnits: requiredOutputBaseUnits,
-      })
-      const fittedTx = await shrinkIfTooLarge({
-        quoteParams,
-        request: parsedRequest,
-        transferAmountBaseUnits: requiredOutputBaseUnits,
-        tx: builtTx,
-      })
-
-      // NOTE: Real MWA signing (`useWallet().signTransactions`) will be invoked right here before sendAndConfirm.
-      const result = await sendAndConfirm({
-        client: proxyClient,
-        estimatedChangeBaseUnits: fittedTx.quote.estimatedChangeBaseUnits,
-        signedTransactionBase64: fittedTx.serializedBase64,
+        selectedTokenMint: selectedToken.mint,
         simulateOnly,
+        wallet: {
+          account,
+          chain,
+          signTransactions,
+        },
       })
 
+      if (!mountedRef.current) return
       setExecutionResult(result)
       router.replace('/pay/paid')
     } catch (error) {
+      if (error instanceof PaymentFlowAbortedError || !mountedRef.current) {
+        return
+      }
       setErrorMessage(error instanceof Error ? error.message : 'Payment failed')
     } finally {
-      setSubmitting(false)
+      inFlightRef.current = false
+      if (mountedRef.current) {
+        setSubmitting(false)
+        setStage(null)
+      }
     }
   }
+
+  const canConfirm = Boolean(connected && account && !isWrongChain && resolvedRequest && !submitting)
+  const progressText = stage ? CONFIRM_STAGE_LABELS[stage] : null
 
   return (
     <SafeAreaView edges={['bottom']} style={skeletonStyles.container}>
@@ -114,6 +159,11 @@ export default function PayConfirmScreen() {
             {qrAmountDisplay}
           </Text>
           {parsedRequest.message ? <Text style={skeletonStyles.muted}>Message: {parsedRequest.message}</Text> : null}
+          {requestError ? (
+            <Text style={skeletonStyles.errorText} testID="confirm-request-error">
+              {requestError}
+            </Text>
+          ) : null}
         </View>
 
         <View style={skeletonStyles.card}>
@@ -128,6 +178,37 @@ export default function PayConfirmScreen() {
           ))}
         </View>
 
+        <View style={skeletonStyles.card} testID="confirm-wallet-status">
+          <Text style={skeletonStyles.sectionTitle}>Wallet</Text>
+          {connected && account ? (
+            <>
+              <Text style={skeletonStyles.label}>Connected account ({chain}):</Text>
+              <Text style={skeletonStyles.mono} testID="confirm-wallet-address">
+                {account.address}
+              </Text>
+              {isWrongChain ? (
+                <Text style={skeletonStyles.errorText} testID="confirm-chain-error">
+                  Switch wallet network to {REQUIRED_WALLET_CHAIN} to continue (current: {chain}).
+                </Text>
+              ) : null}
+            </>
+          ) : (
+            <>
+              <Text style={skeletonStyles.muted}>Connect your Solana wallet to sign this payment.</Text>
+              <Pressable
+                disabled={connecting}
+                onPress={() => {
+                  void handleConnect()
+                }}
+                style={[skeletonStyles.buttonPrimary, connecting && skeletonStyles.buttonDisabled]}
+                testID="confirm-connect-wallet"
+              >
+                <Text style={skeletonStyles.buttonPrimaryText}>{connecting ? 'Connecting...' : 'Connect Wallet'}</Text>
+              </Pressable>
+            </>
+          )}
+        </View>
+
         <View style={skeletonStyles.card}>
           <View style={skeletonStyles.rowBetween}>
             <Text style={skeletonStyles.label}>Execution mode</Text>
@@ -138,28 +219,43 @@ export default function PayConfirmScreen() {
                   simulateOnly ? skeletonStyles.badgeTextGreen : skeletonStyles.badgeTextRed,
                 ]}
               >
-                {simulateOnly ? 'SIMULATE ONLY' : 'LIVE (DISABLED IN SKELETON)'}
+                {simulateOnly ? 'SIMULATE ONLY' : 'LIVE (DISABLED)'}
               </Text>
             </View>
           </View>
-          <Text style={skeletonStyles.muted}>
+          <Text style={skeletonStyles.muted} testID="confirm-mode-notice">
             {simulateOnly
-              ? 'Safe mode: only calls simulateTransaction via proxy /rpc. No mainnet transaction will be sent.'
-              : 'Live sendTransaction is not enabled in the skeleton.'}
+              ? 'Safe mode: your wallet will ask for a signature, but the app will not send the transaction — it will only simulate it.'
+              : 'Live mainnet sending is disabled in this build; confirmation will stop before opening your wallet.'}
           </Text>
         </View>
 
-        {errorMessage ? <Text style={skeletonStyles.errorText}>{errorMessage}</Text> : null}
-
-        <Pressable
-          disabled={submitting}
-          onPress={handleConfirm}
-          style={[skeletonStyles.buttonPrimary, submitting && skeletonStyles.buttonDisabled]}
-        >
-          <Text style={skeletonStyles.buttonPrimaryText}>
-            {submitting ? 'Simulating...' : simulateOnly ? 'Simulate Atomic Payment' : 'Sign & Pay'}
+        {progressText ? (
+          <Text style={skeletonStyles.label} testID="confirm-progress">
+            {progressText}
           </Text>
-        </Pressable>
+        ) : null}
+
+        {errorMessage ? (
+          <Text style={skeletonStyles.errorText} testID="confirm-error">
+            {errorMessage}
+          </Text>
+        ) : null}
+
+        {connected && account ? (
+          <Pressable
+            disabled={!canConfirm}
+            onPress={() => {
+              void handleConfirm()
+            }}
+            style={[skeletonStyles.buttonPrimary, !canConfirm && skeletonStyles.buttonDisabled]}
+            testID="confirm-submit-button"
+          >
+            <Text style={skeletonStyles.buttonPrimaryText}>
+              {progressText ?? (simulateOnly ? 'Sign & Simulate Payment' : 'Sign & Pay')}
+            </Text>
+          </Pressable>
+        ) : null}
 
         <CoinGeckoAttribution />
       </ScrollView>
