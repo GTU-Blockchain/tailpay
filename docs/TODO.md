@@ -32,7 +32,7 @@ Görevi alan yanına adını yazar, bitince kutuyu işaretler. Teslim: **15 Aral
 - [ ] Swap + alıcı hesabı + tam tutarda USDC transferi + `reference`, tek imza — **Uğur**
 - [ ] Onaydan hemen önce teklif tazeleme — **Uğur**
 - [ ] "Üstü" gösterimi — **Uğur**
-- [ ] QR okutma, adres yapıştırma, Solana Pay URL ayrıştırma (ayrıştırıcı + yapıştırma hazır; kamera ile QR okutma eksik) — **Nazan**
+- [x] QR okutma, adres yapıştırma, Solana Pay URL ayrıştırma (`expo-camera` ile kamera taraması eklendi; native paket olduğu için APK yeniden derlenmeli) — **Nazan**
 - [ ] Sığmayan işlemde `maxAccounts` düşürme — **Uğur**
 - [ ] Bölünmüş ödeme, ayrı işlemler (olmalı) — **Uğur**
 
