@@ -428,9 +428,9 @@ describe('Tap & Swap Pay proxy', () => {
     })
 
     it('forwards getBlockHeight with commitment params for transaction expiry checks', async () => {
-      const fetchFn = vi.fn<typeof fetch>().mockResolvedValueOnce(
-        jsonResponse({ jsonrpc: '2.0', id: 7, result: 312_456_789 }),
-      )
+      const fetchFn = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(jsonResponse({ jsonrpc: '2.0', id: 7, result: 312_456_789 }))
       const config = loadConfig({ SOLANA_RPC_URL: 'https://rpc.example.test/mainnet' })
       const app = createApp(config, { fetchFn })
 
