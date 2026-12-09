@@ -48,6 +48,11 @@ export interface VerifiedSignedAtomicPayTx {
   signatureBase58: string
 }
 
+export interface VerifiedSignedTwoTxFallback {
+  swap: VerifiedSignedAtomicPayTx
+  transfer: VerifiedSignedAtomicPayTx
+}
+
 function formatErrorValue(value: unknown): string {
   if (typeof value === 'string') {
     return value
@@ -99,19 +104,72 @@ export function assertSimulationSucceeded(simulationResult: unknown, stage = 'Tr
 }
 
 /**
- * Decodes a compiled unsigned v0 transaction right before signing and verifies that its
- * fee payer, sole signer, recipient USDC ATA, mint, decimals, exact amount, and ordered
- * read-only non-signer references match the payment request shown on screen.
+ * Detects whether a `simulateTransaction` failure on Transaction B (Transfer) in simulate-only
+ * mode is strictly an expected insufficient-funds / missing-source-account error caused by
+ * Transaction A (Swap) not having been broadcast on-chain.
  */
-export async function verifyCompiledAtomicPayTx(
-  tx: CompiledAtomicPayTx,
-  expected: ExpectedAtomicPayTx,
-): Promise<VerifiedCompiledAtomicPayTx> {
-  const expectedMint = expected.outputMint ?? address(USDC_MAINNET_MINT)
-  if (expectedMint !== USDC_MAINNET_MINT) {
-    throw new Error(`Expected output mint must be mainnet USDC (${USDC_MAINNET_MINT}), got ${expectedMint}`)
+export function isExpectedSimulateOnlyTransferInsufficientFunds(simulationResult: unknown): boolean {
+  if (!simulationResult || typeof simulationResult !== 'object') {
+    return false
+  }
+  if ('error' in simulationResult && (simulationResult as { error?: unknown }).error != null) {
+    return false
+  }
+  const value = (simulationResult as { value?: unknown }).value
+  if (!value || typeof value !== 'object' || !('err' in value)) {
+    return false
+  }
+  const simErr = (value as { err: unknown }).err
+  if (simErr === null) {
+    return false
   }
 
+  const errText = formatErrorValue(simErr).toLowerCase()
+  const logs = (value as { logs?: unknown }).logs
+  const logsText = Array.isArray(logs)
+    ? logs
+        .filter((line): line is string => typeof line === 'string')
+        .join('\n')
+        .toLowerCase()
+    : ''
+
+  if (
+    errText.includes('insufficientfunds') ||
+    errText.includes('accountnotfound') ||
+    errText.includes('uninitializedaccount') ||
+    errText.includes('invalidaccountdata') ||
+    logsText.includes('insufficient funds') ||
+    logsText.includes('account not found')
+  ) {
+    return true
+  }
+
+  // SPL Token Program error code 1 = InsufficientFunds ({ InstructionError: [idx, { Custom: 1 }] }).
+  if (typeof simErr === 'object' && simErr !== null && 'InstructionError' in simErr) {
+    const ixErr = (simErr as { InstructionError?: unknown }).InstructionError
+    if (Array.isArray(ixErr) && ixErr.length === 2) {
+      const detail = ixErr[1]
+      if (typeof detail === 'object' && detail !== null && (detail as { Custom?: unknown }).Custom === 1) {
+        return true
+      }
+      if (detail === 'InvalidAccountData' || detail === 'UninitializedAccount' || detail === 'InsufficientFunds') {
+        return true
+      }
+    }
+  }
+
+  return false
+}
+
+function decodeAndVerifyV0Header(
+  tx: CompiledAtomicPayTx,
+  payer: Address,
+  useLookupTables: boolean,
+): {
+  wireBytes: Uint8Array
+  messageBytes: Uint8Array
+  decompiled: Extract<ReturnType<typeof decompileTransactionMessage>, { version: 0 }>
+} {
   const wireBytes = new Uint8Array(base64Encoder.encode(tx.serializedBase64))
   if (wireBytes.byteLength !== tx.byteLength) {
     throw new Error(
@@ -121,20 +179,16 @@ export async function verifyCompiledAtomicPayTx(
 
   const decodedTx = transactionDecoder.decode(wireBytes)
   const requiredSigners = Object.keys(decodedTx.signatures)
-  if (requiredSigners.length !== 1 || requiredSigners[0] !== expected.payer) {
-    throw new Error(
-      `Transaction must require only payer (${expected.payer}) as signer, got [${requiredSigners.join(', ')}]`,
-    )
+  if (requiredSigners.length !== 1 || requiredSigners[0] !== payer) {
+    throw new Error(`Transaction must require only payer (${payer}) as signer, got [${requiredSigners.join(', ')}]`)
   }
 
   const compiledMsg = compiledMessageDecoder.decode(decodedTx.messageBytes)
   if (compiledMsg.version !== 0) {
     throw new Error(`Expected a v0 transaction message, got version ${String(compiledMsg.version)}`)
   }
-  if (compiledMsg.staticAccounts[0] !== expected.payer) {
-    throw new Error(
-      `Transaction fee payer (${compiledMsg.staticAccounts[0]}) does not match wallet (${expected.payer})`,
-    )
+  if (compiledMsg.staticAccounts[0] !== payer) {
+    throw new Error(`Transaction fee payer (${compiledMsg.staticAccounts[0]}) does not match wallet (${payer})`)
   }
   if (compiledMsg.header.numSignerAccounts !== 1 || compiledMsg.header.numReadonlySignerAccounts !== 0) {
     throw new Error(
@@ -142,12 +196,29 @@ export async function verifyCompiledAtomicPayTx(
     )
   }
 
-  const lookupTables = convertLookupTables(tx.quote.jupBuild.addressesByLookupTableAddress)
-  const decompiled = decompileTransactionMessage(compiledMsg, {
-    addressesByLookupTableAddress: lookupTables,
-  })
+  const lookupTables = useLookupTables ? convertLookupTables(tx.quote.jupBuild.addressesByLookupTableAddress) : {}
+  const decompiled = decompileTransactionMessage(
+    compiledMsg,
+    useLookupTables ? { addressesByLookupTableAddress: lookupTables } : undefined,
+  )
   if (decompiled.version !== 0) {
     throw new Error(`Expected a v0 decompiled transaction message, got version ${String(decompiled.version)}`)
+  }
+
+  return {
+    decompiled,
+    messageBytes: new Uint8Array(decodedTx.messageBytes),
+    wireBytes,
+  }
+}
+
+async function verifyTransferInstructionsInMessage(
+  decompiled: Extract<ReturnType<typeof decompileTransactionMessage>, { version: 0 }>,
+  expected: ExpectedAtomicPayTx,
+): Promise<void> {
+  const expectedMint = expected.outputMint ?? address(USDC_MAINNET_MINT)
+  if (expectedMint !== USDC_MAINNET_MINT) {
+    throw new Error(`Expected output mint must be mainnet USDC (${USDC_MAINNET_MINT}), got ${expectedMint}`)
   }
 
   const [[expectedPayerAta], [expectedRecipientAta]] = await Promise.all([
@@ -253,11 +324,59 @@ export async function verifyCompiledAtomicPayTx(
       throw new Error(`Transfer reference[${i}] (${actualRef.address}) must be read-only non-signer`)
     }
   }
+}
 
-  return {
-    messageBytes: new Uint8Array(decodedTx.messageBytes),
-    wireBytes,
+/**
+ * Decodes a compiled unsigned v0 atomic transaction right before signing and verifies that its
+ * fee payer, sole signer, recipient USDC ATA, mint, decimals, exact amount, and ordered
+ * read-only non-signer references match the payment request shown on screen.
+ */
+export async function verifyCompiledAtomicPayTx(
+  tx: CompiledAtomicPayTx,
+  expected: ExpectedAtomicPayTx,
+): Promise<VerifiedCompiledAtomicPayTx> {
+  const { decompiled, messageBytes, wireBytes } = decodeAndVerifyV0Header(tx, expected.payer, true)
+  await verifyTransferInstructionsInMessage(decompiled, expected)
+  return { messageBytes, wireBytes }
+}
+
+/**
+ * Decodes and verifies Transaction A (swap-only) in the two-transaction fallback right before signing:
+ * fee payer, sole signer, v0 message, Jupiter swap instruction present, and no SPL transferChecked.
+ */
+export function verifyCompiledSwapOnlyTx(
+  tx: CompiledAtomicPayTx,
+  expected: { payer: Address; swapProgramAddress?: Address },
+): VerifiedCompiledAtomicPayTx {
+  const { decompiled, messageBytes, wireBytes } = decodeAndVerifyV0Header(tx, expected.payer, true)
+  const expectedSwapProgram = expected.swapProgramAddress ?? address(tx.quote.jupBuild.swapInstruction.programId)
+
+  const hasSwapIx = decompiled.instructions.some((ix) => ix.programAddress === expectedSwapProgram)
+  if (!hasSwapIx) {
+    throw new Error(`Swap transaction is missing Jupiter swap instruction (${expectedSwapProgram})`)
   }
+
+  const hasTransferChecked = decompiled.instructions.some(
+    (ix) => ix.programAddress === TOKEN_PROGRAM_ADDRESS && ix.data?.[0] === TRANSFER_CHECKED_DISCRIMINATOR,
+  )
+  if (hasTransferChecked) {
+    throw new Error('Swap-only transaction must not include an SPL Token transferChecked instruction')
+  }
+
+  return { messageBytes, wireBytes }
+}
+
+/**
+ * Decodes and verifies Transaction B (transfer-only) in the two-transaction fallback right before signing:
+ * fee payer, sole signer, idempotent recipient USDC ATA creation, exact transferChecked, and ordered references.
+ */
+export async function verifyCompiledTransferOnlyTx(
+  tx: CompiledAtomicPayTx,
+  expected: ExpectedAtomicPayTx,
+): Promise<VerifiedCompiledAtomicPayTx> {
+  const { decompiled, messageBytes, wireBytes } = decodeAndVerifyV0Header(tx, expected.payer, false)
+  await verifyTransferInstructionsInMessage(decompiled, expected)
+  return { messageBytes, wireBytes }
 }
 
 /**
@@ -288,11 +407,55 @@ type ReadonlyUint8ArrayLike = {
   readonly [index: number]: number
 }
 
+async function verifySingleSignedPayload(params: {
+  expectedMessageBytes: Uint8Array
+  label: string
+  payer: Address
+  signedWireBytes: Uint8Array
+}): Promise<VerifiedSignedAtomicPayTx> {
+  const { expectedMessageBytes, label, payer, signedWireBytes } = params
+
+  if (!(signedWireBytes instanceof Uint8Array) || signedWireBytes.byteLength === 0) {
+    throw new Error(`Wallet returned an empty or malformed signed ${label} transaction.`)
+  }
+
+  let decodedSignedTx: ReturnType<typeof transactionDecoder.decode>
+  try {
+    decodedSignedTx = transactionDecoder.decode(signedWireBytes)
+  } catch (error) {
+    throw new Error(
+      `Failed to decode signed ${label} transaction from wallet: ${error instanceof Error ? error.message : String(error)}`,
+    )
+  }
+
+  assertIdenticalTransactionMessageBytes(expectedMessageBytes, decodedSignedTx.messageBytes)
+
+  const signerKeys = Object.keys(decodedSignedTx.signatures)
+  if (signerKeys.length !== 1 || signerKeys[0] !== payer) {
+    throw new Error(
+      `Signed ${label} transaction must have only payer (${payer}) as signer, got [${signerKeys.join(', ')}].`,
+    )
+  }
+
+  const signatureBytes = decodedSignedTx.signatures[payer]
+  if (!signatureBytes || signatureBytes.byteLength !== 64) {
+    throw new Error(`Wallet returned a ${label} transaction without a valid payer signature.`)
+  }
+
+  const publicKey = await getPublicKeyFromAddress(payer)
+  const valid = await verifySignature(publicKey, signatureBytes, decodedSignedTx.messageBytes)
+  if (!valid) {
+    throw new Error(`Wallet returned an invalid Ed25519 signature for the ${label} transaction.`)
+  }
+
+  return {
+    signatureBase58: base58Decoder.decode(signatureBytes),
+    signedTransactionBase64: base64Decoder.decode(signedWireBytes),
+  }
+}
+
 /**
- * Verifies the wallet's `signTransactions` response:
- * 1. Exactly one non-empty transaction returned.
- * 2. Transaction message bytes are identical to what we sent.
- * 3. Only the expected payer signature is present and passes Ed25519 verification.
+ * Verifies the wallet's `signTransactions` response for a single atomic transaction.
  */
 export async function verifySignedAtomicPayTx(params: {
   expectedMessageBytes: Uint8Array
@@ -307,40 +470,46 @@ export async function verifySignedAtomicPayTx(params: {
     )
   }
 
-  const signedWireBytes = signedPayloads[0]
-  if (!(signedWireBytes instanceof Uint8Array) || signedWireBytes.byteLength === 0) {
-    throw new Error('Wallet returned an empty or malformed signed transaction.')
-  }
+  return verifySingleSignedPayload({
+    expectedMessageBytes,
+    label: 'payment',
+    payer,
+    signedWireBytes: signedPayloads[0],
+  })
+}
 
-  let decodedSignedTx: ReturnType<typeof transactionDecoder.decode>
-  try {
-    decodedSignedTx = transactionDecoder.decode(signedWireBytes)
-  } catch (error) {
+/**
+ * Verifies the wallet's single `signTransactions([A, B])` response for the two-transaction fallback:
+ * count must be 2, both message bytes identical to what we sent, both Ed25519 signatures valid for payer.
+ */
+export async function verifySignedTwoTxFallback(params: {
+  expectedMessageBytesA: Uint8Array
+  expectedMessageBytesB: Uint8Array
+  payer: Address
+  signedPayloads: Uint8Array[]
+}): Promise<VerifiedSignedTwoTxFallback> {
+  const { expectedMessageBytesA, expectedMessageBytesB, payer, signedPayloads } = params
+
+  if (!Array.isArray(signedPayloads) || signedPayloads.length !== 2) {
     throw new Error(
-      `Failed to decode signed transaction from wallet: ${error instanceof Error ? error.message : String(error)}`,
+      `Wallet must return exactly 2 signed transactions for two-tx fallback, got ${Array.isArray(signedPayloads) ? signedPayloads.length : 0}.`,
     )
   }
 
-  assertIdenticalTransactionMessageBytes(expectedMessageBytes, decodedSignedTx.messageBytes)
+  const [swap, transfer] = await Promise.all([
+    verifySingleSignedPayload({
+      expectedMessageBytes: expectedMessageBytesA,
+      label: 'swap (Tx 1)',
+      payer,
+      signedWireBytes: signedPayloads[0],
+    }),
+    verifySingleSignedPayload({
+      expectedMessageBytes: expectedMessageBytesB,
+      label: 'transfer (Tx 2)',
+      payer,
+      signedWireBytes: signedPayloads[1],
+    }),
+  ])
 
-  const signerKeys = Object.keys(decodedSignedTx.signatures)
-  if (signerKeys.length !== 1 || signerKeys[0] !== payer) {
-    throw new Error(`Signed transaction must have only payer (${payer}) as signer, got [${signerKeys.join(', ')}].`)
-  }
-
-  const signatureBytes = decodedSignedTx.signatures[payer]
-  if (!signatureBytes || signatureBytes.byteLength !== 64) {
-    throw new Error('Wallet returned a transaction without a valid payer signature.')
-  }
-
-  const publicKey = await getPublicKeyFromAddress(payer)
-  const valid = await verifySignature(publicKey, signatureBytes, decodedSignedTx.messageBytes)
-  if (!valid) {
-    throw new Error('Wallet returned an invalid Ed25519 signature for this transaction.')
-  }
-
-  return {
-    signatureBase58: base58Decoder.decode(signatureBytes),
-    signedTransactionBase64: base64Decoder.decode(signedWireBytes),
-  }
+  return { swap, transfer }
 }

@@ -39,6 +39,12 @@ export const UNKNOWN_PAYMENT_STATUS_MESSAGE = 'Payment status unknown. Check Sol
  */
 export const DEFAULT_COMPUTE_UNIT_LIMIT = 400_000
 
+/**
+ * Default compute unit limit for Transaction B (recipient ATA creation + USDC transferChecked)
+ * in the two-transaction fallback. ATA creation (~25k CU) + transferChecked (~6k CU) fits with >3x headroom.
+ */
+export const DEFAULT_TRANSFER_COMPUTE_UNIT_LIMIT = 100_000
+
 /** Maximum +1% buffer bump retries after the initial quote attempt in `quoteForToken`. */
 export const DEFAULT_MAX_QUOTE_RETRIES = 5
 
@@ -49,16 +55,64 @@ export type DelayFn = (ms: number) => Promise<void>
 
 export type PaymentExecutionStatus = 'confirmed' | 'failed' | 'unknown'
 
+export type TwoTxStepStatus = 'confirmed' | 'simulated' | 'failed' | 'unknown' | 'expired' | 'skipped'
+
+export interface TwoTxStepSummary {
+  status: TwoTxStepStatus
+  signature: string | null
+  solscanUrl: string | null
+  errorMessage?: string | null
+}
+
+export interface TwoTxFallbackSummary {
+  isFallback: true
+  swapStep: TwoTxStepSummary
+  transferStep: TwoTxStepSummary
+  /** True when Swap (Tx A) landed on-chain so the user keeps the USDC, while Transfer (Tx B) did not pay recipient. */
+  userKeepsUsdc: boolean
+  /** Honest explanation in simulate-only mode when Tx B cannot see Tx A's unsubmitted USDC output. */
+  transferSimulationNote?: string | null
+}
+
 /** Thrown when a compiled v0 transaction cannot fit within Solana's v0 account or byte limits. */
 export class TransactionTooLargeError extends Error {
   readonly byteLength?: number
   readonly maxAccounts?: MaxAccountsStep
+  readonly lastQuote?: TokenPaymentQuote
 
-  constructor(message: string, options?: { byteLength?: number; cause?: unknown; maxAccounts?: MaxAccountsStep }) {
+  constructor(
+    message: string,
+    options?: {
+      byteLength?: number
+      cause?: unknown
+      lastQuote?: TokenPaymentQuote
+      maxAccounts?: MaxAccountsStep
+    },
+  ) {
     super(message, options?.cause !== undefined ? { cause: options.cause } : undefined)
     this.name = 'TransactionTooLargeError'
     this.byteLength = options?.byteLength
     this.maxAccounts = options?.maxAccounts
+    this.lastQuote = options?.lastQuote
+  }
+}
+
+/**
+ * Thrown ONLY when the atomic transaction still cannot fit at `maxAccounts=20`, signalling
+ * that the UI may offer an explicit non-atomic two-transaction fallback (Swap then Transfer).
+ */
+export class TwoTxFallbackRequiredError extends Error {
+  readonly byteLength?: number
+  readonly lastQuote?: TokenPaymentQuote
+
+  constructor(
+    message = 'Atomic transaction exceeds Solana size limits even at maxAccounts=20; two-transaction fallback is required.',
+    options?: { byteLength?: number; cause?: unknown; lastQuote?: TokenPaymentQuote },
+  ) {
+    super(message, options?.cause !== undefined ? { cause: options.cause } : undefined)
+    this.name = 'TwoTxFallbackRequiredError'
+    this.byteLength = options?.byteLength
+    this.lastQuote = options?.lastQuote
   }
 }
 
@@ -214,5 +268,7 @@ export interface PaymentExecutionResult {
   inputSpentIsEstimated?: boolean
   /** Human-readable detail for `failed` or `unknown` outcomes. */
   errorMessage?: string | null
+  /** Populated when the payment ran via the non-atomic two-transaction fallback (Swap + Transfer). */
+  twoTxFallback?: TwoTxFallbackSummary | null
   simulationResult?: unknown
 }

@@ -2,6 +2,7 @@ import {
   type Address,
   generateKeyPair,
   getAddressFromPublicKey,
+  getBase64Decoder,
   getTransactionDecoder,
   getTransactionEncoder,
   signBytes,
@@ -15,11 +16,13 @@ import PayPaidScreen from '@/app/pay/paid'
 import SettingsScreen from '@/app/settings'
 import { MOCK_MINTS } from '@/src/api'
 import { TokenScore } from '@/src/engine/types'
+import { SIMULATE_ONLY_TWO_TX_TRANSFER_NOTE } from '@/src/payment/confirmFlow'
 import { PaymentExecutionResult, UNKNOWN_PAYMENT_STATUS_MESSAGE } from '@/src/payment/types'
 import { SolanaPayTransferRequest, USDC_MAINNET_MINT } from '@/src/solanaPay/types'
 import { SettingsProvider } from '@/src/state/settings-context'
 
 const RECIPIENT = 'GkwFnmMDvn3HGMpJpWBg8tgJxr3NxNvg3AXxvXVPbRGJ'
+const base64Decoder = getBase64Decoder()
 const transactionDecoder = getTransactionDecoder()
 const transactionEncoder = getTransactionEncoder()
 
@@ -481,5 +484,99 @@ describe('PayConfirmScreen and PayPaidScreen', () => {
     const offSwitch = liveScreen.getByTestId('simulate-only-switch')
     expect(offSwitch.props.value ?? offSwitch.props.on ?? offSwitch.props.accessibilityState?.checked).toBe(false)
     expect(liveScreen.getByText(/LIVE MAINNET.*real mainnet transactions/i)).toBeTruthy()
+  })
+
+  it('requires an extra explicit confirm tap on confirm screen when atomic tx fails at maxAccounts=20', async () => {
+    // 960 bytes swap data: atomic tx (with ATA + transferChecked) exceeds 1232 bytes at maxAccounts=20,
+    // while Tx A (swap-only, without ATA + transferChecked) fits <= 1232 bytes!
+    const swapPayloadB64 = base64Decoder.decode(new Uint8Array(960).fill(0xab))
+    proxyClientMock.buildSwap.mockImplementation(async (query) => ({
+      ...makeJupResponse(query),
+      swapInstruction: {
+        accounts: [{ isSigner: true, isWritable: false, pubkey: query.taker }],
+        data: swapPayloadB64,
+        programId: 'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4',
+      },
+    }))
+    walletHolder.current!.signTransactions.mockImplementation(async (payloads: Uint8Array[]) =>
+      Promise.all(payloads.map((p) => signWithThrowaway(p))),
+    )
+
+    const screen = await render(<PayConfirmScreen />)
+
+    // First tap: tries atomic -> fails at maxAccounts=20 -> shows non-atomic warning, does NOT open wallet.
+    await fireEvent.press(screen.getByTestId('confirm-submit-button'))
+
+    expect(await screen.findByTestId('confirm-two-tx-warning', undefined, { timeout: 6_000 })).toBeTruthy()
+    expect(screen.getByText(/you keep the USDC in your wallet and the recipient is not paid/i)).toBeTruthy()
+    expect(walletHolder.current!.signTransactions).not.toHaveBeenCalled()
+
+    // Second explicit tap: signs [A, B] in one wallet prompt and navigates to /pay/paid.
+    await fireEvent.press(screen.getByTestId('confirm-two-tx-button'))
+
+    await waitFor(
+      () => {
+        expect(routerMock.replace).toHaveBeenCalledWith('/pay/paid')
+      },
+      { timeout: 6_000 },
+    )
+    expect(walletHolder.current!.signTransactions).toHaveBeenCalledTimes(1)
+    expect(walletHolder.current!.signTransactions.mock.calls[0][0]).toHaveLength(2)
+  }, 15_000)
+
+  it('PayPaidScreen displays both fallback steps, user-keeps-USDC banner, and simulate-only note', async () => {
+    const sigA = 'SwapSig111111111111111111111111111111111111111111111111111111111111111111'
+    const urlA = `https://solscan.io/tx/${sigA}`
+
+    // 1. Live failure on Tx 2 after Tx 1 confirmed -> shows both steps + user keeps USDC notice
+    payFlowHolder.executionResult = {
+      changeIsEstimated: true,
+      errorMessage: 'Swap (Tx 1) confirmed and you keep the USDC, but Transfer (Tx 2) blockhash expired.',
+      estimatedChangeUsdc: '0.0020',
+      signature: sigA,
+      simulated: false,
+      solscanUrl: urlA,
+      status: 'failed',
+      twoTxFallback: {
+        isFallback: true,
+        swapStep: { signature: sigA, solscanUrl: urlA, status: 'confirmed' },
+        transferStep: { errorMessage: 'Blockhash expired', signature: null, solscanUrl: null, status: 'expired' },
+        userKeepsUsdc: true,
+      },
+    }
+    const failedTwoTxScreen = await render(<PayPaidScreen />)
+    expect(failedTwoTxScreen.getByTestId('paid-two-tx-steps')).toBeTruthy()
+    expect(failedTwoTxScreen.getByTestId('paid-swap-status').props.children).toBe('CONFIRMED')
+    expect(failedTwoTxScreen.getByTestId('paid-transfer-status').props.children).toBe('EXPIRED')
+    expect(failedTwoTxScreen.getByTestId('paid-swap-solscan-link')).toBeTruthy()
+    expect(failedTwoTxScreen.getByTestId('paid-user-keeps-usdc').props.children).toMatch(
+      /you keep the USDC.*recipient was not paid/i,
+    )
+    await failedTwoTxScreen.unmount()
+
+    // 2. Simulate-only two-tx fallback with honest insufficient-funds note
+    payFlowHolder.executionResult = {
+      changeIsEstimated: true,
+      estimatedChangeUsdc: '0.0020',
+      signature: null,
+      simulated: true,
+      solscanUrl: null,
+      status: 'confirmed',
+      twoTxFallback: {
+        isFallback: true,
+        swapStep: { signature: null, solscanUrl: null, status: 'simulated' },
+        transferSimulationNote: SIMULATE_ONLY_TWO_TX_TRANSFER_NOTE,
+        transferStep: {
+          errorMessage: SIMULATE_ONLY_TWO_TX_TRANSFER_NOTE,
+          signature: null,
+          solscanUrl: null,
+          status: 'simulated',
+        },
+        userKeepsUsdc: false,
+      },
+    }
+    const simTwoTxScreen = await render(<PayPaidScreen />)
+    expect(simTwoTxScreen.getByTestId('paid-screen-title').props.children).toBe('Simulation Complete')
+    expect(simTwoTxScreen.getByTestId('paid-two-tx-sim-note').props.children).toBe(SIMULATE_ONLY_TWO_TX_TRANSFER_NOTE)
   })
 })

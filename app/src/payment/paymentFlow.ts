@@ -35,6 +35,7 @@ import {
   DEFAULT_MAX_LIVE_USDC,
   DEFAULT_MAX_QUOTE_RETRIES,
   DEFAULT_POLL_INTERVAL_MS,
+  DEFAULT_TRANSFER_COMPUTE_UNIT_LIMIT,
   MAX_ACCOUNTS_LADDER,
   MAX_TX_SIZE_BYTES,
   MaxAccountsStep,
@@ -322,23 +323,7 @@ export async function quoteForToken(params: QuoteForTokenParams): Promise<TokenP
   )
 }
 
-/**
- * Payment flow — docs/TECHNICAL.md "Ödeme akışı" step 5:
- * 5. İşlemi kur: Talimatlar aşağıdaki sırayla birleştirilip v0 işlem derlenir.
- *
- * Talimat sırası (docs/TECHNICAL.md — DO NOT REORDER):
- * | Sıra | Talimat                                              | Kaynak   |
- * |------|------------------------------------------------------|----------|
- * | 1    | Compute unit limit                                   | Jupiter / App default |
- * | 2    | Compute unit fiyatı                                  | Jupiter  |
- * | 3    | Setup                                                | Jupiter  |
- * | 4    | Swap                                                 | Jupiter  |
- * | 5    | Alıcının USDC hesabını oluştur (idempotent)          | Uygulama |
- * | 6    | Alıcıya tam tutarda USDC `transferChecked` + `reference` | Uygulama |
- * | 7    | Cleanup                                              | Jupiter  |
- * | 8    | `otherInstructions`, `tipInstruction` (varsa)        | Jupiter  |
- */
-export async function buildAtomicPayTx(params: BuildAtomicPayTxParams): Promise<CompiledAtomicPayTx> {
+async function validateAndExtractSwapParts(params: BuildAtomicPayTxParams) {
   const { quote, request, transferAmountBaseUnits } = params
   const { jupBuild } = quote
 
@@ -470,32 +455,58 @@ export async function buildAtomicPayTx(params: BuildAtomicPayTxParams): Promise<
   const lookupTables = convertLookupTables(jupBuild.addressesByLookupTableAddress)
   const lifetime = decodeBlockhashWithMetadata(jupBuild.blockhashWithMetadata)
 
+  return {
+    cleanupInstruction,
+    defaultComputeUnitLimit,
+    extraComputeBudgetIxs,
+    jupiterLimitIx,
+    jupiterPriceIx,
+    lifetime,
+    lookupTables,
+    otherInstructions,
+    payer,
+    quote,
+    recipient,
+    references,
+    setupInstructions,
+    swapInstruction,
+    tipInstruction,
+    transferAmountBaseUnits,
+  }
+}
+
+async function buildRecipientTransferInstructions(params: {
+  payer: ReturnType<typeof address>
+  recipient: ReturnType<typeof address>
+  references: ReturnType<typeof address>[]
+  transferAmountBaseUnits: bigint
+}): Promise<[Instruction, Instruction]> {
   const usdcMint = address(USDC_MAINNET_MINT)
   const [[payerUsdcAta], [recipientUsdcAta]] = await Promise.all([
     findAssociatedTokenPda({
       mint: usdcMint,
-      owner: payer,
+      owner: params.payer,
       tokenProgram: TOKEN_PROGRAM_ADDRESS,
     }),
     findAssociatedTokenPda({
       mint: usdcMint,
-      owner: recipient,
+      owner: params.recipient,
       tokenProgram: TOKEN_PROGRAM_ADDRESS,
     }),
   ])
 
-  const payerSigner = createNoopSigner(payer)
+  const payerSigner = createNoopSigner(params.payer)
 
   const createRecipientAtaIx = getCreateAssociatedTokenIdempotentInstruction({
     ata: recipientUsdcAta,
     mint: usdcMint,
-    owner: recipient,
+    owner: params.recipient,
     payer: payerSigner,
     tokenProgram: TOKEN_PROGRAM_ADDRESS,
   })
 
   const baseTransferIx = getTransferCheckedInstruction({
-    amount: transferAmountBaseUnits,
+    amount: params.transferAmountBaseUnits,
     authority: payerSigner,
     decimals: USDC_DECIMALS,
     destination: recipientUsdcAta,
@@ -507,48 +518,47 @@ export async function buildAtomicPayTx(params: BuildAtomicPayTxParams): Promise<
     ...baseTransferIx,
     accounts: [
       ...baseTransferIx.accounts,
-      ...references.map((ref) => ({
+      ...params.references.map((ref) => ({
         address: ref,
         role: AccountRole.READONLY,
       })),
     ],
   }
 
-  const trailingInstructions: Instruction[] = [
-    ...(jupiterPriceIx ? [jupiterPriceIx] : []),
-    ...extraComputeBudgetIxs,
-    ...setupInstructions,
-    swapInstruction,
-    createRecipientAtaIx,
-    transferWithReferencesIx,
-    ...(cleanupInstruction ? [cleanupInstruction] : []),
-    ...otherInstructions,
-    ...(tipInstruction ? [tipInstruction] : []),
-  ]
+  return [createRecipientAtaIx, transferWithReferencesIx]
+}
 
-  // Position 1 is always ComputeUnitLimit (either Jupiter's or our fallback), never duplicated.
+function compileAndEncodeV0Message(params: {
+  payer: ReturnType<typeof address>
+  lifetime: ReturnType<typeof decodeBlockhashWithMetadata>
+  limitIx: Instruction | null
+  defaultComputeUnitLimit: number
+  trailingInstructions: Instruction[]
+  lookupTables: ReturnType<typeof convertLookupTables>
+  quote: TokenPaymentQuote
+}): CompiledAtomicPayTx {
   const baseMessage = pipe(
     createTransactionMessage({ version: 0 }),
-    (m) => setTransactionMessageFeePayer(payer, m),
-    (m) => setTransactionMessageLifetimeUsingBlockhash(lifetime, m),
+    (m) => setTransactionMessageFeePayer(params.payer, m),
+    (m) => setTransactionMessageLifetimeUsingBlockhash(params.lifetime, m),
     (m) =>
-      jupiterLimitIx
-        ? appendTransactionMessageInstructions([jupiterLimitIx], m)
-        : setTransactionMessageComputeUnitLimit(defaultComputeUnitLimit, m),
-    (m) => appendTransactionMessageInstructions(trailingInstructions, m),
+      params.limitIx
+        ? appendTransactionMessageInstructions([params.limitIx], m)
+        : setTransactionMessageComputeUnitLimit(params.defaultComputeUnitLimit, m),
+    (m) => appendTransactionMessageInstructions(params.trailingInstructions, m),
   )
 
   const message =
-    Object.keys(lookupTables).length > 0
-      ? compressTransactionMessageUsingAddressLookupTables(baseMessage, lookupTables)
+    Object.keys(params.lookupTables).length > 0
+      ? compressTransactionMessageUsingAddressLookupTables(baseMessage, params.lookupTables)
       : baseMessage
 
   try {
     const compiledTx = compileTransaction(message)
     const requiredSigners = Object.keys(compiledTx.signatures)
-    if (requiredSigners.length !== 1 || requiredSigners[0] !== payer) {
+    if (requiredSigners.length !== 1 || requiredSigners[0] !== params.payer) {
       throw new Error(
-        `Compiled transaction must require only payer (${payer}) as signer, got [${requiredSigners.join(', ')}]`,
+        `Compiled transaction must require only payer (${params.payer}) as signer, got [${requiredSigners.join(', ')}]`,
       )
     }
 
@@ -557,15 +567,15 @@ export async function buildAtomicPayTx(params: BuildAtomicPayTxParams): Promise<
 
     return {
       byteLength: wireBytes.byteLength,
-      maxAccounts: quote.maxAccounts,
-      quote,
+      maxAccounts: params.quote.maxAccounts,
+      quote: params.quote,
       serializedBase64,
     }
   } catch (error) {
     if (isOversizedTransactionError(error)) {
       throw new TransactionTooLargeError(
-        `Compiled transaction exceeded Solana v0 limits at maxAccounts=${quote.maxAccounts}: ${error instanceof Error ? error.message : String(error)}`,
-        { cause: error, maxAccounts: quote.maxAccounts },
+        `Compiled transaction exceeded Solana v0 limits at maxAccounts=${params.quote.maxAccounts}: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error, lastQuote: params.quote, maxAccounts: params.quote.maxAccounts },
       )
     }
     throw error
@@ -573,19 +583,127 @@ export async function buildAtomicPayTx(params: BuildAtomicPayTxParams): Promise<
 }
 
 /**
- * Payment flow — docs/TECHNICAL.md "Ödeme akışı" step 6:
- * 6. Boyut kontrolü: 1232 baytı aşarsa `maxAccounts` 64 → 40 → 30 → 20 düşürülür.
+ * Payment flow — docs/TECHNICAL.md "Ödeme akışı" step 5:
+ * 5. İşlemi kur: Talimatlar aşağıdaki sırayla birleştirilip v0 işlem derlenir.
  *
- * Walks `MAX_ACCOUNTS_LADDER` on real serialized wire sizes (and recovers when Kit throws
- * an oversized/too-many-accounts compile error), spacing re-quotes to respect Jupiter's rate limit.
+ * Talimat sırası (docs/TECHNICAL.md — DO NOT REORDER):
+ * | Sıra | Talimat                                              | Kaynak   |
+ * |------|------------------------------------------------------|----------|
+ * | 1    | Compute unit limit                                   | Jupiter / App default |
+ * | 2    | Compute unit fiyatı                                  | Jupiter  |
+ * | 3    | Setup                                                | Jupiter  |
+ * | 4    | Swap                                                 | Jupiter  |
+ * | 5    | Alıcının USDC hesabını oluştur (idempotent)          | Uygulama |
+ * | 6    | Alıcıya tam tutarda USDC `transferChecked` + `reference` | Uygulama |
+ * | 7    | Cleanup                                              | Jupiter  |
+ * | 8    | `otherInstructions`, `tipInstruction` (varsa)        | Jupiter  |
  */
-export async function shrinkIfTooLarge(params: ShrinkIfTooLargeParams): Promise<CompiledAtomicPayTx> {
+export async function buildAtomicPayTx(params: BuildAtomicPayTxParams): Promise<CompiledAtomicPayTx> {
+  const parts = await validateAndExtractSwapParts(params)
+  const [createRecipientAtaIx, transferWithReferencesIx] = await buildRecipientTransferInstructions({
+    payer: parts.payer,
+    recipient: parts.recipient,
+    references: parts.references,
+    transferAmountBaseUnits: parts.transferAmountBaseUnits,
+  })
+
+  const trailingInstructions: Instruction[] = [
+    ...(parts.jupiterPriceIx ? [parts.jupiterPriceIx] : []),
+    ...parts.extraComputeBudgetIxs,
+    ...parts.setupInstructions,
+    parts.swapInstruction,
+    createRecipientAtaIx,
+    transferWithReferencesIx,
+    ...(parts.cleanupInstruction ? [parts.cleanupInstruction] : []),
+    ...parts.otherInstructions,
+    ...(parts.tipInstruction ? [parts.tipInstruction] : []),
+  ]
+
+  return compileAndEncodeV0Message({
+    defaultComputeUnitLimit: parts.defaultComputeUnitLimit,
+    lifetime: parts.lifetime,
+    limitIx: parts.jupiterLimitIx,
+    lookupTables: parts.lookupTables,
+    payer: parts.payer,
+    quote: parts.quote,
+    trailingInstructions,
+  })
+}
+
+/**
+ * Two-transaction fallback — Transaction A (Swap only, output to payer's own USDC ATA):
+ * Order: compute unit limit, compute unit price, setup, swap, cleanup, otherInstructions, tipInstruction.
+ * Reuses the exact same safety checks and ALT compression as `buildAtomicPayTx`.
+ */
+export async function buildSwapOnlyTx(params: BuildAtomicPayTxParams): Promise<CompiledAtomicPayTx> {
+  const parts = await validateAndExtractSwapParts(params)
+
+  const trailingInstructions: Instruction[] = [
+    ...(parts.jupiterPriceIx ? [parts.jupiterPriceIx] : []),
+    ...parts.extraComputeBudgetIxs,
+    ...parts.setupInstructions,
+    parts.swapInstruction,
+    ...(parts.cleanupInstruction ? [parts.cleanupInstruction] : []),
+    ...parts.otherInstructions,
+    ...(parts.tipInstruction ? [parts.tipInstruction] : []),
+  ]
+
+  return compileAndEncodeV0Message({
+    defaultComputeUnitLimit: parts.defaultComputeUnitLimit,
+    lifetime: parts.lifetime,
+    limitIx: parts.jupiterLimitIx,
+    lookupTables: parts.lookupTables,
+    payer: parts.payer,
+    quote: parts.quote,
+    trailingInstructions,
+  })
+}
+
+/**
+ * Two-transaction fallback — Transaction B (Payment transfer only):
+ * Order: compute unit limit (100k default), compute unit price (from Jupiter if present),
+ * idempotent recipient USDC ATA creation, exact `transferChecked` + ordered read-only references.
+ */
+export async function buildTransferOnlyTx(params: BuildAtomicPayTxParams): Promise<CompiledAtomicPayTx> {
+  const parts = await validateAndExtractSwapParts({
+    ...params,
+    defaultComputeUnitLimit: params.defaultComputeUnitLimit ?? DEFAULT_TRANSFER_COMPUTE_UNIT_LIMIT,
+  })
+  const [createRecipientAtaIx, transferWithReferencesIx] = await buildRecipientTransferInstructions({
+    payer: parts.payer,
+    recipient: parts.recipient,
+    references: parts.references,
+    transferAmountBaseUnits: parts.transferAmountBaseUnits,
+  })
+
+  const trailingInstructions: Instruction[] = [
+    ...(parts.jupiterPriceIx ? [parts.jupiterPriceIx] : []),
+    createRecipientAtaIx,
+    transferWithReferencesIx,
+  ]
+
+  return compileAndEncodeV0Message({
+    defaultComputeUnitLimit: parts.defaultComputeUnitLimit,
+    lifetime: parts.lifetime,
+    limitIx: null,
+    lookupTables: {},
+    payer: parts.payer,
+    quote: parts.quote,
+    trailingInstructions,
+  })
+}
+
+async function shrinkWithBuilder(
+  params: ShrinkIfTooLargeParams,
+  builder: (buildParams: BuildAtomicPayTxParams) => Promise<CompiledAtomicPayTx>,
+): Promise<CompiledAtomicPayTx> {
   const payer = params.payer ?? params.quoteParams.taker
   const retryDelayMs = params.retryDelayMs ?? params.quoteParams.retryDelayMs ?? DEFAULT_JUPITER_RETRY_DELAY_MS
   const delayFn = params.delayFn ?? params.quoteParams.delayFn ?? defaultDelay
 
   let currentTx: CompiledAtomicPayTx | null = params.tx ?? null
   let currentMaxAccounts: MaxAccountsStep | null = currentTx?.maxAccounts ?? null
+  let lastQuote: TokenPaymentQuote | undefined = currentTx?.quote ?? params.initialQuote
   let lastOversizedReason: string | null = null
 
   if (currentTx && currentTx.byteLength <= MAX_TX_SIZE_BYTES) {
@@ -597,8 +715,9 @@ export async function shrinkIfTooLarge(params: ShrinkIfTooLargeParams): Promise<
 
   if (!currentTx && params.initialQuote) {
     currentMaxAccounts = params.initialQuote.maxAccounts
+    lastQuote = params.initialQuote
     try {
-      const built = await buildAtomicPayTx({
+      const built = await builder({
         defaultComputeUnitLimit: params.defaultComputeUnitLimit,
         payer,
         quote: params.initialQuote,
@@ -638,9 +757,10 @@ export async function shrinkIfTooLarge(params: ShrinkIfTooLargeParams): Promise<
       maxAccounts: nextMaxAccounts,
       retryDelayMs,
     })
+    lastQuote = nextQuote
 
     try {
-      const candidateTx = await buildAtomicPayTx({
+      const candidateTx = await builder({
         defaultComputeUnitLimit: params.defaultComputeUnitLimit,
         payer,
         quote: nextQuote,
@@ -665,9 +785,29 @@ export async function shrinkIfTooLarge(params: ShrinkIfTooLargeParams): Promise<
     `Compiled transaction (${lastOversizedReason ?? 'oversized'}) exceeds ${MAX_TX_SIZE_BYTES} bytes even at maxAccounts=20`,
     {
       byteLength: currentTx?.byteLength,
+      lastQuote,
       maxAccounts: 20,
     },
   )
+}
+
+/**
+ * Payment flow — docs/TECHNICAL.md "Ödeme akışı" step 6:
+ * 6. Boyut kontrolü: 1232 baytı aşarsa `maxAccounts` 64 → 40 → 30 → 20 düşürülür.
+ *
+ * Walks `MAX_ACCOUNTS_LADDER` on real serialized wire sizes (and recovers when Kit throws
+ * an oversized/too-many-accounts compile error), spacing re-quotes to respect Jupiter's rate limit.
+ */
+export async function shrinkIfTooLarge(params: ShrinkIfTooLargeParams): Promise<CompiledAtomicPayTx> {
+  return shrinkWithBuilder(params, buildAtomicPayTx)
+}
+
+/**
+ * Fits Transaction A (Swap only) through the exact same `64 -> 40 -> 30 -> 20` ladder
+ * used for atomic transactions.
+ */
+export async function shrinkSwapOnlyIfTooLarge(params: ShrinkIfTooLargeParams): Promise<CompiledAtomicPayTx> {
+  return shrinkWithBuilder(params, buildSwapOnlyTx)
 }
 
 /**
