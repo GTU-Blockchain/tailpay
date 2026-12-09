@@ -6,7 +6,10 @@ import {
   compressTransactionMessageUsingAddressLookupTables,
   createNoopSigner,
   createTransactionMessage,
+  getBase58Decoder,
   getBase64Decoder,
+  getBase64Encoder,
+  getTransactionDecoder,
   getTransactionEncoder,
   getU32Decoder,
   type Instruction,
@@ -21,13 +24,17 @@ import {
   getTransferCheckedInstruction,
   TOKEN_PROGRAM_ADDRESS,
 } from '@solana-program/token'
-import { proxyClient } from '@/src/api/proxyClient'
+import { ProxyApiError, proxyClient } from '@/src/api/proxyClient'
+import { extractActualBalanceDeltasFromTransaction, formatBaseUnitsDecimal } from '@/src/payment/balanceMath'
 import {
   BuildAtomicPayTxParams,
   CompiledAtomicPayTx,
   DEFAULT_COMPUTE_UNIT_LIMIT,
+  DEFAULT_CONFIRM_TIMEOUT_MS,
   DEFAULT_JUPITER_RETRY_DELAY_MS,
+  DEFAULT_MAX_LIVE_USDC,
   DEFAULT_MAX_QUOTE_RETRIES,
+  DEFAULT_POLL_INTERVAL_MS,
   MAX_ACCOUNTS_LADDER,
   MAX_TX_SIZE_BYTES,
   MaxAccountsStep,
@@ -36,8 +43,10 @@ import {
   RefreshQuoteParams,
   SendAndConfirmParams,
   ShrinkIfTooLargeParams,
+  SOLSCAN_TX_BASE_URL,
   TokenPaymentQuote,
   TransactionTooLargeError,
+  UNKNOWN_PAYMENT_STATUS_MESSAGE,
   USDC_DECIMALS,
 } from '@/src/payment/types'
 import {
@@ -61,9 +70,21 @@ const COMPUTE_UNIT_LIMIT_DISCRIMINATOR = 2
 const COMPUTE_UNIT_PRICE_DISCRIMINATOR = 3
 const MAX_COMPUTE_UNIT_LIMIT = 1_400_000
 
+const base58Decoder = getBase58Decoder()
 const base64Decoder = getBase64Decoder()
+const base64Encoder = getBase64Encoder()
+const transactionDecoder = getTransactionDecoder()
 const transactionEncoder = getTransactionEncoder()
 const u32Decoder = getU32Decoder()
+
+const DEFINITIVE_PRE_SEND_RPC_ERROR_CODES = new Set([
+  'BAD_REQUEST',
+  'INVALID_JSON',
+  'RPC_ERROR',
+  'RPC_METHOD_FORBIDDEN',
+  'UPSTREAM_BAD_REQUEST',
+  'UPSTREAM_NOT_CONFIGURED',
+])
 
 function defaultDelay(ms: number): Promise<void> {
   if (ms <= 0) {
@@ -105,6 +126,56 @@ export function getDefaultSimulateOnly(): boolean {
     return false
   }
   return true
+}
+
+/** Builds a Solscan mainnet transaction link for the given base58 signature. */
+export function getSolscanTxUrl(signature: string): string {
+  return `${SOLSCAN_TX_BASE_URL}${encodeURIComponent(signature)}`
+}
+
+/**
+ * Parses `EXPO_PUBLIC_MAX_LIVE_USDC` (default `1.00`) using exact BigInt decimal parsing.
+ * Throws a clear error if the configured value is blank, non-positive, or malformed.
+ */
+export function resolveMaxLiveUsdcCap(rawCap: string | undefined = process.env.EXPO_PUBLIC_MAX_LIVE_USDC): {
+  capUsdc: string
+  capBaseUnits: bigint
+} {
+  const capUsdc = rawCap === undefined ? DEFAULT_MAX_LIVE_USDC : rawCap.trim()
+  if (!capUsdc) {
+    throw new Error('Invalid EXPO_PUBLIC_MAX_LIVE_USDC cap: value cannot be empty.')
+  }
+
+  let capBaseUnits: bigint
+  try {
+    capBaseUnits = parseDecimalToBaseUnits(capUsdc, USDC_DECIMALS)
+  } catch (error) {
+    throw new Error(
+      `Invalid EXPO_PUBLIC_MAX_LIVE_USDC cap "${capUsdc}": ${error instanceof Error ? error.message : String(error)}`,
+    )
+  }
+
+  if (capBaseUnits <= 0n) {
+    throw new Error(`Invalid EXPO_PUBLIC_MAX_LIVE_USDC cap "${capUsdc}": must be greater than 0.`)
+  }
+
+  return { capBaseUnits, capUsdc }
+}
+
+/**
+ * Verifies that a live payment amount does not exceed `EXPO_PUBLIC_MAX_LIVE_USDC`.
+ * Only enforced in live mode; simulate mode has no cap.
+ */
+export function assertWithinLiveUsdcCap(
+  transferAmountBaseUnits: bigint,
+  rawCap: string | undefined = process.env.EXPO_PUBLIC_MAX_LIVE_USDC,
+): { capUsdc: string; capBaseUnits: bigint } {
+  const cap = resolveMaxLiveUsdcCap(rawCap)
+  if (transferAmountBaseUnits > cap.capBaseUnits) {
+    const requestedUsdc = formatBaseUnitsDecimal(transferAmountBaseUnits, USDC_DECIMALS, { minFractionDigits: 2 })
+    throw new Error(`Live payment amount (${requestedUsdc} USDC) exceeds the live safety cap of ${cap.capUsdc} USDC.`)
+  }
+  return cap
 }
 
 /**
@@ -617,44 +688,308 @@ export async function refreshQuoteBeforeSign(params: RefreshQuoteParams): Promis
   })
 }
 
+function extractPrimarySignatureFromSignedTx(signedTransactionBase64: string): string | null {
+  try {
+    const wireBytes = base64Encoder.encode(signedTransactionBase64)
+    const decoded = transactionDecoder.decode(wireBytes)
+    const firstSig = Object.values(decoded.signatures)[0]
+    if (!firstSig || firstSig.byteLength !== 64) {
+      return null
+    }
+    return base58Decoder.decode(firstSig)
+  } catch {
+    return null
+  }
+}
+
+function formatChainError(err: unknown): string {
+  if (typeof err === 'string') {
+    return err
+  }
+  try {
+    return JSON.stringify(err)
+  } catch {
+    return String(err)
+  }
+}
+
+function isDefinitivePreSendRpcRejection(error: unknown): boolean {
+  return error instanceof ProxyApiError && DEFINITIVE_PRE_SEND_RPC_ERROR_CODES.has(error.code)
+}
+
+interface SignatureStatusEntry {
+  err: unknown
+  confirmationStatus?: 'processed' | 'confirmed' | 'finalized' | null
+}
+
+function parseSignatureStatusEntry(response: unknown): SignatureStatusEntry | null {
+  if (!response || typeof response !== 'object') {
+    return null
+  }
+  const value = (response as { value?: unknown }).value
+  if (!Array.isArray(value) || value.length === 0) {
+    return null
+  }
+  const entry = value[0]
+  if (!entry || typeof entry !== 'object') {
+    return null
+  }
+  return entry as SignatureStatusEntry
+}
+
 /**
  * Payment flow — docs/TECHNICAL.md "Ödeme akışı" step 8:
  * 8. Gönder: Onaydan sonra "Ödendi", Solscan linki ve artan USDC ("üstü") gösterilir.
  *
- * SAFETY GUARD (active now): When `simulateOnly` (from `EXPO_PUBLIC_SIMULATE_ONLY`, default `true`)
- * is `true`, this function MUST ONLY call `simulateTransaction` via proxy `/rpc` and NEVER call
- * `sendTransaction`.
+ * SAFETY GUARD:
+ * - When `simulateOnly` (default `true`) is enabled, ONLY calls `simulateTransaction`
+ *   with `sigVerify: true` and NEVER calls `sendTransaction`.
+ * - When `simulateOnly` is `false`, simulates the signed transaction (`sigVerify: true`) first,
+ *   sends with `sendTransaction`, verifies the returned signature matches the payer signature,
+ *   polls `getSignatureStatuses` and resends identical bytes every ~2s until confirmed, failed
+ *   on-chain, blockhash expired (with one final check), or 90s timeout.
  */
 export async function sendAndConfirm(params: SendAndConfirmParams): Promise<PaymentExecutionResult> {
   const client = params.client ?? proxyClient
   const simulateOnly = params.simulateOnly ?? getDefaultSimulateOnly()
   const changeUsdc = formatBaseUnitsToUsdc(params.estimatedChangeBaseUnits ?? '0')
+  const estimatedInputSpentBaseUnits = params.estimatedInputAmountBaseUnits ?? null
+  const estimatedInputSpentUi =
+    estimatedInputSpentBaseUnits !== null &&
+    /^\d+$/.test(estimatedInputSpentBaseUnits) &&
+    params.inputDecimals !== undefined
+      ? formatBaseUnitsDecimal(BigInt(estimatedInputSpentBaseUnits), params.inputDecimals)
+      : null
+
+  // Always simulate signed transaction with sigVerify: true first (both simulate-only and live modes).
+  const simulationResult = await client.rpc('simulateTransaction', [
+    params.signedTransactionBase64,
+    { commitment: 'confirmed', encoding: 'base64', sigVerify: true },
+  ])
+  assertSimulationSucceeded(simulationResult, 'Signed transaction simulation')
 
   if (simulateOnly) {
-    const simulationResult = await client.rpc('simulateTransaction', [
-      params.signedTransactionBase64,
-      { commitment: 'confirmed', encoding: 'base64', sigVerify: true },
-    ])
-    assertSimulationSucceeded(simulationResult, 'Signed transaction simulation')
-
     return {
+      actualChangeBaseUnits: null,
+      actualChangeUsdc: null,
+      actualInputSpentBaseUnits: null,
+      actualInputSpentUi: null,
+      changeIsEstimated: true,
       estimatedChangeUsdc: changeUsdc,
+      estimatedInputSpentBaseUnits,
+      estimatedInputSpentUi,
+      inputSpentIsEstimated: true,
       signature: null,
       simulated: true,
       simulationResult,
       solscanUrl: null,
+      status: 'confirmed',
     }
   }
 
-  // TODO(payment): Implement live `sendTransaction` + `getSignatureStatuses` confirmation polling
-  // once real v0 transaction assembly and MWA signing are wired up.
-  throw new Error('Live sendTransaction is not implemented yet; keep EXPO_PUBLIC_SIMULATE_ONLY=true.')
+  const decodedSignature = extractPrimarySignatureFromSignedTx(params.signedTransactionBase64)
+  if (params.expectedSignature && decodedSignature && params.expectedSignature !== decodedSignature) {
+    throw new Error(
+      `Signed transaction signature (${decodedSignature}) does not match expected payer signature (${params.expectedSignature}).`,
+    )
+  }
+  const expectedSignature = params.expectedSignature ?? decodedSignature
+  if (!expectedSignature) {
+    throw new Error('Cannot send transaction: missing verified payer signature.')
+  }
+
+  const sendOptions = {
+    encoding: 'base64',
+    maxRetries: 0,
+    preflightCommitment: 'confirmed',
+    skipPreflight: false,
+  }
+
+  // Initial sendTransaction call.
+  try {
+    const rpcSignature = await client.rpc<unknown>('sendTransaction', [params.signedTransactionBase64, sendOptions])
+    if (typeof rpcSignature !== 'string' || rpcSignature !== expectedSignature) {
+      throw new Error(
+        `RPC sendTransaction returned unexpected signature (${String(rpcSignature)}); expected payer signature (${expectedSignature}).`,
+      )
+    }
+  } catch (error) {
+    // Re-throw signature mismatch or explicit RPC preflight/validation rejection before broadcast.
+    if (
+      isDefinitivePreSendRpcRejection(error) ||
+      (error instanceof Error && error.message.includes('unexpected signature'))
+    ) {
+      throw error
+    }
+    // Network/timeout errors during sendTransaction may mean the tx already reached the cluster;
+    // keep the deterministic signature and transition into status polling rather than claiming failure.
+  }
+
+  const solscanUrl = getSolscanTxUrl(expectedSignature)
+  params.onSubmitted?.({ signature: expectedSignature, solscanUrl })
+
+  const pollIntervalMs = params.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS
+  const confirmTimeoutMs = params.confirmTimeoutMs ?? DEFAULT_CONFIRM_TIMEOUT_MS
+  const delayFn = params.delayFn ?? defaultDelay
+  const nowFn = params.nowFn ?? Date.now
+  const startedAt = nowFn()
+
+  const baseLiveResult = {
+    actualChangeBaseUnits: null as string | null,
+    actualChangeUsdc: null as string | null,
+    actualInputSpentBaseUnits: null as string | null,
+    actualInputSpentUi: null as string | null,
+    changeIsEstimated: true,
+    estimatedChangeUsdc: changeUsdc,
+    estimatedInputSpentBaseUnits,
+    estimatedInputSpentUi,
+    inputSpentIsEstimated: true,
+    signature: expectedSignature,
+    simulated: false,
+    simulationResult,
+    solscanUrl,
+  }
+
+  let blockhashExpired = false
+  let timedOut = false
+
+  for (;;) {
+    // 1. Poll signature status; network errors never mark the payment failed.
+    try {
+      const statusResponse = await client.rpc('getSignatureStatuses', [
+        [expectedSignature],
+        { searchTransactionHistory: true },
+      ])
+      const entry = parseSignatureStatusEntry(statusResponse)
+      if (entry) {
+        if (entry.err !== null && entry.err !== undefined) {
+          return {
+            ...baseLiveResult,
+            errorMessage: `Transaction failed on-chain: ${formatChainError(entry.err)}`,
+            status: 'failed',
+          }
+        }
+        if (entry.confirmationStatus === 'confirmed' || entry.confirmationStatus === 'finalized') {
+          let txResponse: unknown = null
+          if (params.payer) {
+            try {
+              txResponse = await client.rpc('getTransaction', [
+                expectedSignature,
+                { commitment: 'confirmed', encoding: 'jsonParsed', maxSupportedTransactionVersion: 0 },
+              ])
+            } catch {
+              txResponse = null
+            }
+          }
+
+          const deltas = params.payer
+            ? extractActualBalanceDeltasFromTransaction({
+                inputDecimals: params.inputDecimals,
+                inputMint: params.inputMint,
+                payer: params.payer,
+                transaction: txResponse,
+              })
+            : {
+                actualChangeBaseUnits: null,
+                actualChangeUsdc: null,
+                actualInputSpentBaseUnits: null,
+                actualInputSpentUi: null,
+              }
+
+          return {
+            ...baseLiveResult,
+            actualChangeBaseUnits: deltas.actualChangeBaseUnits?.toString() ?? null,
+            actualChangeUsdc: deltas.actualChangeUsdc,
+            actualInputSpentBaseUnits: deltas.actualInputSpentBaseUnits?.toString() ?? null,
+            actualInputSpentUi: deltas.actualInputSpentUi,
+            changeIsEstimated: deltas.actualChangeUsdc === null,
+            errorMessage: null,
+            inputSpentIsEstimated: deltas.actualInputSpentUi === null,
+            status: 'confirmed',
+          }
+        }
+      }
+    } catch {
+      // Transient network error while polling — keep polling, never claim on-chain failure.
+    }
+
+    // 2. If we just ran the mandatory final check after expiry or timeout, report unknown.
+    if (blockhashExpired || timedOut) {
+      return {
+        ...baseLiveResult,
+        errorMessage: UNKNOWN_PAYMENT_STATUS_MESSAGE,
+        status: 'unknown',
+      }
+    }
+
+    // 3. Check overall 90s timeout -> perform one final status check without resending.
+    if (nowFn() - startedAt >= confirmTimeoutMs) {
+      timedOut = true
+      continue
+    }
+
+    // 4. Check blockhash expiry against quote's lastValidBlockHeight.
+    if (params.lastValidBlockHeight !== undefined) {
+      try {
+        const blockHeight = await client.rpc<unknown>('getBlockHeight', [{ commitment: 'confirmed' }])
+        if (
+          typeof blockHeight === 'number' &&
+          Number.isFinite(blockHeight) &&
+          blockHeight >= 0 &&
+          BigInt(Math.floor(blockHeight)) > params.lastValidBlockHeight
+        ) {
+          blockhashExpired = true
+          if (!params.shouldStopResending?.()) {
+            await delayFn(pollIntervalMs)
+          }
+          continue
+        }
+      } catch {
+        // Network error on getBlockHeight — keep polling without declaring expired or failed.
+      }
+    }
+
+    // 5. If the screen was abandoned/unmounted, stop resending while preserving signature & unknown status.
+    if (params.shouldStopResending?.()) {
+      return {
+        ...baseLiveResult,
+        errorMessage: UNKNOWN_PAYMENT_STATUS_MESSAGE,
+        status: 'unknown',
+      }
+    }
+
+    await delayFn(pollIntervalMs)
+
+    if (params.shouldStopResending?.()) {
+      return {
+        ...baseLiveResult,
+        errorMessage: UNKNOWN_PAYMENT_STATUS_MESSAGE,
+        status: 'unknown',
+      }
+    }
+
+    // Re-check timeout before resending.
+    if (nowFn() - startedAt >= confirmTimeoutMs) {
+      timedOut = true
+      continue
+    }
+
+    // 6. Resend the exact same signed bytes (same signature -> idempotent, cannot double-pay).
+    try {
+      await client.rpc('sendTransaction', [params.signedTransactionBase64, sendOptions])
+    } catch {
+      // Ignore transient/AlreadyProcessed resend errors and continue polling getSignatureStatuses.
+    }
+  }
 }
 
 function formatBaseUnitsToUsdc(baseUnits: string): string {
-  const parsed = Number(baseUnits)
-  if (!Number.isFinite(parsed) || parsed <= 0) {
+  if (!/^\d+$/.test(baseUnits)) {
     return '0.00'
   }
-  return (parsed / 1e6).toFixed(4)
+  const value = BigInt(baseUnits)
+  if (value <= 0n) {
+    return '0.00'
+  }
+  return formatBaseUnitsDecimal(value, USDC_DECIMALS, { minFractionDigits: 4 })
 }

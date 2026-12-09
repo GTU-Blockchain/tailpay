@@ -303,7 +303,7 @@ describe('executeConfirmPayment', () => {
     expect(signTransactions).not.toHaveBeenCalled()
   })
 
-  it('rejects live mode BEFORE requesting a wallet signature or calling RPC', async () => {
+  it('rejects live mode above the USDC cap BEFORE requesting a wallet signature or calling RPC', async () => {
     const signTransactions = vi.fn()
     const rpcSpy = vi.fn()
     const buildSwapSpy = vi.fn()
@@ -312,7 +312,8 @@ describe('executeConfirmPayment', () => {
       executeConfirmPayment({
         client: makeClient({ buildSwap: buildSwapSpy, rpc: rpcSpy }),
         delayFn: noDelay,
-        request: { amount: '0.10', recipient: RECIPIENT, references: [], splToken: USDC_MAINNET_MINT },
+        maxLiveUsdc: '1.00',
+        request: { amount: '1.01', recipient: RECIPIENT, references: [], splToken: USDC_MAINNET_MINT },
         selectedTokenMint: MOCK_MINTS.WIF,
         simulateOnly: false,
         useMocks: true,
@@ -322,7 +323,7 @@ describe('executeConfirmPayment', () => {
           signTransactions,
         },
       }),
-    ).rejects.toThrow(/Live sendTransaction is not implemented/)
+    ).rejects.toThrow(/exceeds the live safety cap/)
 
     expect(signTransactions).not.toHaveBeenCalled()
     expect(rpcSpy).not.toHaveBeenCalled()

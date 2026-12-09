@@ -15,8 +15,9 @@ export default function SettingsScreen() {
             <View style={{ flex: 1, gap: 4 }}>
               <Text style={skeletonStyles.sectionTitle}>Simulation Mode</Text>
               <Text style={skeletonStyles.muted}>
-                When enabled (default), payments only call simulateTransaction via the proxy and never send mainnet
-                transactions.
+                {simulateOnly
+                  ? 'Enabled (default): payments only simulate and never send mainnet transactions.'
+                  : 'Disabled (LIVE MAINNET): payments will send real mainnet transactions up to the configured live USDC cap.'}
               </Text>
             </View>
             <Switch

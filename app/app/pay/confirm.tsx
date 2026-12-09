@@ -1,23 +1,31 @@
-import { useRouter } from 'expo-router'
+import { useNavigation, useRouter } from 'expo-router'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { Pressable, ScrollView, Text, View } from 'react-native'
+import { BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { proxyClient } from '@/src/api/proxyClient'
 import { CoinGeckoAttribution } from '@/src/components/CoinGeckoAttribution'
 import { skeletonStyles } from '@/src/components/skeleton-styles'
 import {
+  assertWithinLiveUsdcCap,
   CONFIRM_STAGE_LABELS,
   ConfirmPaymentStage,
   executeConfirmPayment,
   PaymentFlowAbortedError,
   resolveUsdcPaymentRequest,
+  UNKNOWN_PAYMENT_STATUS_MESSAGE,
 } from '@/src/payment'
 import { usePayFlow } from '@/src/state/pay-flow-context'
 import { useSettings } from '@/src/state/settings-context'
 import { formatWalletError, REQUIRED_WALLET_CHAIN, useWallet } from '@/src/wallet'
 
+function shortenAddress(addr: string): string {
+  if (addr.length <= 12) return addr
+  return `${addr.slice(0, 6)}…${addr.slice(-4)}`
+}
+
 export default function PayConfirmScreen() {
   const router = useRouter()
+  const navigation = useNavigation()
   const { account, chain, connect, connected, signTransactions } = useWallet()
   const { simulateOnly } = useSettings()
   const { parsedRequest, selectedToken, setExecutionResult } = usePayFlow()
@@ -29,6 +37,7 @@ export default function PayConfirmScreen() {
 
   const mountedRef = useRef(true)
   const inFlightRef = useRef(false)
+  const sendInFlightRef = useRef(false)
   const latestWalletRef = useRef({ account, chain })
 
   useEffect(() => {
@@ -41,6 +50,27 @@ export default function PayConfirmScreen() {
       mountedRef.current = false
     }
   }, [])
+
+  // Prevent leaving the screen while a live transaction send/confirm is in flight.
+  useEffect(() => {
+    const backSub = BackHandler.addEventListener('hardwareBackPress', () => sendInFlightRef.current)
+    const navWithListener = navigation as unknown as {
+      addListener?: (event: string, listener: (e: { preventDefault: () => void }) => void) => () => void
+    }
+    const unsubscribeBeforeRemove =
+      typeof navWithListener?.addListener === 'function'
+        ? navWithListener.addListener('beforeRemove', (event) => {
+            if (sendInFlightRef.current) {
+              event.preventDefault()
+            }
+          })
+        : undefined
+
+    return () => {
+      backSub.remove()
+      unsubscribeBeforeRemove?.()
+    }
+  }, [navigation])
 
   const requestResolution = useMemo(() => {
     if (!parsedRequest) {
@@ -55,6 +85,20 @@ export default function PayConfirmScreen() {
       }
     }
   }, [parsedRequest])
+
+  const liveCapResolution = useMemo(() => {
+    if (simulateOnly || !requestResolution?.ok) {
+      return null
+    }
+    try {
+      return { ok: true as const, value: assertWithinLiveUsdcCap(requestResolution.value.transferAmountBaseUnits) }
+    } catch (error) {
+      return {
+        error: error instanceof Error ? error.message : 'Live payment cap exceeded.',
+        ok: false as const,
+      }
+    }
+  }, [requestResolution, simulateOnly])
 
   if (!parsedRequest || !selectedToken) {
     return (
@@ -71,6 +115,8 @@ export default function PayConfirmScreen() {
 
   const resolvedRequest = requestResolution?.ok ? requestResolution.value : null
   const requestError = requestResolution && !requestResolution.ok ? requestResolution.error : null
+  const liveCapError = liveCapResolution && !liveCapResolution.ok ? liveCapResolution.error : null
+  const liveCapUsdc = liveCapResolution?.ok ? liveCapResolution.value.capUsdc : null
   const isWrongChain = connected && chain !== REQUIRED_WALLET_CHAIN
   const qrRecipient = parsedRequest.recipient
   const qrAmountDisplay = resolvedRequest
@@ -109,9 +155,26 @@ export default function PayConfirmScreen() {
         getCurrentWallet: () => latestWalletRef.current,
         isAborted: () => !mountedRef.current,
         onProgress: (nextStage) => {
+          if (nextStage === 'sending' || nextStage === 'confirming') {
+            sendInFlightRef.current = true
+          }
           if (mountedRef.current) {
             setStage(nextStage)
           }
+        },
+        onSubmitted: ({ signature, solscanUrl }) => {
+          sendInFlightRef.current = true
+          // Persist signature into root PayFlowContext immediately so status is never lost on unmount.
+          setExecutionResult({
+            changeIsEstimated: true,
+            errorMessage: UNKNOWN_PAYMENT_STATUS_MESSAGE,
+            estimatedChangeUsdc: '0.00',
+            inputSpentIsEstimated: true,
+            signature,
+            simulated: false,
+            solscanUrl,
+            status: 'unknown',
+          })
         },
         request: parsedRequest,
         selectedTokenMint: selectedToken.mint,
@@ -123,15 +186,18 @@ export default function PayConfirmScreen() {
         },
       })
 
-      if (!mountedRef.current) return
+      sendInFlightRef.current = false
       setExecutionResult(result)
+      if (!mountedRef.current) return
       router.replace('/pay/paid')
     } catch (error) {
+      sendInFlightRef.current = false
       if (error instanceof PaymentFlowAbortedError || !mountedRef.current) {
         return
       }
       setErrorMessage(error instanceof Error ? error.message : 'Payment failed')
     } finally {
+      sendInFlightRef.current = false
       inFlightRef.current = false
       if (mountedRef.current) {
         setSubmitting(false)
@@ -140,8 +206,11 @@ export default function PayConfirmScreen() {
     }
   }
 
-  const canConfirm = Boolean(connected && account && !isWrongChain && resolvedRequest && !submitting)
+  const canConfirm = Boolean(connected && account && !isWrongChain && resolvedRequest && !liveCapError && !submitting)
   const progressText = stage ? CONFIRM_STAGE_LABELS[stage] : null
+  const liveButtonLabel = resolvedRequest
+    ? `Send ${resolvedRequest.amountUsdc} USDC (Real Money) to ${shortenAddress(qrRecipient)}`
+    : 'Send Real Money'
 
   return (
     <SafeAreaView edges={['bottom']} style={skeletonStyles.container}>
@@ -209,7 +278,10 @@ export default function PayConfirmScreen() {
           )}
         </View>
 
-        <View style={skeletonStyles.card}>
+        <View
+          style={[skeletonStyles.card, !simulateOnly && localStyles.liveWarningCard]}
+          testID="confirm-execution-mode-card"
+        >
           <View style={skeletonStyles.rowBetween}>
             <Text style={skeletonStyles.label}>Execution mode</Text>
             <View style={[skeletonStyles.badge, simulateOnly ? skeletonStyles.badgeGreen : skeletonStyles.badgeRed]}>
@@ -219,15 +291,20 @@ export default function PayConfirmScreen() {
                   simulateOnly ? skeletonStyles.badgeTextGreen : skeletonStyles.badgeTextRed,
                 ]}
               >
-                {simulateOnly ? 'SIMULATE ONLY' : 'LIVE (DISABLED)'}
+                {simulateOnly ? 'SIMULATE ONLY' : 'LIVE MAINNET — REAL FUNDS'}
               </Text>
             </View>
           </View>
-          <Text style={skeletonStyles.muted} testID="confirm-mode-notice">
+          <Text style={simulateOnly ? skeletonStyles.muted : localStyles.liveWarningText} testID="confirm-mode-notice">
             {simulateOnly
               ? 'Safe mode: your wallet will ask for a signature, but the app will not send the transaction — it will only simulate it.'
-              : 'Live mainnet sending is disabled in this build; confirmation will stop before opening your wallet.'}
+              : `LIVE MODE: This will send real mainnet funds${liveCapUsdc ? ` (cap: ${liveCapUsdc} USDC)` : ''}. Verify recipient and amount carefully before signing.`}
           </Text>
+          {liveCapError ? (
+            <Text style={skeletonStyles.errorText} testID="confirm-cap-error">
+              {liveCapError}
+            </Text>
+          ) : null}
         </View>
 
         {progressText ? (
@@ -248,11 +325,15 @@ export default function PayConfirmScreen() {
             onPress={() => {
               void handleConfirm()
             }}
-            style={[skeletonStyles.buttonPrimary, !canConfirm && skeletonStyles.buttonDisabled]}
+            style={[
+              skeletonStyles.buttonPrimary,
+              !simulateOnly && localStyles.liveSubmitButton,
+              !canConfirm && skeletonStyles.buttonDisabled,
+            ]}
             testID="confirm-submit-button"
           >
             <Text style={skeletonStyles.buttonPrimaryText}>
-              {progressText ?? (simulateOnly ? 'Sign & Simulate Payment' : 'Sign & Pay')}
+              {progressText ?? (simulateOnly ? 'Sign & Simulate Payment' : liveButtonLabel)}
             </Text>
           </Pressable>
         ) : null}
@@ -262,3 +343,19 @@ export default function PayConfirmScreen() {
     </SafeAreaView>
   )
 }
+
+const localStyles = StyleSheet.create({
+  liveSubmitButton: {
+    backgroundColor: '#b91c1c',
+  },
+  liveWarningCard: {
+    backgroundColor: '#fef2f2',
+    borderColor: '#dc2626',
+    borderWidth: 2,
+  },
+  liveWarningText: {
+    color: '#991b1b',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+})

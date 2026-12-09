@@ -2,6 +2,7 @@ import { address, type Address } from '@solana/kit'
 import { proxyClient, ProxyClient } from '@/src/api/proxyClient'
 import { MOCK_MARKET_SNAPSHOTS, MOCK_WALLET_HOLDINGS } from '@/src/engine'
 import {
+  assertWithinLiveUsdcCap,
   getDefaultSimulateOnly,
   quoteForToken,
   refreshQuoteBeforeSign,
@@ -36,13 +37,33 @@ export const DEFAULT_MAX_QUOTE_AGE_MS = 15_000
 /** Maximum bounded attempts to produce a fresh quote + pre-checked tx before signing. */
 export const DEFAULT_MAX_FRESHNESS_ATTEMPTS = 3
 
-export type ConfirmPaymentStage = 'quoting' | 'checking' | 'signing' | 'simulating'
+export type ConfirmPaymentStage = 'quoting' | 'checking' | 'signing' | 'simulating' | 'sending' | 'confirming'
 
 export const CONFIRM_STAGE_LABELS: Record<ConfirmPaymentStage, string> = {
   checking: 'Checking transaction...',
+  confirming: 'Confirming on-chain...',
   quoting: 'Getting quote...',
+  sending: 'Sending transaction...',
   signing: 'Waiting for wallet...',
   simulating: 'Simulating...',
+}
+
+export interface SubmittedLiveTransaction {
+  signature: string
+  solscanUrl: string
+  submittedAtMs: number
+}
+
+let lastSubmittedLiveTx: SubmittedLiveTransaction | null = null
+
+/** Returns the most recently submitted live transaction signature so status is not lost if a screen unmounts. */
+export function getLastSubmittedLiveTx(): SubmittedLiveTransaction | null {
+  return lastSubmittedLiveTx
+}
+
+/** Clears the cached last submitted live transaction (for reset/tests). */
+export function clearLastSubmittedLiveTx(): void {
+  lastSubmittedLiveTx = null
 }
 
 /** Thrown when the confirm payment flow is abandoned (e.g. screen unmounted) before completion. */
@@ -85,8 +106,12 @@ export interface ExecuteConfirmPaymentParams {
   isAborted?: () => boolean
   /** Progress stage callback for thin UI status text. */
   onProgress?: (stage: ConfirmPaymentStage) => void
+  /** Called immediately once a live transaction is submitted so the signature is preserved even on unmount. */
+  onSubmitted?: (info: { signature: string; solscanUrl: string }) => void
   /** Explicit simulate-only flag (defaults to `getDefaultSimulateOnly()`, which defaults to `true`). */
   simulateOnly?: boolean
+  /** Override for `EXPO_PUBLIC_MAX_LIVE_USDC` safety cap (live mode only; ignored in simulate mode). */
+  maxLiveUsdc?: string
   /** Optional live token metadata (for when pay-flow-context carries real decimals/priceUsd). */
   tokenMetadata?: { decimals?: number | null; priceUsd?: number | null }
   /** Override for `EXPO_PUBLIC_USE_MOCKS` check in `resolveSelectedTokenMetadata`. */
@@ -97,6 +122,8 @@ export interface ExecuteConfirmPaymentParams {
   maxQuoteAgeMs?: number
   maxFreshnessAttempts?: number
   retryDelayMs?: number
+  pollIntervalMs?: number
+  confirmTimeoutMs?: number
   delayFn?: DelayFn
   nowFn?: () => number
 }
@@ -213,10 +240,6 @@ export function resolveSelectedTokenMetadata(
  */
 export async function executeConfirmPayment(params: ExecuteConfirmPaymentParams): Promise<PaymentExecutionResult> {
   const simulateOnly = params.simulateOnly ?? getDefaultSimulateOnly()
-  if (!simulateOnly) {
-    throw new Error('Live sendTransaction is not implemented yet; keep EXPO_PUBLIC_SIMULATE_ONLY=true.')
-  }
-
   const client = params.client ?? proxyClient
   const delayFn = params.delayFn ?? defaultDelay
   const nowFn = params.nowFn ?? Date.now
@@ -248,6 +271,10 @@ export async function executeConfirmPayment(params: ExecuteConfirmPaymentParams)
   const payer = assertValidAddress(initialAccount.address, 'payer')
 
   const resolvedRequest = resolveUsdcPaymentRequest(params.request)
+  if (!simulateOnly) {
+    assertWithinLiveUsdcCap(resolvedRequest.transferAmountBaseUnits, params.maxLiveUsdc)
+  }
+
   const tokenMeta = resolveSelectedTokenMetadata(params.selectedTokenMint, {
     liveMetadata: params.tokenMetadata,
     useMocks: params.useMocks,
@@ -380,15 +407,39 @@ export async function executeConfirmPayment(params: ExecuteConfirmPaymentParams)
   })
 
   assertActive(payer)
-  params.onProgress?.('simulating')
+  params.onProgress?.(simulateOnly ? 'simulating' : 'sending')
 
+  let submitted = false
   const result = await sendAndConfirm({
     client,
+    confirmTimeoutMs: params.confirmTimeoutMs,
+    delayFn,
     estimatedChangeBaseUnits: readyTx.quote.estimatedChangeBaseUnits,
+    estimatedInputAmountBaseUnits: readyTx.quote.inputAmountBaseUnits,
+    expectedSignature: verifiedSigned.signatureBase58,
+    inputDecimals: tokenMeta.decimals,
+    inputMint: params.selectedTokenMint,
+    lastValidBlockHeight: BigInt(readyTx.quote.jupBuild.blockhashWithMetadata.lastValidBlockHeight),
+    nowFn,
+    onSubmitted: (info) => {
+      submitted = true
+      lastSubmittedLiveTx = {
+        signature: info.signature,
+        solscanUrl: info.solscanUrl,
+        submittedAtMs: nowFn(),
+      }
+      params.onSubmitted?.(info)
+      params.onProgress?.('confirming')
+    },
+    payer,
+    pollIntervalMs: params.pollIntervalMs,
+    shouldStopResending: () => Boolean(params.isAborted?.()),
     signedTransactionBase64: verifiedSigned.signedTransactionBase64,
     simulateOnly,
   })
 
-  assertActive(payer)
+  if (!submitted) {
+    assertActive(payer)
+  }
   return result
 }
