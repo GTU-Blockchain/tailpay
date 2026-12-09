@@ -3,7 +3,7 @@ import React, { useState } from 'react'
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { skeletonStyles } from '@/src/components/skeleton-styles'
-import { buildSolanaPayUrl, parseSolanaPayUrl, USDC_MAINNET_MINT } from '@/src/solanaPay'
+import { buildSolanaPayUrl, formatParseError, parseSolanaPayUrl, USDC_MAINNET_MINT } from '@/src/solanaPay'
 import { usePayFlow } from '@/src/state/pay-flow-context'
 
 const SAMPLE_MERCHANT_ADDRESS = 'GkwFnmMDvn3HGMpJpWBg8tgJxr3NxNvg3AXxvXVPbRGJ'
@@ -13,7 +13,6 @@ export default function PayScanOrPasteScreen() {
   const { setParsedRequest, setSelectedToken } = usePayFlow()
   const [urlInput, setUrlInput] = useState('')
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
-  const [scanNotice, setScanNotice] = useState(false)
 
   function handleFillSample() {
     const sample = buildSolanaPayUrl({
@@ -30,11 +29,7 @@ export default function PayScanOrPasteScreen() {
   function handleContinue() {
     const parsed = parseSolanaPayUrl(urlInput)
     if (!parsed.ok) {
-      if (parsed.type === 'unsupported') {
-        setErrorMessage(`Unsupported link: ${parsed.reason}`)
-      } else {
-        setErrorMessage(`${parsed.code}: ${parsed.message}`)
-      }
+      setErrorMessage(formatParseError(parsed))
       return
     }
     setErrorMessage(null)
@@ -48,13 +43,10 @@ export default function PayScanOrPasteScreen() {
       <ScrollView contentContainerStyle={skeletonStyles.content}>
         <View style={skeletonStyles.card}>
           <Text style={skeletonStyles.sectionTitle}>Scan QR</Text>
-          <Text style={skeletonStyles.muted}>Camera QR scanner will be wired in a dedicated PR.</Text>
-          <Pressable onPress={() => setScanNotice(true)} style={skeletonStyles.buttonSecondary}>
-            <Text style={skeletonStyles.buttonSecondaryText}>Scan QR (coming soon)</Text>
+          <Text style={skeletonStyles.muted}>Scan the merchant&apos;s Solana Pay QR code with your camera.</Text>
+          <Pressable onPress={() => router.push('/pay/scan')} style={skeletonStyles.buttonPrimary} testID="pay-scan-qr">
+            <Text style={skeletonStyles.buttonPrimaryText}>Scan QR Code</Text>
           </Pressable>
-          {scanNotice ? (
-            <Text style={skeletonStyles.muted}>Camera scanner not added yet — paste a Solana Pay URL below.</Text>
-          ) : null}
         </View>
 
         <View style={skeletonStyles.card}>

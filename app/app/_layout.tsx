@@ -13,6 +13,7 @@ export default function RootLayout() {
           <Stack>
             <Stack.Screen name="index" options={{ headerShown: false }} />
             <Stack.Screen name="pay/index" options={{ title: 'Pay' }} />
+            <Stack.Screen name="pay/scan" options={{ title: 'Scan QR' }} />
             <Stack.Screen name="pay/tokens" options={{ title: 'Choose Token' }} />
             <Stack.Screen name="pay/confirm" options={{ title: 'Confirm Payment' }} />
             <Stack.Screen name="pay/paid" options={{ headerBackVisible: false, title: 'Paid' }} />
