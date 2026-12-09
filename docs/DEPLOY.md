@@ -73,6 +73,8 @@ curl -sS "https://<project>.vercel.app/cg/fiat?vs=usd,eur,try"
 
 Signed release APKs are built manually via the **Release APK** GitHub Actions workflow ([`.github/workflows/release.yml`](../.github/workflows/release.yml), `workflow_dispatch` only) and attached to a **draft** GitHub Release. The `app/android/` native directory stays gitignored (Expo CNG) and is generated fresh in CI via `npx expo prebuild --platform android --no-install`.
 
+For internal device testing without a release keystore, trigger **Actions → CI → Run workflow** and uncheck `use_mocks` to download a real-data debug APK artifact (`tap-swap-pay-debug-apk`).
+
 The release workflow bakes in the following public build flags (no API keys are ever embedded in the APK):
 
 ```env

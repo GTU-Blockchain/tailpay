@@ -5,6 +5,12 @@ on:
   push:
     branches:
       - main
+  workflow_dispatch:
+    inputs:
+      use_mocks:
+        description: 'Build the debug APK with mock data'
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -80,7 +86,7 @@ jobs:
       EXPO_PUBLIC_PROXY_URL: 'https://proxy-murex-pi.vercel.app'
       EXPO_PUBLIC_SOLANA_CLUSTER: 'mainnet-beta'
       EXPO_PUBLIC_SIMULATE_ONLY: 'true'
-      EXPO_PUBLIC_USE_MOCKS: 'true'
+      EXPO_PUBLIC_USE_MOCKS: ${{ github.event_name == 'workflow_dispatch' && (inputs.use_mocks && 'true' || 'false') || 'true' }}
 
     steps:
       - name: Checkout repository
