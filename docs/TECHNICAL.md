@@ -54,7 +54,7 @@ Uygulama hiçbir API key taşımaz ve özel anahtar görmez. İmza yalnızca cü
 | 7 | Cleanup | Jupiter |
 | 8 | `otherInstructions`, `tipInstruction` (varsa) | Jupiter |
 
-Bu akış WIF, BONK ve POPCAT ile simülasyonda doğrulandı (681–1013 bayt, ~120–142k CU, alıcıya tam 3,00 USDC). Jupiter Swap V2 `/build` yanıtı yalnızca compute unit fiyatını (`SetComputeUnitPrice`) döndürdüğü için uygulama 1. sıraya 400.000 CU limitini ekler (Jupiter limit döndürürse kopyalanmadan korunur).
+Bu akış erken simülasyonlarda WIF, BONK ve POPCAT ile (681–1013 bayt, alıcıya tam 3,00 USDC), ardından mainnet'te BONK → USDC ile doğrulandı. Gerçek mainnet kullanımı alıcı ATA'sı mevcutken ~240k CU, yeni ATA oluşturulurken ~300k CU düzeyindedir. Jupiter Swap V2 `/build` yanıtı yalnızca compute unit fiyatını (`SetComputeUnitPrice`) döndürdüğü için uygulama 1. sıraya 400.000 CU limitini ekler (Jupiter limit döndürürse kopyalanmadan korunur); 400.000 CU sınırında hâlâ pay olsa da daha karmaşık rotalarda izlenmesi gereken bir sınırdır.
 
 ### Yedekler ve sınırlar
 
@@ -117,6 +117,14 @@ Kurallar:
 - Proxy yalnızca gerekli uç noktalara izin verir, işlem imzalamaz, fonlara erişemez.
 - İmzadan önce alıcı ve tutar QR'daki değerle karşılaştırılıp ekranda gösterilir.
 - Varsayılan tutar ~0,10 $; yalnızca simülasyon yapan bir mod vardır (`EXPO_PUBLIC_SIMULATE_ONLY=true`). Canlı modda tek işlem üst sınırı `EXPO_PUBLIC_MAX_LIVE_USDC` ile (varsayılan `1.00` USDC, yalnızca canlı modda geçerli) cüzdan açılmadan önce doğrulanır.
+
+## İlk mainnet ödemesi (9 Aralık 2026)
+
+- **İşlem:** [`4XYCVCroTzciE6LyoncJx5iH9VyuSRLF8MhEqCYGFBpUuXWdbc4ChQPEiXnXGwvEmFVWR4BXrcWKidBQtvSy3DYi`](https://solscan.io/tx/4XYCVCroTzciE6LyoncJx5iH9VyuSRLF8MhEqCYGFBpUuXWdbc4ChQPEiXnXGwvEmFVWR4BXrcWKidBQtvSy3DYi)
+- **Akış ve durum:** BONK → USDC, tek atomik işlem, tek Phantom MWA imzası, `err: null`, `finalized`.
+- **Alıcı ve ATA:** Alıcıya tam `0,10 USDC` ulaştı; alıcının USDC ATA'sı mevcut değildi ve aynı işlem içinde (`CreateIdempotent`) oluşturuldu.
+- **Tutarlar ve maliyet:** ~52.546 BONK satıldı, ödeyiciye `0,001701 USDC` üstü döndü; işlem ücreti `9.000 lamport`, tüketilen hesaplama birimi `300.804 CU`.
+- **Önceki imzasız simülasyon (kendi cüzdanına ödeme, mevcut ATA yolu):** `maxAccounts=64` ile `1230 bayt`, `241.361 CU`.
 
 ## Bekleyen testler
 
