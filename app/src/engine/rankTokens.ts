@@ -169,9 +169,12 @@ export function rankTokens(input: RankTokensInput): TokenScore[] {
   const scores: TokenScore[] = input.holdings.map((holding) => {
     const locked = Boolean(holding.isNativeSol) || isLockedToken(holding.mint)
     const market = marketMap[holding.mint]
+    // Carried to the confirm screen so the payment flow can size the swap (see `getLiveTokenMetadata`).
+    const tokenData = { decimals: holding.decimals, priceUsd: market?.priceUsd ?? null }
 
     if (locked) {
       return {
+        ...tokenData,
         locked: true,
         mint: holding.mint,
         paymentCost: null,
@@ -187,6 +190,7 @@ export function rankTokens(input: RankTokensInput): TokenScore[] {
 
     if (priceUsd === null || balanceUsd === null) {
       return {
+        ...tokenData,
         locked: false,
         mint: holding.mint,
         paymentCost: null,
@@ -199,6 +203,7 @@ export function rankTokens(input: RankTokensInput): TokenScore[] {
 
     if (balanceUsd < input.targetAmountUsd) {
       return {
+        ...tokenData,
         locked: false,
         mint: holding.mint,
         paymentCost: null,
@@ -255,6 +260,7 @@ export function rankTokens(input: RankTokensInput): TokenScore[] {
     }
 
     return {
+      ...tokenData,
       locked: false,
       mint: holding.mint,
       paymentCost,

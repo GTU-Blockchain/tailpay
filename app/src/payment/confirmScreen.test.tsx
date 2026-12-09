@@ -15,7 +15,7 @@ import PayConfirmScreen from '@/app/pay/confirm'
 import PayPaidScreen from '@/app/pay/paid'
 import SettingsScreen from '@/app/settings'
 import { MOCK_MINTS } from '@/src/api'
-import { TokenScore } from '@/src/engine/types'
+import { SelectedToken } from '@/src/engine/types'
 import { SIMULATE_ONLY_TWO_TX_TRANSFER_NOTE } from '@/src/payment/confirmFlow'
 import { PaymentExecutionResult, UNKNOWN_PAYMENT_STATUS_MESSAGE } from '@/src/payment/types'
 import { SolanaPayTransferRequest, USDC_MAINNET_MINT } from '@/src/solanaPay/types'
@@ -53,7 +53,7 @@ const payFlowHolder = vi.hoisted(() => ({
   executionResult: null as PaymentExecutionResult | null,
   parsedRequest: null as SolanaPayTransferRequest | null,
   resetPayFlow: vi.fn(),
-  selectedToken: null as TokenScore | null,
+  selectedToken: null as SelectedToken | null,
   setExecutionResult: vi.fn(),
 }))
 
@@ -90,10 +90,13 @@ vi.mock('@/src/api/proxyClient', () => ({
   proxyClient: proxyClientMock,
 }))
 
-const SAMPLE_TOKEN: TokenScore = {
+const SAMPLE_TOKEN: SelectedToken = {
+  dataSource: 'mock',
+  decimals: 6,
   locked: false,
   mint: MOCK_MINTS.WIF,
   paymentCost: 0.1012,
+  priceUsd: 2.45,
   reasons: ['Lowest estimated payment cost', 'Deep liquidity on Raydium'],
   referenceConfidence: 0.95,
   riskLabel: 'green',
@@ -281,6 +284,35 @@ describe('PayConfirmScreen and PayPaidScreen', () => {
     expect(payFlowHolder.setExecutionResult).toHaveBeenCalledWith(
       expect.objectContaining({ simulated: true, signature: null }),
     )
+  })
+
+  it('uses the selected live token decimals and priceUsd without mock fixtures', async () => {
+    delete process.env.EXPO_PUBLIC_USE_MOCKS
+    payFlowHolder.selectedToken = { ...SAMPLE_TOKEN, dataSource: 'live', priceUsd: 4.9 }
+
+    const screen = await render(<PayConfirmScreen />)
+    await fireEvent.press(screen.getByTestId('confirm-submit-button'))
+
+    await waitFor(() => {
+      expect(routerMock.replace).toHaveBeenCalledWith('/pay/paid')
+    })
+    // Twice the mock WIF price, so the swap input is roughly half of the mock-priced amount (41633).
+    const amount = Number(proxyClientMock.buildSwap.mock.calls[0][0].amount)
+    expect(amount).toBeGreaterThan(15_000)
+    expect(amount).toBeLessThan(25_000)
+  })
+
+  it('refuses to price a payment from mock-sourced token data when mocks are disabled', async () => {
+    delete process.env.EXPO_PUBLIC_USE_MOCKS
+    payFlowHolder.selectedToken = { ...SAMPLE_TOKEN, dataSource: 'mock' }
+
+    const screen = await render(<PayConfirmScreen />)
+    await fireEvent.press(screen.getByTestId('confirm-submit-button'))
+
+    const errorNode = await screen.findByTestId('confirm-error')
+    expect(errorNode.props.children).toMatch(/Token data not available yet/)
+    expect(proxyClientMock.buildSwap).not.toHaveBeenCalled()
+    expect(walletHolder.current!.signTransactions).not.toHaveBeenCalled()
   })
 
   it('stays on confirm screen with error message when simulation fails', async () => {

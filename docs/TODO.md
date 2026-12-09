@@ -37,7 +37,7 @@ Görevi alan yanına adını yazar, bitince kutuyu işaretler. Teslim: **15 Aral
 - [ ] Bölünmüş ödeme, ayrı işlemler (olmalı) — **Uğur**
 
 ## Değerlendirme motoru
-- [ ] **ÖNCE BU (Uğur'un ödeme işi buna bağlı):** seçilen token'ın gerçek `decimals` ve `priceUsd` değerlerini `app/src/state/pay-flow-context.tsx`'e ekle — **Nazan**
+- [x] **ÖNCE BU (Uğur'un ödeme işi buna bağlı):** seçilen token'ın gerçek `decimals` ve `priceUsd` değerlerini `app/src/state/pay-flow-context.tsx`'e ekle — **Nazan**
 - [ ] Ödeme maliyeti: Jupiter teklifi × CoinGecko referans fiyatı — **Nazan**
 - [ ] Referansa güven + risk etiketi (yeşil/sarı/kırmızı), kilitli token'lar — **Nazan**
 - [ ] Öneri: "en ucuz yol" + görünür gerekçe — **Nazan**

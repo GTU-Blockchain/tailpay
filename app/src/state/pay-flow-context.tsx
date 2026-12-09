@@ -1,5 +1,5 @@
 import React, { createContext, PropsWithChildren, useContext, useMemo, useState } from 'react'
-import { TokenScore } from '@/src/engine/types'
+import { SelectedToken } from '@/src/engine/types'
 import { PaymentExecutionResult } from '@/src/payment/types'
 import { BuiltSolanaPayUrl, SolanaPayTransferRequest } from '@/src/solanaPay/types'
 
@@ -15,14 +15,12 @@ export interface PayFlowContextValue {
   parsedRequest: SolanaPayTransferRequest | null
   setParsedRequest: (request: SolanaPayTransferRequest | null) => void
   /**
-   * User-selected token from the ranked token list.
-   *
-   * TODO(Nazan): COMPLETE THIS FIRST. Uğur's payment work is blocked on it.
-   * Add the selected token's real `decimals` and `priceUsd` here and set them in `app/app/pay/tokens.tsx`.
-   * `confirm.tsx` still reads both from mock data, so real payments cannot work until this is done.
+   * User-selected token from the ranked token list, including its `decimals`, CoinGecko
+   * `priceUsd` and `dataSource`. The confirm screen passes these to the payment flow via
+   * `getLiveTokenMetadata` (mock-sourced tokens never feed a live payment).
    */
-  selectedToken: TokenScore | null
-  setSelectedToken: (token: TokenScore | null) => void
+  selectedToken: SelectedToken | null
+  setSelectedToken: (token: SelectedToken | null) => void
   /** Last payment execution result (simulation or live). */
   executionResult: PaymentExecutionResult | null
   setExecutionResult: (result: PaymentExecutionResult | null) => void
@@ -47,7 +45,7 @@ const PayFlowContext = createContext<PayFlowContextValue>({
 
 export function PayFlowProvider({ children }: PropsWithChildren) {
   const [parsedRequest, setParsedRequest] = useState<SolanaPayTransferRequest | null>(null)
-  const [selectedToken, setSelectedToken] = useState<TokenScore | null>(null)
+  const [selectedToken, setSelectedToken] = useState<SelectedToken | null>(null)
   const [executionResult, setExecutionResult] = useState<PaymentExecutionResult | null>(null)
   const [requestSnapshot, setRequestSnapshot] = useState<RequestMoneySnapshot | null>(null)
 

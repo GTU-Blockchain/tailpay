@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
+  getLiveTokenMetadata,
   isLockedToken,
   MOCK_WALLET_HOLDINGS,
   NATIVE_SOL_MINT,
   preselectCandidates,
   rankTokens,
   SKR_MINT,
+  TokenScore,
+  toSelectedToken,
   WalletTokenHolding,
   WSOL_MINT,
 } from '@/src/engine'
@@ -120,5 +123,57 @@ describe('evaluation engine', () => {
     expect(lockedEntries.map((l) => l.symbol).sort()).toEqual(['SKR', 'SOL', 'wSOL'])
     // All locked entries are placed at the end
     expect(ranked.slice(-lockedEntries.length).every((r) => r.locked)).toBe(true)
+  })
+
+  it('rankTokens carries each holding decimals and CoinGecko priceUsd', () => {
+    const ranked = rankTokens({
+      holdings: MOCK_WALLET_HOLDINGS,
+      targetAmountUsd: 0.1,
+      marketByMint: {
+        [MOCK_WALLET_HOLDINGS[0].mint]: {
+          coingeckoListed: true,
+          liquidityUsd: 8_000_000,
+          priceChange24hPct: 1,
+          priceUsd: 3.1,
+          volume24hUsd: 1_000_000,
+        },
+      },
+    })
+
+    const priced = ranked.find((t) => t.mint === MOCK_WALLET_HOLDINGS[0].mint)!
+    expect(priced.decimals).toBe(MOCK_WALLET_HOLDINGS[0].decimals)
+    expect(priced.priceUsd).toBe(3.1)
+
+    for (const item of ranked) {
+      const holding = MOCK_WALLET_HOLDINGS.find((h) => h.mint === item.mint)!
+      expect(item.decimals).toBe(holding.decimals)
+      if (item.mint !== priced.mint) {
+        expect(item.priceUsd).toBeNull()
+      }
+    }
+  })
+
+  describe('getLiveTokenMetadata', () => {
+    const token: TokenScore = {
+      decimals: 6,
+      locked: false,
+      mint: MOCK_WALLET_HOLDINGS[0].mint,
+      paymentCost: 0.1,
+      priceUsd: 2.45,
+      reasons: ['test'],
+      referenceConfidence: 0.95,
+      riskLabel: 'green',
+      symbol: 'WIF',
+    }
+
+    it('returns decimals and priceUsd for live tokens', () => {
+      expect(getLiveTokenMetadata(toSelectedToken(token, 'live'))).toEqual({ decimals: 6, priceUsd: 2.45 })
+    })
+
+    it('never returns metadata for mock tokens, missing prices, or no selection', () => {
+      expect(getLiveTokenMetadata(toSelectedToken(token, 'mock'))).toBeUndefined()
+      expect(getLiveTokenMetadata(toSelectedToken({ ...token, priceUsd: null }, 'live'))).toBeUndefined()
+      expect(getLiveTokenMetadata(null)).toBeUndefined()
+    })
   })
 })
