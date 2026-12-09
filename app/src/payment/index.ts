@@ -1,2 +1,5 @@
+export * from '@/src/payment/confirmFlow'
 export * from '@/src/payment/paymentFlow'
 export * from '@/src/payment/types'
+export * from '@/src/payment/validation'
+export * from '@/src/payment/verifyTx'

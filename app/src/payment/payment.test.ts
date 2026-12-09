@@ -194,9 +194,41 @@ describe('payment module', () => {
     expect(rpcSpy).toHaveBeenCalledTimes(1)
     expect(rpcSpy).toHaveBeenCalledWith('simulateTransaction', [
       'STUB_SIGNED_TX',
-      { commitment: 'confirmed', encoding: 'base64' },
+      { commitment: 'confirmed', encoding: 'base64', sigVerify: true },
     ])
     expect(rpcSpy).not.toHaveBeenCalledWith('sendTransaction', expect.anything())
+  })
+
+  it('sendAndConfirm throws a clear error when simulateTransaction returns non-null value.err or JSON-RPC error', async () => {
+    const errClient = createProxyClient({ useMocks: true })
+    vi.spyOn(errClient, 'rpc').mockResolvedValueOnce({
+      context: { slot: 300_000_000 },
+      value: {
+        err: { InstructionError: [4, { Custom: 6001 }] },
+        logs: ['Program JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4 failed: custom program error: 0x1771'],
+      },
+    })
+
+    await expect(
+      sendAndConfirm({
+        client: errClient,
+        signedTransactionBase64: 'STUB_SIGNED_TX',
+        simulateOnly: true,
+      }),
+    ).rejects.toThrow(/Signed transaction simulation failed:.*InstructionError/)
+
+    const rpcErrClient = createProxyClient({ useMocks: true })
+    vi.spyOn(rpcErrClient, 'rpc').mockResolvedValueOnce({
+      error: { code: -32002, message: 'Transaction simulation failed: Blockhash not found' },
+    })
+
+    await expect(
+      sendAndConfirm({
+        client: rpcErrClient,
+        signedTransactionBase64: 'STUB_SIGNED_TX',
+        simulateOnly: true,
+      }),
+    ).rejects.toThrow(/Blockhash not found/)
   })
 
   it('sendAndConfirm refuses to broadcast live mainnet tx in skeleton when simulateOnly is false', async () => {

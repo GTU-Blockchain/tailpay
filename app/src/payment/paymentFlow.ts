@@ -53,6 +53,7 @@ import {
   parseDecimalToBaseUnits,
   parseUnsignedBigInt,
 } from '@/src/payment/validation'
+import { assertSimulationSucceeded } from '@/src/payment/verifyTx'
 import { USDC_MAINNET_MINT } from '@/src/solanaPay/types'
 
 const COMPUTE_BUDGET_PROGRAM_ADDRESS = address('ComputeBudget111111111111111111111111111111')
@@ -156,6 +157,7 @@ export async function quoteForToken(params: QuoteForTokenParams): Promise<TokenP
 
   const client = params.client ?? proxyClient
   const delayFn = params.delayFn ?? defaultDelay
+  const nowFn = params.nowFn ?? Date.now
   const maxAccounts = params.maxAccounts ?? 64
   const outputScale = 10n ** BigInt(USDC_DECIMALS)
   const inputScale = 10n ** BigInt(params.inputDecimals)
@@ -239,7 +241,7 @@ export async function quoteForToken(params: QuoteForTokenParams): Promise<TokenP
         maxAccounts,
         minOutputBaseUnits: jupBuild.otherAmountThreshold,
         outputMint: params.outputMint,
-        quotedAtMs: Date.now(),
+        quotedAtMs: nowFn(),
       }
     }
   }
@@ -603,13 +605,15 @@ export async function shrinkIfTooLarge(params: ShrinkIfTooLargeParams): Promise<
  */
 export async function refreshQuoteBeforeSign(params: RefreshQuoteParams): Promise<TokenPaymentQuote> {
   const maxAgeMs = params.maxAgeMs ?? 15_000
-  const ageMs = Date.now() - params.currentQuote.quotedAtMs
+  const nowFn = params.nowFn ?? params.quoteParams.nowFn ?? Date.now
+  const ageMs = nowFn() - params.currentQuote.quotedAtMs
   if (ageMs < maxAgeMs) {
     return params.currentQuote
   }
   return quoteForToken({
     ...params.quoteParams,
     maxAccounts: params.currentQuote.maxAccounts,
+    nowFn,
   })
 }
 
@@ -629,8 +633,9 @@ export async function sendAndConfirm(params: SendAndConfirmParams): Promise<Paym
   if (simulateOnly) {
     const simulationResult = await client.rpc('simulateTransaction', [
       params.signedTransactionBase64,
-      { commitment: 'confirmed', encoding: 'base64' },
+      { commitment: 'confirmed', encoding: 'base64', sigVerify: true },
     ])
+    assertSimulationSucceeded(simulationResult, 'Signed transaction simulation')
 
     return {
       estimatedChangeUsdc: changeUsdc,
