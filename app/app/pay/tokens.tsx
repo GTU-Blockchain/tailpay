@@ -4,8 +4,23 @@ import { Pressable, ScrollView, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { CoinGeckoAttribution } from '@/src/components/CoinGeckoAttribution'
 import { skeletonStyles } from '@/src/components/skeleton-styles'
-import { MOCK_WALLET_HOLDINGS, preselectCandidates, rankTokens, RiskLabel, TokenScore } from '@/src/engine'
+import {
+  MOCK_WALLET_HOLDINGS,
+  preselectCandidates,
+  rankTokens,
+  RiskLabel,
+  TokenDataSource,
+  TokenScore,
+  toSelectedToken,
+} from '@/src/engine'
 import { usePayFlow } from '@/src/state/pay-flow-context'
+
+/**
+ * Holdings and market data on this screen are still mock fixtures. Switch to `'live'` only once
+ * real wallet balances and CoinGecko prices are wired in; `'mock'` keeps mock prices out of
+ * live payments (see `getLiveTokenMetadata`).
+ */
+const TOKEN_DATA_SOURCE: TokenDataSource = 'mock'
 
 function badgeStyleForRisk(risk: RiskLabel) {
   switch (risk) {
@@ -60,7 +75,7 @@ export default function PayTokenListScreen() {
     if (token.locked || token.paymentCost === null) {
       return
     }
-    setSelectedToken(token)
+    setSelectedToken(toSelectedToken(token, TOKEN_DATA_SOURCE))
     router.push('/pay/confirm')
   }
 

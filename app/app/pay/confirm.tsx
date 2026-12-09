@@ -4,6 +4,7 @@ import { BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'reac
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { proxyClient } from '@/src/api/proxyClient'
 import { CoinGeckoAttribution } from '@/src/components/CoinGeckoAttribution'
+import { getLiveTokenMetadata } from '@/src/engine'
 import { skeletonStyles } from '@/src/components/skeleton-styles'
 import {
   assertWithinLiveUsdcCap,
@@ -187,6 +188,7 @@ export default function PayConfirmScreen() {
         request: parsedRequest,
         selectedTokenMint: selectedToken.mint,
         simulateOnly,
+        tokenMetadata: getLiveTokenMetadata(selectedToken),
         wallet: {
           account,
           chain,
@@ -258,6 +260,7 @@ export default function PayConfirmScreen() {
         request: parsedRequest,
         selectedTokenMint: selectedToken.mint,
         simulateOnly,
+        tokenMetadata: getLiveTokenMetadata(selectedToken),
         wallet: {
           account,
           chain,

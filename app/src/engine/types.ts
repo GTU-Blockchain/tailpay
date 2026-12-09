@@ -7,6 +7,10 @@ export type RiskLabel = 'green' | 'yellow' | 'red'
 export interface TokenScore {
   mint: string
   symbol: string
+  /** On-chain mint decimals of the holding (needed to convert UI amounts to base units). */
+  decimals: number
+  /** CoinGecko reference price in USD; `null` when no reference price is available. */
+  priceUsd: number | null
   /**
    * Estimated total USD cost to complete the payment using this token
    * (quoted input token amount * CoinGecko reference price).
@@ -21,6 +25,17 @@ export interface TokenScore {
   reasons: string[]
   /** Locked tokens (e.g. SOL, wSOL, SKR) are never recommended for spending. */
   locked: boolean
+}
+
+/**
+ * Where the holdings/market data behind a ranked token came from.
+ * `mock` data must never feed a live (real money) payment.
+ */
+export type TokenDataSource = 'live' | 'mock'
+
+/** Token the user picked on the token list, carried through the pay flow to the confirm screen. */
+export interface SelectedToken extends TokenScore {
+  dataSource: TokenDataSource
 }
 
 export interface WalletTokenHolding {
