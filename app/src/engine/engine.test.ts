@@ -155,6 +155,7 @@ describe('evaluation engine', () => {
 
   describe('getLiveTokenMetadata', () => {
     const token: TokenScore = {
+      costSource: 'jupiter',
       decimals: 6,
       locked: false,
       mint: MOCK_WALLET_HOLDINGS[0].mint,
@@ -174,6 +175,65 @@ describe('evaluation engine', () => {
       expect(getLiveTokenMetadata(toSelectedToken(token, 'mock'))).toBeUndefined()
       expect(getLiveTokenMetadata(toSelectedToken({ ...token, priceUsd: null }, 'live'))).toBeUndefined()
       expect(getLiveTokenMetadata(null)).toBeUndefined()
+    })
+  })
+
+  describe('rankTokens with Jupiter costs', () => {
+    const WIF = MOCK_WALLET_HOLDINGS[0]
+    const BONK = MOCK_WALLET_HOLDINGS[1]
+    const POPCAT = MOCK_WALLET_HOLDINGS[2]
+    const quoted = (netCostUsd: number) =>
+      ({ changeUsd: 0.002, inputAmountUi: 0.04, inputValueUsd: netCostUsd + 0.002, netCostUsd, ok: true }) as const
+
+    it('ranks quoted tokens by real net cost ahead of estimates and shows the quote as a reason', () => {
+      const ranked = rankTokens({
+        holdings: MOCK_WALLET_HOLDINGS,
+        jupiterCostByMint: { [BONK.mint]: quoted(0.1015), [WIF.mint]: quoted(0.1009) },
+        targetAmountUsd: 0.1,
+      })
+
+      expect(ranked.slice(0, 3).map((t) => [t.symbol, t.costSource])).toEqual([
+        ['WIF', 'jupiter'],
+        ['BONK', 'jupiter'],
+        ['POPCAT', 'estimate'],
+      ])
+      expect(ranked[0].paymentCost).toBe(0.1009)
+      expect(ranked[0].reasons[0]).toMatch(
+        /^Jupiter quote: sells 0\.0400 WIF ≈ \$0\.1009 after change \(\+0\.9% vs payment\)/,
+      )
+      expect(ranked[2].reasons[0]).toBe('Estimated cost from liquidity (no Jupiter quote yet)')
+    })
+
+    it('colors quoted tokens by cost overhead: >3% yellow, >10% red', () => {
+      const ranked = rankTokens({
+        holdings: [WIF, BONK, POPCAT],
+        jupiterCostByMint: { [BONK.mint]: quoted(0.105), [POPCAT.mint]: quoted(0.12), [WIF.mint]: quoted(0.102) },
+        // Deep liquidity everywhere so only the cost drives the label.
+        marketByMint: Object.fromEntries(
+          [WIF, BONK, POPCAT].map((h) => [
+            h.mint,
+            { coingeckoListed: true, liquidityUsd: 10_000_000, priceChange24hPct: 0, priceUsd: 1, volume24hUsd: 1 },
+          ]),
+        ),
+        targetAmountUsd: 0.1,
+      })
+
+      expect(Object.fromEntries(ranked.map((t) => [t.symbol, t.riskLabel]))).toEqual({
+        BONK: 'yellow',
+        POPCAT: 'red',
+        WIF: 'green',
+      })
+    })
+
+    it('marks tokens without a Jupiter route as red and not selectable', () => {
+      const ranked = rankTokens({
+        holdings: [WIF],
+        jupiterCostByMint: { [WIF.mint]: { ok: false, reason: 'No Jupiter route for this token' } },
+        targetAmountUsd: 0.1,
+      })
+
+      expect(ranked[0]).toMatchObject({ costSource: null, paymentCost: null, riskLabel: 'red' })
+      expect(ranked[0].reasons[0]).toBe('No Jupiter route for this token')
     })
   })
 })

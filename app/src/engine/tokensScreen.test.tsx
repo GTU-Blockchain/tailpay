@@ -4,6 +4,7 @@ import React from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import PayTokenListScreen from '@/app/pay/tokens'
 import { MOCK_MINTS } from '@/src/api'
+import { ProxyApiError } from '@/src/api/proxyClient'
 import { SelectedToken } from '@/src/engine/types'
 import { SolanaPayTransferRequest, USDC_MAINNET_MINT } from '@/src/solanaPay/types'
 
@@ -35,6 +36,7 @@ const payFlowHolder = vi.hoisted(() => ({
 }))
 
 const proxyClientMock = vi.hoisted(() => ({
+  buildSwap: vi.fn(),
   getPools: vi.fn(),
   getPrices: vi.fn(),
   rpc: vi.fn(),
@@ -50,9 +52,22 @@ vi.mock('@/components/seeker-wallet-provider', async (importOriginal) => ({
 
 vi.mock('@/src/state/pay-flow-context', () => ({ usePayFlow: () => payFlowHolder }))
 
-vi.mock('@/src/api/proxyClient', () => ({ proxyClient: proxyClientMock }))
+vi.mock('@/src/api/proxyClient', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/src/api/proxyClient')>()),
+  proxyClient: proxyClientMock,
+}))
 
 function mockLiveWallet() {
+  proxyClientMock.buildSwap.mockImplementation(
+    async (query: { amount: string; inputMint: string; outputMint: string }) => ({
+      inAmount: query.amount,
+      inputMint: query.inputMint,
+      otherAmountThreshold: '101000',
+      outAmount: '102000',
+      outputMint: query.outputMint,
+      swapMode: 'ExactIn',
+    }),
+  )
   proxyClientMock.rpc.mockImplementation(async (method: string) => {
     if (method === 'getBalance') return { value: 1_000_000_000 }
     return {
@@ -112,6 +127,7 @@ describe('PayTokenListScreen', () => {
     proxyClientMock.rpc.mockReset()
     proxyClientMock.getPools.mockReset()
     proxyClientMock.getPrices.mockReset()
+    proxyClientMock.buildSwap.mockReset()
     walletHolder.current = {
       account: { address: TEST_ADDRESS, label: 'Test' },
       chain: 'solana:mainnet',
@@ -131,17 +147,39 @@ describe('PayTokenListScreen', () => {
     expect(proxyClientMock.rpc).not.toHaveBeenCalled()
   })
 
-  it('ranks real wallet tokens and selects them as live with real decimals and price', async () => {
+  it('recommends from a real Jupiter quote and selects the token as live with real decimals and price', async () => {
     const screen = await renderScreen()
 
     await fireEvent.press(await screen.findByTestId('tokens-pay-recommended'))
 
+    expect(proxyClientMock.buildSwap).toHaveBeenCalledWith(
+      expect.objectContaining({ amount: '41633', inputMint: MOCK_MINTS.WIF, outputMint: USDC_MAINNET_MINT }),
+    )
+    expect(screen.getByText('Recommended (Cheapest Way to Pay)')).toBeTruthy()
+    expect(screen.getByText(/Payment cost: \$0\.1000 \(Jupiter quote\)/)).toBeTruthy()
     expect(screen.getByTestId('tokens-data-source').props.children).toContain('Live wallet data')
     expect(screen.getByTestId('coingecko-attribution')).toBeTruthy()
     expect(payFlowHolder.setSelectedToken).toHaveBeenCalledWith(
-      expect.objectContaining({ dataSource: 'live', decimals: 6, mint: MOCK_MINTS.WIF, priceUsd: 2.45, symbol: 'WIF' }),
+      expect.objectContaining({
+        costSource: 'jupiter',
+        dataSource: 'live',
+        decimals: 6,
+        mint: MOCK_MINTS.WIF,
+        priceUsd: 2.45,
+        symbol: 'WIF',
+      }),
     )
     expect(routerMock.push).toHaveBeenCalledWith('/pay/confirm')
+  })
+
+  it('shows a token without a Jupiter route as not selectable and recommends nothing', async () => {
+    proxyClientMock.buildSwap.mockRejectedValue(new ProxyApiError(400, 'UPSTREAM_BAD_REQUEST', 'No routes found'))
+
+    const screen = await renderScreen()
+
+    expect(await screen.findByText(/No Jupiter route for this token/)).toBeTruthy()
+    expect(screen.queryByTestId('tokens-pay-recommended')).toBeNull()
+    expect(screen.queryByTestId('tokens-quotes-loading')).toBeNull()
   })
 
   it('shows an error with a working retry when loading fails', async () => {

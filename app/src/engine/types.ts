@@ -4,6 +4,23 @@
 
 export type RiskLabel = 'green' | 'yellow' | 'red'
 
+export type PaymentCostSource = 'jupiter' | 'estimate'
+
+/** Result of quoting one token on Jupiter for ranking (see `fetchJupiterCosts`). */
+export type JupiterCostResult =
+  | {
+      ok: true
+      /** Input token amount Jupiter will sell (UI units). */
+      inputAmountUi: number
+      /** Value of the sold tokens at the CoinGecko reference price. */
+      inputValueUsd: number
+      /** Expected USDC returned to the payer as change (quote `outAmount` minus the payment). */
+      changeUsd: number
+      /** What the payment really costs: sold token value minus the change that comes back. */
+      netCostUsd: number
+    }
+  | { ok: false; reason: string }
+
 export interface TokenScore {
   mint: string
   symbol: string
@@ -17,6 +34,11 @@ export interface TokenScore {
    * `null` when the token is locked, unquotable, or cannot fit in a single transaction.
    */
   paymentCost: number | null
+  /**
+   * Where `paymentCost` comes from: `jupiter` (real `/build` quote × CoinGecko price, net of change),
+   * `estimate` (liquidity-based heuristic, token was not quoted), or `null` when there is no cost.
+   */
+  costSource: PaymentCostSource | null
   /** Confidence in the CoinGecko reference price (0..1). */
   referenceConfidence: number
   /** Traffic-light summary: green (good), yellow (caution), red (unquotable/locked/high risk). */
@@ -64,4 +86,6 @@ export interface RankTokensInput {
   targetAmountUsd: number
   /** Optional CoinGecko market snapshots keyed by mint. */
   marketByMint?: Record<string, TokenMarketSnapshot>
+  /** Optional Jupiter quote results keyed by mint; quoted tokens are ranked by real net cost. */
+  jupiterCostByMint?: Record<string, JupiterCostResult>
 }

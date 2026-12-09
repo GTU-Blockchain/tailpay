@@ -91,6 +91,7 @@ vi.mock('@/src/api/proxyClient', () => ({
 }))
 
 const SAMPLE_TOKEN: SelectedToken = {
+  costSource: 'jupiter',
   dataSource: 'mock',
   decimals: 6,
   locked: false,

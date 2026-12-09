@@ -7,6 +7,7 @@ import { proxyClient } from '@/src/api/proxyClient'
 import { CoinGeckoAttribution } from '@/src/components/CoinGeckoAttribution'
 import { skeletonStyles } from '@/src/components/skeleton-styles'
 import {
+  fetchJupiterCosts,
   fetchLiveWalletData,
   LiveWalletData,
   MOCK_MARKET_SNAPSHOTS,
@@ -14,10 +15,12 @@ import {
   preselectCandidates,
   rankTokens,
   RiskLabel,
+  selectQuoteCandidates,
   TokenDataSource,
   TokenScore,
   toSelectedToken,
 } from '@/src/engine'
+import { resolveUsdcPaymentRequest } from '@/src/payment'
 import { usePayFlow } from '@/src/state/pay-flow-context'
 import { formatWalletError, useWallet } from '@/src/wallet'
 
@@ -43,6 +46,7 @@ export default function PayTokenListScreen() {
   const { account, connect, connected } = useWallet()
   const [connecting, setConnecting] = useState(false)
   const [connectError, setConnectError] = useState<string | null>(null)
+  const [quoteProgress, setQuoteProgress] = useState<{ done: number; total: number } | null>(null)
 
   // Mock fixtures are used only when EXPO_PUBLIC_USE_MOCKS=true; such tokens never feed a live payment.
   const useMocks = proxyClient.useMocks
@@ -61,10 +65,49 @@ export default function PayTokenListScreen() {
 
   const walletData: LiveWalletData | null = useMocks ? MOCK_WALLET_DATA : (walletQuery.data ?? null)
 
+  // Exact USDC amount from the QR; unsupported requests (e.g. native SOL) are rejected on confirm.
+  const resolvedRequest = useMemo(() => {
+    if (!parsedRequest) return null
+    try {
+      return resolveUsdcPaymentRequest(parsedRequest)
+    } catch {
+      return null
+    }
+  }, [parsedRequest])
+
   const targetAmountUsd = useMemo(() => {
-    const parsed = Number(parsedRequest?.amount ?? '0.10')
+    const parsed = Number(resolvedRequest?.amountUsdc ?? parsedRequest?.amount ?? '0.10')
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 0.1
-  }, [parsedRequest?.amount])
+  }, [resolvedRequest, parsedRequest?.amount])
+
+  const quoteMints = useMemo(
+    () =>
+      walletData
+        ? selectQuoteCandidates(walletData.holdings, walletData.marketByMint, targetAmountUsd).map((h) => h.mint)
+        : [],
+    [walletData, targetAmountUsd],
+  )
+
+  // Real Jupiter quotes for the top candidates (live data only). Quotes are never cached.
+  const quotesEnabled = !useMocks && Boolean(owner) && Boolean(resolvedRequest) && Boolean(walletQuery.data)
+  const costsQuery = useQuery({
+    enabled: quotesEnabled && quoteMints.length > 0,
+    gcTime: 0,
+    queryFn: () =>
+      fetchJupiterCosts({
+        client: proxyClient,
+        holdings: walletQuery.data!.holdings,
+        marketByMint: walletQuery.data!.marketByMint,
+        onProgress: (done, total) => setQuoteProgress({ done, total }),
+        requiredOutputBaseUnits: resolvedRequest!.transferAmountBaseUnits,
+        targetAmountUsd,
+        taker: owner as string,
+      }),
+    queryKey: ['jupiter-costs', owner, resolvedRequest?.transferAmountBaseUnits.toString(), quoteMints.join(',')],
+    retry: false,
+    staleTime: 0,
+  })
+  const quotesLoading = quotesEnabled && quoteMints.length > 0 && costsQuery.isPending
 
   const preselectedCount = useMemo(
     () => (walletData ? preselectCandidates(walletData.holdings, 5, walletData.marketByMint).length : 0),
@@ -76,16 +119,20 @@ export default function PayTokenListScreen() {
       walletData
         ? rankTokens({
             holdings: walletData.holdings,
+            jupiterCostByMint: costsQuery.data,
             marketByMint: walletData.marketByMint,
             targetAmountUsd,
           })
         : [],
-    [walletData, targetAmountUsd],
+    [walletData, costsQuery.data, targetAmountUsd],
   )
 
+  // "Cheapest way to pay" comes only from real Jupiter quotes. Without quotes (mock mode, invalid
+  // request, or quoting failed) it falls back to the estimate and is labeled as such.
+  const recommendFrom = quotesEnabled && !costsQuery.isError ? 'jupiter' : 'estimate'
   const recommended = useMemo(
-    () => rankedTokens.find((token) => !token.locked && token.paymentCost !== null) ?? null,
-    [rankedTokens],
+    () => rankedTokens.find((token) => !token.locked && token.costSource === recommendFrom) ?? null,
+    [rankedTokens, recommendFrom],
   )
 
   if (!parsedRequest) {
@@ -194,9 +241,27 @@ export default function PayTokenListScreen() {
 
         {walletState ?? (
           <>
+            {quotesLoading ? (
+              <View style={skeletonStyles.card} testID="tokens-quotes-loading">
+                <Text style={skeletonStyles.muted}>
+                  Getting Jupiter quotes
+                  {quoteProgress ? ` (${quoteProgress.done}/${quoteProgress.total})` : ''}... Costs below are estimates
+                  until quotes arrive.
+                </Text>
+              </View>
+            ) : null}
+            {costsQuery.isError ? (
+              <Text style={skeletonStyles.errorText} testID="tokens-quotes-error">
+                Could not get Jupiter quotes; showing estimated costs.
+              </Text>
+            ) : null}
             {recommended ? (
               <View style={[skeletonStyles.card, skeletonStyles.cardHighlight]}>
-                <Text style={skeletonStyles.label}>Recommended (Cheapest Way to Pay)</Text>
+                <Text style={skeletonStyles.label}>
+                  {recommended.costSource === 'jupiter'
+                    ? 'Recommended (Cheapest Way to Pay)'
+                    : 'Suggested (estimated cost, not quoted)'}
+                </Text>
                 <Text style={skeletonStyles.sectionTitle}>
                   {recommended.symbol} · Est. ${recommended.paymentCost?.toFixed(4)}
                 </Text>
@@ -236,9 +301,11 @@ export default function PayTokenListScreen() {
                     </View>
                   </View>
                   <Text style={skeletonStyles.label}>
-                    {token.paymentCost !== null
-                      ? `Est. payment cost: $${token.paymentCost.toFixed(4)}`
-                      : 'Not selectable'}
+                    {token.paymentCost === null
+                      ? 'Not selectable'
+                      : token.costSource === 'jupiter'
+                        ? `Payment cost: $${token.paymentCost.toFixed(4)} (Jupiter quote)`
+                        : `Est. payment cost: $${token.paymentCost.toFixed(4)}`}
                   </Text>
                   {token.reasons.map((reason, idx) => (
                     <Text key={idx} style={skeletonStyles.muted}>
