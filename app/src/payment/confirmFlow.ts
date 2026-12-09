@@ -1,13 +1,16 @@
 import { address, type Address } from '@solana/kit'
 import { proxyClient, ProxyClient } from '@/src/api/proxyClient'
 import { MOCK_MARKET_SNAPSHOTS, MOCK_WALLET_HOLDINGS } from '@/src/engine'
+import { formatBaseUnitsDecimal } from '@/src/payment/balanceMath'
 import {
   assertWithinLiveUsdcCap,
+  buildTransferOnlyTx,
   getDefaultSimulateOnly,
   quoteForToken,
   refreshQuoteBeforeSign,
   sendAndConfirm,
   shrinkIfTooLarge,
+  shrinkSwapOnlyIfTooLarge,
 } from '@/src/payment/paymentFlow'
 import {
   CompiledAtomicPayTx,
@@ -16,14 +19,22 @@ import {
   MaxAccountsStep,
   PaymentExecutionResult,
   QuoteForTokenParams,
+  TokenPaymentQuote,
+  TransactionTooLargeError,
+  TwoTxFallbackRequiredError,
+  UNKNOWN_PAYMENT_STATUS_MESSAGE,
   USDC_DECIMALS,
 } from '@/src/payment/types'
 import { assertValidAddress, assertValidTransferAmount, parseDecimalToBaseUnits } from '@/src/payment/validation'
 import {
   assertSimulationSucceeded,
+  isExpectedSimulateOnlyTransferInsufficientFunds,
   verifyCompiledAtomicPayTx,
+  verifyCompiledSwapOnlyTx,
+  verifyCompiledTransferOnlyTx,
   VerifiedCompiledAtomicPayTx,
   verifySignedAtomicPayTx,
+  verifySignedTwoTxFallback,
 } from '@/src/payment/verifyTx'
 import { SolanaPayTransferRequest, USDC_MAINNET_MINT } from '@/src/solanaPay/types'
 import { assertMainnetWalletReady, formatWalletError, WalletAccount, WalletReadinessSnapshot } from '@/src/wallet'
@@ -96,6 +107,43 @@ export interface ConfirmWalletSigner {
   signTransactions: (transactions: Uint8Array[]) => Promise<Uint8Array[]>
 }
 
+export const SIMULATE_ONLY_TWO_TX_TRANSFER_NOTE =
+  "Transfer (Tx 2) simulation cannot include Swap (Tx 1)'s unsubmitted USDC output, so an insufficient-funds error on Tx 2 is expected in simulate-only mode."
+
+export interface ExecuteTwoTxFallbackParams extends ExecuteConfirmPaymentParams {
+  /** Optional fresh quote from the failed atomic attempt (e.g. `TwoTxFallbackRequiredError.lastQuote`). */
+  initialQuote?: TokenPaymentQuote
+}
+
+/** Reads total confirmed USDC balance in base units across the payer's token accounts. */
+export async function readPayerUsdcBalanceBaseUnits(client: ProxyClient, payer: Address): Promise<bigint> {
+  const response = await client.rpc('getTokenAccountsByOwner', [
+    payer,
+    { mint: USDC_MAINNET_MINT },
+    { commitment: 'confirmed', encoding: 'jsonParsed' },
+  ])
+
+  if (!response || typeof response !== 'object') {
+    throw new Error('Failed to read payer USDC balance: empty RPC response')
+  }
+  const value = (response as { value?: unknown }).value
+  if (!Array.isArray(value)) {
+    throw new Error('Failed to read payer USDC balance: invalid getTokenAccountsByOwner response')
+  }
+
+  let total = 0n
+  for (const item of value) {
+    const amountRaw = (
+      item as {
+        account?: { data?: { parsed?: { info?: { tokenAmount?: { amount?: unknown } } } } }
+      }
+    )?.account?.data?.parsed?.info?.tokenAmount?.amount
+    if (typeof amountRaw === 'string' && /^\d+$/.test(amountRaw)) {
+      total += BigInt(amountRaw)
+    }
+  }
+  return total
+}
 export interface ExecuteConfirmPaymentParams {
   request: SolanaPayTransferRequest
   selectedTokenMint: string
@@ -330,18 +378,30 @@ export async function executeConfirmPayment(params: ExecuteConfirmPaymentParams)
     })
     assertActive(payer)
 
-    const fittedTx = await shrinkIfTooLarge({
-      delayFn,
-      initialQuote: freshQuote,
-      payer,
-      quoteParams: {
-        ...baseQuoteParams,
-        maxAccounts: freshQuote.maxAccounts,
-      },
-      request: resolvedRequest.normalizedRequest,
-      retryDelayMs,
-      transferAmountBaseUnits: resolvedRequest.transferAmountBaseUnits,
-    })
+    let fittedTx: CompiledAtomicPayTx
+    try {
+      fittedTx = await shrinkIfTooLarge({
+        delayFn,
+        initialQuote: freshQuote,
+        payer,
+        quoteParams: {
+          ...baseQuoteParams,
+          maxAccounts: freshQuote.maxAccounts,
+        },
+        request: resolvedRequest.normalizedRequest,
+        retryDelayMs,
+        transferAmountBaseUnits: resolvedRequest.transferAmountBaseUnits,
+      })
+    } catch (error) {
+      if (error instanceof TransactionTooLargeError && error.maxAccounts === 20) {
+        throw new TwoTxFallbackRequiredError(error.message, {
+          byteLength: error.byteLength,
+          cause: error,
+          lastQuote: error.lastQuote,
+        })
+      }
+      throw error
+    }
     nextMaxAccounts = fittedTx.maxAccounts
     assertActive(payer)
 
@@ -442,4 +502,587 @@ export async function executeConfirmPayment(params: ExecuteConfirmPaymentParams)
     assertActive(payer)
   }
   return result
+}
+
+/**
+ * Two-transaction fallback flow (docs/TECHNICAL.md "İki işlemli yedek"):
+ * Used ONLY after the atomic transaction fails to fit at `maxAccounts=20` and the user
+ * explicitly confirms the non-atomic two-transaction warning.
+ *
+ * 1. Builds Tx A (Swap only, fitted via `64 -> 40 -> 30 -> 20`) and Tx B (Transfer only + references).
+ * 2. Pre-simulates Tx A unsigned (`sigVerify: false`) and decodes/verifies BOTH A and B.
+ * 3. Requests ONE wallet prompt via `wallet.signTransactions([A, B])` and verifies both signatures & bytes.
+ * 4. Simulate-only: simulates signed A (`sigVerify: true`) and B (`replaceRecentBlockhash: true, sigVerify: false`),
+ *    reporting honestly when B fails only due to missing A output.
+ * 5. Live: sends & confirms A; only if A confirms, re-reads payer USDC balance (`getTokenAccountsByOwner`),
+ *    checks B's blockhash expiry (`getBlockHeight`), simulates signed B, and sends & confirms B.
+ *    Never builds/signs a new B automatically if B expires; if A lands and B does not, user keeps the USDC.
+ */
+export async function executeTwoTxFallbackPayment(params: ExecuteTwoTxFallbackParams): Promise<PaymentExecutionResult> {
+  const simulateOnly = params.simulateOnly ?? getDefaultSimulateOnly()
+  const client = params.client ?? proxyClient
+  const delayFn = params.delayFn ?? defaultDelay
+  const nowFn = params.nowFn ?? Date.now
+  const retryDelayMs = params.retryDelayMs ?? DEFAULT_JUPITER_RETRY_DELAY_MS
+  const maxQuoteAgeMs = params.maxQuoteAgeMs ?? DEFAULT_MAX_QUOTE_AGE_MS
+  const maxFreshnessAttempts = params.maxFreshnessAttempts ?? DEFAULT_MAX_FRESHNESS_ATTEMPTS
+
+  if (!Number.isInteger(maxFreshnessAttempts) || maxFreshnessAttempts < 1) {
+    throw new Error(`maxFreshnessAttempts must be an integer >= 1, got ${maxFreshnessAttempts}`)
+  }
+
+  const readWalletSnapshot = (): WalletReadinessSnapshot =>
+    params.getCurrentWallet ? params.getCurrentWallet() : { account: params.wallet.account, chain: params.wallet.chain }
+
+  const assertActive = (expectedPayer?: Address): void => {
+    if (params.isAborted?.()) {
+      throw new PaymentFlowAbortedError()
+    }
+    if (expectedPayer !== undefined) {
+      const current = assertMainnetWalletReady(readWalletSnapshot())
+      if (current.address !== expectedPayer) {
+        throw new Error('Connected wallet account changed mid-flow. Please review and confirm again.')
+      }
+    }
+  }
+
+  assertActive()
+  const initialAccount = assertMainnetWalletReady(readWalletSnapshot())
+  const payer = assertValidAddress(initialAccount.address, 'payer')
+
+  const resolvedRequest = resolveUsdcPaymentRequest(params.request)
+  if (!simulateOnly) {
+    assertWithinLiveUsdcCap(resolvedRequest.transferAmountBaseUnits, params.maxLiveUsdc)
+  }
+
+  const tokenMeta = resolveSelectedTokenMetadata(params.selectedTokenMint, {
+    liveMetadata: params.tokenMetadata,
+    useMocks: params.useMocks,
+  })
+
+  const baseQuoteParams: QuoteForTokenParams = {
+    client,
+    delayFn,
+    inputDecimals: tokenMeta.decimals,
+    inputMint: params.selectedTokenMint,
+    inputPriceUsd: tokenMeta.priceUsd,
+    nowFn,
+    outputMint: resolvedRequest.outputMint,
+    requiredOutputBaseUnits: resolvedRequest.transferAmountBaseUnits,
+    retryDelayMs,
+    slippageBps: params.slippageBps,
+    taker: payer,
+  }
+
+  let nextMaxAccounts: MaxAccountsStep = params.initialQuote?.maxAccounts ?? params.maxAccounts ?? 20
+  let reuseInitialQuote: TokenPaymentQuote | undefined = params.initialQuote
+  let hasQuotedBefore = false
+
+  let readySwapTx: CompiledAtomicPayTx | null = null
+  let verifiedA: VerifiedCompiledAtomicPayTx | null = null
+  let verifiedB: VerifiedCompiledAtomicPayTx | null = null
+
+  for (let attempt = 1; attempt <= maxFreshnessAttempts; attempt++) {
+    assertActive(payer)
+    params.onProgress?.('quoting')
+
+    let startingQuote: TokenPaymentQuote
+    if (reuseInitialQuote && nowFn() - reuseInitialQuote.quotedAtMs < maxQuoteAgeMs) {
+      startingQuote = reuseInitialQuote
+      reuseInitialQuote = undefined
+      hasQuotedBefore = true
+    } else {
+      reuseInitialQuote = undefined
+      if (hasQuotedBefore) {
+        await delayFn(retryDelayMs)
+        assertActive(payer)
+      }
+      startingQuote = await quoteForToken({
+        ...baseQuoteParams,
+        maxAccounts: nextMaxAccounts,
+      })
+      hasQuotedBefore = true
+      assertActive(payer)
+    }
+
+    if (nowFn() - startingQuote.quotedAtMs >= maxQuoteAgeMs) {
+      await delayFn(retryDelayMs)
+      assertActive(payer)
+    }
+
+    const freshQuote = await refreshQuoteBeforeSign({
+      currentQuote: startingQuote,
+      maxAgeMs: maxQuoteAgeMs,
+      nowFn,
+      quoteParams: { ...baseQuoteParams, maxAccounts: startingQuote.maxAccounts },
+    })
+    assertActive(payer)
+
+    const fittedSwapTx = await shrinkSwapOnlyIfTooLarge({
+      delayFn,
+      initialQuote: freshQuote,
+      payer,
+      quoteParams: { ...baseQuoteParams, maxAccounts: freshQuote.maxAccounts },
+      request: resolvedRequest.normalizedRequest,
+      retryDelayMs,
+      transferAmountBaseUnits: resolvedRequest.transferAmountBaseUnits,
+    })
+    nextMaxAccounts = fittedSwapTx.maxAccounts
+    assertActive(payer)
+
+    const transferTx = await buildTransferOnlyTx({
+      payer,
+      quote: fittedSwapTx.quote,
+      request: resolvedRequest.normalizedRequest,
+      transferAmountBaseUnits: resolvedRequest.transferAmountBaseUnits,
+    })
+
+    if (nowFn() - fittedSwapTx.quote.quotedAtMs >= maxQuoteAgeMs) {
+      if (attempt < maxFreshnessAttempts) {
+        continue
+      }
+      throw new Error(`Quote expired before wallet signing after ${maxFreshnessAttempts} attempts; please try again.`)
+    }
+
+    params.onProgress?.('checking')
+    // Simulate Tx A unsigned before opening the wallet.
+    const preSimA = await client.rpc('simulateTransaction', [
+      fittedSwapTx.serializedBase64,
+      { commitment: 'confirmed', encoding: 'base64', sigVerify: false },
+    ])
+    assertActive(payer)
+    assertSimulationSucceeded(preSimA, 'Pre-sign swap (Tx 1) simulation')
+
+    const checkedA = verifyCompiledSwapOnlyTx(fittedSwapTx, { payer })
+    const checkedB = await verifyCompiledTransferOnlyTx(transferTx, {
+      outputMint: resolvedRequest.outputMint,
+      payer,
+      recipient: resolvedRequest.recipient,
+      references: resolvedRequest.references,
+      transferAmountBaseUnits: resolvedRequest.transferAmountBaseUnits,
+    })
+    assertActive(payer)
+
+    if (nowFn() - fittedSwapTx.quote.quotedAtMs >= maxQuoteAgeMs) {
+      if (attempt < maxFreshnessAttempts) {
+        continue
+      }
+      throw new Error(`Quote expired before wallet signing after ${maxFreshnessAttempts} attempts; please try again.`)
+    }
+
+    readySwapTx = fittedSwapTx
+    verifiedA = checkedA
+    verifiedB = checkedB
+    break
+  }
+
+  if (!readySwapTx || !verifiedA || !verifiedB) {
+    throw new Error('Failed to prepare verified two-transaction fallback payloads.')
+  }
+
+  assertActive(payer)
+  params.onProgress?.('signing')
+
+  // Single wallet prompt for both A and B together.
+  let signedPayloads: Uint8Array[]
+  try {
+    signedPayloads = await params.wallet.signTransactions([verifiedA.wireBytes, verifiedB.wireBytes])
+  } catch (error) {
+    if (params.isAborted?.()) {
+      throw new PaymentFlowAbortedError()
+    }
+    throw new Error(formatWalletError(error), { cause: error })
+  }
+
+  assertActive(payer)
+
+  const verifiedSigned = await verifySignedTwoTxFallback({
+    expectedMessageBytesA: verifiedA.messageBytes,
+    expectedMessageBytesB: verifiedB.messageBytes,
+    payer,
+    signedPayloads,
+  })
+
+  const estimatedChangeBaseUnits = readySwapTx.quote.estimatedChangeBaseUnits
+  const estimatedChangeUsdc =
+    /^\d+$/.test(estimatedChangeBaseUnits) && BigInt(estimatedChangeBaseUnits) > 0n
+      ? formatBaseUnitsDecimal(BigInt(estimatedChangeBaseUnits), USDC_DECIMALS, { minFractionDigits: 4 })
+      : '0.00'
+  const estimatedInputSpentBaseUnits = readySwapTx.quote.inputAmountBaseUnits
+  const estimatedInputSpentUi = /^\d+$/.test(estimatedInputSpentBaseUnits)
+    ? formatBaseUnitsDecimal(BigInt(estimatedInputSpentBaseUnits), tokenMeta.decimals)
+    : null
+  const lastValidBlockHeight = BigInt(readySwapTx.quote.jupBuild.blockhashWithMetadata.lastValidBlockHeight)
+
+  // Simulate-only mode: simulate signed A (sigVerify: true), then simulate B (replaceRecentBlockhash, sigVerify: false).
+  if (simulateOnly) {
+    assertActive(payer)
+    params.onProgress?.('simulating')
+
+    const simA = await client.rpc('simulateTransaction', [
+      verifiedSigned.swap.signedTransactionBase64,
+      { commitment: 'confirmed', encoding: 'base64', sigVerify: true },
+    ])
+    assertActive(payer)
+    assertSimulationSucceeded(simA, 'Signed swap (Tx 1) simulation')
+
+    const simB = await client.rpc('simulateTransaction', [
+      verifiedSigned.transfer.signedTransactionBase64,
+      { commitment: 'confirmed', encoding: 'base64', replaceRecentBlockhash: true, sigVerify: false },
+    ])
+    assertActive(payer)
+
+    let transferSimulationNote: string | null = null
+    if (isExpectedSimulateOnlyTransferInsufficientFunds(simB)) {
+      transferSimulationNote = SIMULATE_ONLY_TWO_TX_TRANSFER_NOTE
+    } else {
+      assertSimulationSucceeded(simB, 'Transfer (Tx 2) simulation')
+    }
+
+    return {
+      actualChangeBaseUnits: null,
+      actualChangeUsdc: null,
+      actualInputSpentBaseUnits: null,
+      actualInputSpentUi: null,
+      changeIsEstimated: true,
+      estimatedChangeUsdc,
+      estimatedInputSpentBaseUnits,
+      estimatedInputSpentUi,
+      inputSpentIsEstimated: true,
+      signature: null,
+      simulated: true,
+      simulationResult: { swap: simA, transfer: simB },
+      solscanUrl: null,
+      status: 'confirmed',
+      twoTxFallback: {
+        isFallback: true,
+        swapStep: {
+          signature: null,
+          solscanUrl: null,
+          status: 'simulated',
+        },
+        transferSimulationNote,
+        transferStep: {
+          errorMessage: transferSimulationNote,
+          signature: null,
+          solscanUrl: null,
+          status: 'simulated',
+        },
+        userKeepsUsdc: false,
+      },
+    }
+  }
+
+  // Live mode: Step 1 — Send and confirm Transaction A (Swap).
+  assertActive(payer)
+  params.onProgress?.('sending')
+
+  const resultA = await sendAndConfirm({
+    client,
+    confirmTimeoutMs: params.confirmTimeoutMs,
+    delayFn,
+    estimatedChangeBaseUnits,
+    estimatedInputAmountBaseUnits: estimatedInputSpentBaseUnits,
+    expectedSignature: verifiedSigned.swap.signatureBase58,
+    inputDecimals: tokenMeta.decimals,
+    inputMint: params.selectedTokenMint,
+    lastValidBlockHeight,
+    nowFn,
+    onSubmitted: (info) => {
+      lastSubmittedLiveTx = {
+        signature: info.signature,
+        solscanUrl: info.solscanUrl,
+        submittedAtMs: nowFn(),
+      }
+      params.onSubmitted?.(info)
+      params.onProgress?.('confirming')
+    },
+    payer,
+    pollIntervalMs: params.pollIntervalMs,
+    shouldStopResending: () => Boolean(params.isAborted?.()),
+    signedTransactionBase64: verifiedSigned.swap.signedTransactionBase64,
+    simulateOnly: false,
+  })
+
+  // Never send Transaction B if Transaction A failed or is unknown!
+  if (resultA.status !== 'confirmed') {
+    return {
+      ...resultA,
+      twoTxFallback: {
+        isFallback: true,
+        swapStep: {
+          errorMessage: resultA.errorMessage,
+          signature: resultA.signature,
+          solscanUrl: resultA.solscanUrl,
+          status: resultA.status,
+        },
+        transferStep: {
+          errorMessage:
+            resultA.status === 'unknown'
+              ? 'Transfer (Tx 2) was not sent because Swap (Tx 1) status is unknown.'
+              : 'Transfer (Tx 2) was not sent because Swap (Tx 1) failed.',
+          signature: null,
+          solscanUrl: null,
+          status: 'skipped',
+        },
+        userKeepsUsdc: false,
+      },
+    }
+  }
+
+  const swapStepConfirmed = {
+    signature: resultA.signature,
+    solscanUrl: resultA.solscanUrl,
+    status: 'confirmed' as const,
+  }
+
+  // Transaction A confirmed! From here on, if Tx B does not run or fails, the user keeps the USDC from A.
+  if (params.isAborted?.()) {
+    const msg =
+      'Swap (Tx 1) confirmed so you keep the USDC, but confirmation screen was closed before sending Transfer (Tx 2). The recipient was not paid.'
+    return {
+      ...resultA,
+      errorMessage: msg,
+      status: 'failed',
+      twoTxFallback: {
+        isFallback: true,
+        swapStep: swapStepConfirmed,
+        transferStep: {
+          errorMessage: msg,
+          signature: null,
+          solscanUrl: null,
+          status: 'skipped',
+        },
+        userKeepsUsdc: true,
+      },
+    }
+  }
+
+  // Re-read payer's USDC balance before sending Transaction B.
+  let payerUsdcBalance: bigint
+  try {
+    payerUsdcBalance = await readPayerUsdcBalanceBaseUnits(client, payer)
+  } catch (error) {
+    const msg = `Swap (Tx 1) confirmed so you keep the USDC, but verifying your USDC balance before Transfer (Tx 2) failed (${error instanceof Error ? error.message : String(error)}). The recipient was not paid.`
+    return {
+      ...resultA,
+      errorMessage: msg,
+      status: 'failed',
+      twoTxFallback: {
+        isFallback: true,
+        swapStep: swapStepConfirmed,
+        transferStep: {
+          errorMessage: msg,
+          signature: null,
+          solscanUrl: null,
+          status: 'skipped',
+        },
+        userKeepsUsdc: true,
+      },
+    }
+  }
+
+  if (payerUsdcBalance < resolvedRequest.transferAmountBaseUnits) {
+    const haveUsdc = formatBaseUnitsDecimal(payerUsdcBalance, USDC_DECIMALS, { minFractionDigits: 2 })
+    const msg = `Swap (Tx 1) confirmed so you keep your ${haveUsdc} USDC, which is below the required ${resolvedRequest.amountUsdc} USDC. Transfer (Tx 2) was not sent and the recipient was not paid.`
+    return {
+      ...resultA,
+      errorMessage: msg,
+      status: 'failed',
+      twoTxFallback: {
+        isFallback: true,
+        swapStep: swapStepConfirmed,
+        transferStep: {
+          errorMessage: msg,
+          signature: null,
+          solscanUrl: null,
+          status: 'skipped',
+        },
+        userKeepsUsdc: true,
+      },
+    }
+  }
+
+  // Check if Transaction B's blockhash already expired before sending — never rebuild/sign a new B automatically.
+  try {
+    const currentBlockHeight = await client.rpc<unknown>('getBlockHeight', [{ commitment: 'confirmed' }])
+    if (
+      typeof currentBlockHeight === 'number' &&
+      Number.isFinite(currentBlockHeight) &&
+      currentBlockHeight >= 0 &&
+      BigInt(Math.floor(currentBlockHeight)) > lastValidBlockHeight
+    ) {
+      const msg =
+        'Swap (Tx 1) confirmed and you keep the USDC, but the payment transaction (Tx 2) blockhash expired before sending. The recipient was not paid.'
+      return {
+        ...resultA,
+        errorMessage: msg,
+        status: 'failed',
+        twoTxFallback: {
+          isFallback: true,
+          swapStep: swapStepConfirmed,
+          transferStep: {
+            errorMessage: msg,
+            signature: null,
+            solscanUrl: null,
+            status: 'expired',
+          },
+          userKeepsUsdc: true,
+        },
+      }
+    }
+  } catch {
+    // Ignore transient getBlockHeight error here; sendAndConfirm will check signed simulation & expiry.
+  }
+
+  // Step 2 — Simulate signed Tx B (`sigVerify: true`), then send & confirm Tx B.
+  params.onProgress?.('sending')
+  let resultB: PaymentExecutionResult
+  try {
+    resultB = await sendAndConfirm({
+      client,
+      confirmTimeoutMs: params.confirmTimeoutMs,
+      delayFn,
+      estimatedChangeBaseUnits,
+      estimatedInputAmountBaseUnits: estimatedInputSpentBaseUnits,
+      expectedSignature: verifiedSigned.transfer.signatureBase58,
+      lastValidBlockHeight,
+      nowFn,
+      onSubmitted: (info) => {
+        lastSubmittedLiveTx = {
+          signature: info.signature,
+          solscanUrl: info.solscanUrl,
+          submittedAtMs: nowFn(),
+        }
+        params.onSubmitted?.(info)
+        params.onProgress?.('confirming')
+      },
+      payer,
+      pollIntervalMs: params.pollIntervalMs,
+      shouldStopResending: () => Boolean(params.isAborted?.()),
+      signedTransactionBase64: verifiedSigned.transfer.signedTransactionBase64,
+      simulateOnly: false,
+    })
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error)
+    const msg = `Swap (Tx 1) confirmed and you keep the USDC, but Transfer (Tx 2) could not be sent: ${reason}. The recipient was not paid.`
+    return {
+      ...resultA,
+      errorMessage: msg,
+      status: 'failed',
+      twoTxFallback: {
+        isFallback: true,
+        swapStep: swapStepConfirmed,
+        transferStep: {
+          errorMessage: reason,
+          signature: null,
+          solscanUrl: null,
+          status: 'failed',
+        },
+        userKeepsUsdc: true,
+      },
+    }
+  }
+
+  // Compute actual leftover USDC change: (USDC received in Tx A) - (exact transferAmountBaseUnits sent in Tx B).
+  let actualChangeBaseUnits: string | null = null
+  let actualChangeUsdc: string | null = null
+  if (resultA.actualChangeBaseUnits !== null && resultA.actualChangeBaseUnits !== undefined) {
+    const swapReceived = BigInt(resultA.actualChangeBaseUnits)
+    const leftover =
+      swapReceived > resolvedRequest.transferAmountBaseUnits
+        ? swapReceived - resolvedRequest.transferAmountBaseUnits
+        : 0n
+    actualChangeBaseUnits = leftover.toString()
+    actualChangeUsdc = formatBaseUnitsDecimal(leftover, USDC_DECIMALS, { minFractionDigits: 4 })
+  }
+
+  if (resultB.status === 'confirmed') {
+    return {
+      actualChangeBaseUnits,
+      actualChangeUsdc,
+      actualInputSpentBaseUnits: resultA.actualInputSpentBaseUnits ?? null,
+      actualInputSpentUi: resultA.actualInputSpentUi ?? null,
+      changeIsEstimated: actualChangeUsdc === null,
+      errorMessage: null,
+      estimatedChangeUsdc,
+      estimatedInputSpentBaseUnits,
+      estimatedInputSpentUi,
+      inputSpentIsEstimated: resultA.inputSpentIsEstimated ?? true,
+      signature: resultB.signature,
+      simulated: false,
+      solscanUrl: resultB.solscanUrl,
+      status: 'confirmed',
+      twoTxFallback: {
+        isFallback: true,
+        swapStep: swapStepConfirmed,
+        transferStep: {
+          signature: resultB.signature,
+          solscanUrl: resultB.solscanUrl,
+          status: 'confirmed',
+        },
+        userKeepsUsdc: false,
+      },
+    }
+  }
+
+  if (resultB.status === 'failed') {
+    const msg = `Swap (Tx 1) confirmed and you keep the USDC, but Transfer (Tx 2) failed on-chain: ${resultB.errorMessage ?? 'unknown error'}. The recipient was not paid.`
+    return {
+      actualChangeBaseUnits: null,
+      actualChangeUsdc: null,
+      actualInputSpentBaseUnits: resultA.actualInputSpentBaseUnits ?? null,
+      actualInputSpentUi: resultA.actualInputSpentUi ?? null,
+      changeIsEstimated: true,
+      errorMessage: msg,
+      estimatedChangeUsdc,
+      estimatedInputSpentBaseUnits,
+      estimatedInputSpentUi,
+      inputSpentIsEstimated: resultA.inputSpentIsEstimated ?? true,
+      signature: resultB.signature,
+      simulated: false,
+      solscanUrl: resultB.solscanUrl,
+      status: 'failed',
+      twoTxFallback: {
+        isFallback: true,
+        swapStep: swapStepConfirmed,
+        transferStep: {
+          errorMessage: resultB.errorMessage,
+          signature: resultB.signature,
+          solscanUrl: resultB.solscanUrl,
+          status: 'failed',
+        },
+        userKeepsUsdc: true,
+      },
+    }
+  }
+
+  // resultB.status === 'unknown' (blockhash expired during confirmation / 90s timeout / unmounted).
+  return {
+    actualChangeBaseUnits: null,
+    actualChangeUsdc: null,
+    actualInputSpentBaseUnits: resultA.actualInputSpentBaseUnits ?? null,
+    actualInputSpentUi: resultA.actualInputSpentUi ?? null,
+    changeIsEstimated: true,
+    errorMessage: UNKNOWN_PAYMENT_STATUS_MESSAGE,
+    estimatedChangeUsdc,
+    estimatedInputSpentBaseUnits,
+    estimatedInputSpentUi,
+    inputSpentIsEstimated: resultA.inputSpentIsEstimated ?? true,
+    signature: resultB.signature,
+    simulated: false,
+    solscanUrl: resultB.solscanUrl,
+    status: 'unknown',
+    twoTxFallback: {
+      isFallback: true,
+      swapStep: swapStepConfirmed,
+      transferStep: {
+        errorMessage: resultB.errorMessage ?? UNKNOWN_PAYMENT_STATUS_MESSAGE,
+        signature: resultB.signature,
+        solscanUrl: resultB.solscanUrl,
+        status: 'unknown',
+      },
+      userKeepsUsdc: false,
+    },
+  }
 }

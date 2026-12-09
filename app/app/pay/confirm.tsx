@@ -10,8 +10,11 @@ import {
   CONFIRM_STAGE_LABELS,
   ConfirmPaymentStage,
   executeConfirmPayment,
+  executeTwoTxFallbackPayment,
   PaymentFlowAbortedError,
   resolveUsdcPaymentRequest,
+  TokenPaymentQuote,
+  TwoTxFallbackRequiredError,
   UNKNOWN_PAYMENT_STATUS_MESSAGE,
 } from '@/src/payment'
 import { usePayFlow } from '@/src/state/pay-flow-context'
@@ -34,6 +37,10 @@ export default function PayConfirmScreen() {
   const [submitting, setSubmitting] = useState(false)
   const [stage, setStage] = useState<ConfirmPaymentStage | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [twoTxFallbackState, setTwoTxFallbackState] = useState<{
+    lastQuote?: TokenPaymentQuote
+    reason: string
+  } | null>(null)
 
   const mountedRef = useRef(true)
   const inFlightRef = useRef(false)
@@ -148,6 +155,7 @@ export default function PayConfirmScreen() {
     setSubmitting(true)
     setStage('quoting')
     setErrorMessage(null)
+    setTwoTxFallbackState(null)
 
     try {
       const result = await executeConfirmPayment({
@@ -195,7 +203,78 @@ export default function PayConfirmScreen() {
       if (error instanceof PaymentFlowAbortedError || !mountedRef.current) {
         return
       }
+      if (error instanceof TwoTxFallbackRequiredError) {
+        setTwoTxFallbackState({
+          lastQuote: error.lastQuote,
+          reason: error.message,
+        })
+        return
+      }
       setErrorMessage(error instanceof Error ? error.message : 'Payment failed')
+    } finally {
+      sendInFlightRef.current = false
+      inFlightRef.current = false
+      if (mountedRef.current) {
+        setSubmitting(false)
+        setStage(null)
+      }
+    }
+  }
+
+  async function handleConfirmTwoTxFallback() {
+    if (!parsedRequest || !selectedToken || !twoTxFallbackState || inFlightRef.current) return
+    inFlightRef.current = true
+    setSubmitting(true)
+    setStage('quoting')
+    setErrorMessage(null)
+
+    try {
+      const result = await executeTwoTxFallbackPayment({
+        client: proxyClient,
+        getCurrentWallet: () => latestWalletRef.current,
+        initialQuote: twoTxFallbackState.lastQuote,
+        isAborted: () => !mountedRef.current,
+        onProgress: (nextStage) => {
+          if (nextStage === 'sending' || nextStage === 'confirming') {
+            sendInFlightRef.current = true
+          }
+          if (mountedRef.current) {
+            setStage(nextStage)
+          }
+        },
+        onSubmitted: ({ signature, solscanUrl }) => {
+          sendInFlightRef.current = true
+          setExecutionResult({
+            changeIsEstimated: true,
+            errorMessage: UNKNOWN_PAYMENT_STATUS_MESSAGE,
+            estimatedChangeUsdc: '0.00',
+            inputSpentIsEstimated: true,
+            signature,
+            simulated: false,
+            solscanUrl,
+            status: 'unknown',
+          })
+        },
+        request: parsedRequest,
+        selectedTokenMint: selectedToken.mint,
+        simulateOnly,
+        wallet: {
+          account,
+          chain,
+          signTransactions,
+        },
+      })
+
+      sendInFlightRef.current = false
+      setExecutionResult(result)
+      if (!mountedRef.current) return
+      router.replace('/pay/paid')
+    } catch (error) {
+      sendInFlightRef.current = false
+      if (error instanceof PaymentFlowAbortedError || !mountedRef.current) {
+        return
+      }
+      setErrorMessage(error instanceof Error ? error.message : 'Two-transaction payment failed')
     } finally {
       sendInFlightRef.current = false
       inFlightRef.current = false
@@ -319,7 +398,48 @@ export default function PayConfirmScreen() {
           </Text>
         ) : null}
 
-        {connected && account ? (
+        {twoTxFallbackState ? (
+          <View style={[skeletonStyles.card, localStyles.twoTxWarningCard]} testID="confirm-two-tx-warning">
+            <View style={skeletonStyles.rowBetween}>
+              <Text style={skeletonStyles.sectionTitle}>Two Transactions Required</Text>
+              <View style={[skeletonStyles.badge, skeletonStyles.badgeYellow]}>
+                <Text style={[skeletonStyles.badgeText, skeletonStyles.badgeTextYellow]}>NOT ATOMIC</Text>
+              </View>
+            </View>
+            <Text style={localStyles.twoTxWarningText}>
+              This token cannot fit into a single atomic transaction even at the smallest route. Continuing requires two
+              separate transactions signed together in one wallet prompt: (1) swap to your own USDC account, then (2)
+              transfer exact USDC to the recipient.
+            </Text>
+            <Text style={localStyles.twoTxWarningText}>
+              Not atomic: if the second transaction fails or expires, you keep the USDC in your wallet and the recipient
+              is not paid.
+            </Text>
+            {connected && account ? (
+              <Pressable
+                disabled={!canConfirm}
+                onPress={() => {
+                  void handleConfirmTwoTxFallback()
+                }}
+                style={[
+                  skeletonStyles.buttonPrimary,
+                  !simulateOnly && localStyles.liveSubmitButton,
+                  !canConfirm && skeletonStyles.buttonDisabled,
+                ]}
+                testID="confirm-two-tx-button"
+              >
+                <Text style={skeletonStyles.buttonPrimaryText}>
+                  {progressText ??
+                    (simulateOnly
+                      ? 'Confirm & Simulate 2 Transactions (Not Atomic)'
+                      : `Confirm & Send 2 Real Transactions (${resolvedRequest?.amountUsdc ?? ''} USDC to ${shortenAddress(qrRecipient)})`)}
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+
+        {connected && account && !twoTxFallbackState ? (
           <Pressable
             disabled={!canConfirm}
             onPress={() => {
@@ -357,5 +477,14 @@ const localStyles = StyleSheet.create({
     color: '#991b1b',
     fontSize: 13,
     fontWeight: '600',
+  },
+  twoTxWarningCard: {
+    backgroundColor: '#fffbeb',
+    borderColor: '#d97706',
+    borderWidth: 2,
+  },
+  twoTxWarningText: {
+    color: '#78350f',
+    fontSize: 13,
   },
 })

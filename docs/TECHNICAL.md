@@ -38,8 +38,8 @@ Uygulama hiçbir API key taşımaz ve özel anahtar görmez. İmza yalnızca cü
 4. **Eşik kontrolü:** `otherAmountThreshold` ödeme tutarının altındaysa fazla pay %1 artırılıp yeniden istenir.
 5. **İşlemi kur:** Talimatlar aşağıdaki sırayla birleştirilip v0 işlem derlenir.
 6. **Boyut kontrolü:** 1232 baytı aşarsa `maxAccounts` 64 → 40 → 30 → 20 düşürülür.
-7. **İmza:** Tek MWA imzası. Onayda beklenirse teklif tazelenir.
-8. **Gönder:** Onaydan sonra "Ödendi", Solscan linki ve artan USDC ("üstü") gösterilir.
+7. **İmza:** İmza öncesinde derlenen işlem çözülüp alıcı ATA, USDC mint, tam tutar, `reference`, ücret ödeyici ve tek imzacı doğrulanır; imzasız ön simülasyon (`sigVerify: false`) geçtikten sonra tek MWA `signTransactions` çağrısıyla imzalanır. Onayda beklenirse ya da boyut merdiveni uzarsa teklif tazelenir. Dönen mesaj baytları ve Ed25519 imzası doğrulanır.
+8. **Gönder ve doğrula:** İmzalı işlem önce `sigVerify: true` ile simüle edilir (`SIMULATE_ONLY=true` iken yalnızca burada durulur). Canlı modda `sendTransaction` ile gönderilip dönen imza doğrulanır; `getSignatureStatuses` her ~2 sn yoklanarak aynı imzalı baytlar yeniden iletilir. `getBlockHeight` ile blockhash süresi (son bir durum kontrolüyle) ve 90 sn genel zaman aşımı izlenir; durum kesinleşmezse yeni işlem açılmadan `"durum bilinmiyor"` ve Solscan bağlantısı gösterilir. Onayda `getTransaction` öncesi/sonrası bakiyelerinden gerçek artan USDC ("üstü") ve harcanan token hesaplanır (alınamazsa "tahmini" olarak gösterilir).
 
 ### Talimat sırası
 
@@ -54,11 +54,11 @@ Uygulama hiçbir API key taşımaz ve özel anahtar görmez. İmza yalnızca cü
 | 7 | Cleanup | Jupiter |
 | 8 | `otherInstructions`, `tipInstruction` (varsa) | Jupiter |
 
-Bu akış WIF, BONK ve POPCAT ile simülasyonda doğrulandı (681–1013 bayt, ~120–142k CU, alıcıya tam 3,00 USDC).
+Bu akış WIF, BONK ve POPCAT ile simülasyonda doğrulandı (681–1013 bayt, ~120–142k CU, alıcıya tam 3,00 USDC). Jupiter Swap V2 `/build` yanıtı yalnızca compute unit fiyatını (`SetComputeUnitPrice`) döndürdüğü için uygulama 1. sıraya 400.000 CU limitini ekler (Jupiter limit döndürürse kopyalanmadan korunur).
 
 ### Yedekler ve sınırlar
 
-- **İki işlemli yedek:** Bir token tek işleme sığmazsa önce swap, sonra transfer.
+- **İki işlemli yedek:** Yalnızca atomik işlem `maxAccounts=20` adımında da 1232 bayt / hesap sınırına sığmadığında (`TransactionTooLargeError`) ve kullanıcı atomik olmama uyarısını ikinci bir açık onayla kabul ettiğinde devreye girer. A işlemi (swap → ödeyicinin USDC hesabı) ve B işlemi (alıcı ATA + `transferChecked` + `reference`) tek `signTransactions([A, B])` penceresinde imzalanır. Canlı modda önce A gönderilip onaylanır; yalnızca A onaylanırsa `getTokenAccountsByOwner` ile USDC bakiyesi ve B'nin blockhash süresi kontrol edilip B simüle edilerek gönderilir. B süresi dolarsa otomatik yeni B kurulmaz/imzalanmaz; B gerçekleşmezse USDC ödeyicide kalır ve alıcı ödenmez. Simülasyon modunda B, A'nın yayınlanmamış çıktısını göremediği için yetersiz bakiye simülasyonu açıkça not edilir.
 - **Bölünmüş ödeme (en fazla 3 token):** Ayrı işlemlerle yapılır.
 - **Neden `/build`:** `/order` özel talimat eklemeye izin vermez. `/build` yalnızca Metis onchain routing kullanır; bazı long-tail token'lar için rota bulunamayabilir `[Açık]`.
 - **Kapsam dışı:** xStock'lar (Token-2022), ExactOut, NFC.
@@ -96,7 +96,7 @@ Kurallar:
 - Repoda yalnızca `.env.example` bulunur; `.env` `.gitignore`'dadır.
 - Proxy yalnızca gerekli uç noktalara izin verir, işlem imzalamaz, fonlara erişemez.
 - İmzadan önce alıcı ve tutar QR'daki değerle karşılaştırılıp ekranda gösterilir.
-- Varsayılan tutar ~0,10 $; yalnızca simülasyon yapan bir mod vardır.
+- Varsayılan tutar ~0,10 $; yalnızca simülasyon yapan bir mod vardır (`EXPO_PUBLIC_SIMULATE_ONLY=true`). Canlı modda tek işlem üst sınırı `EXPO_PUBLIC_MAX_LIVE_USDC` ile (varsayılan `1.00` USDC, yalnızca canlı modda geçerli) cüzdan açılmadan önce doğrulanır.
 
 ## Bekleyen testler
 
