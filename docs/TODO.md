@@ -14,7 +14,7 @@ Görevi alan yanına adını yazar, bitince kutuyu işaretler. Teslim: **15 Aral
 - [x] Test cüzdanına biraz SOL ve birkaç memecoin koy — **Uğur**
 
 ## Doğrulama testleri
-- [ ] Long-tail token ödeme testi: düşük likiditeli gerçek token'larla swap + ödeme tek işleme sığıyor mu — **Uğur**
+- [x] Long-tail token ödeme testi: düşük likiditeli gerçek token'larla swap + ödeme tek işleme sığıyor mu (9 Aralık 2026, `app/scripts/longtail-size-test.ts`, sonuçlar `docs/TECHNICAL.md`) — **Uğur**
 - [x] Gerçek cüzdanla ilk ödeme testi: emülatörde Phantom ile 0,10 $ mainnet ödemesi, `findReference` ile doğrulama (findReference doğrulaması ayrı madde) — **Uğur**
 - [ ] Jupiter teklif karşılaştırması: `/build` ile `/order` fiyat farkı — **Uğur**
 - [ ] CoinGecko çağrı bütçesi ölçümü: bir ödeme ekranı kaç çağrı harcıyor — **Nazan**

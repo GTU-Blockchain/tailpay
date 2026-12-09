@@ -126,6 +126,31 @@ Kurallar:
 - **Tutarlar ve maliyet:** ~52.546 BONK satıldı, ödeyiciye `0,001701 USDC` üstü döndü; işlem ücreti `9.000 lamport`, tüketilen hesaplama birimi `300.804 CU`.
 - **Önceki imzasız simülasyon (kendi cüzdanına ödeme, mevcut ATA yolu):** `maxAccounts=64` ile `1230 bayt`, `241.361 CU`.
 
+## Long-tail token testi (Aralık 2026)
+
+**Tarih:** 9 Aralık 2026 (`app/scripts/longtail-size-test.ts`, canlı proxy `https://proxy-murex-pi.vercel.app`, yalnızca okuma/ölçüm; hiçbir işlem imzalanmadı veya gönderilmedi).
+**Kurulum:** Tutar `0,10 USDC`, ödeyici `4yfXpcyBXeqm6aA1FHoNxnXLfrDRGgdSWkikH4TxeXEs`, mevcut USDC ATA'lı alıcı `9MiYisxWjScTp1x74Ahewf3mQ7tH55Fq2ExJTd5H1oZi` ve USDC ATA'sı olmayan taze rastgele alıcı `AqQXQugadsGQBXDxb1Tzq4xaEELitVWngaihan2aLftn`, rastgele `reference` anahtarı. Tüm 11 token klasik SPL (`Tokenkeg...`) olarak RPC üzerinden doğrulandı.
+
+| Token | Mint | Katman | Likidite (CG) | Rota | 64'te boyut | Sığdığı `maxAccounts` | Son boyut (mevcut / yeni ATA) | 2-tx yedek | LUT | Talimat |
+|---|---|---|---|---|---|---|---|---|---|---|
+| BONK | `DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263` | Büyük | $1,32M | Evet | 1043 B | 64 | 1043 B / 1043 B | Hayır | 3 | 6 |
+| WIF | `EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm` | Büyük | $2,37M | Evet | >1232 B (derleme sınırı) | 40 | 1047 B / 1047 B | Hayır | 3 | 6 |
+| POPCAT | `7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr` | Büyük | $4,13M | Evet | 1415 B | 40 | 1072 B / 1072 B | Hayır | 3 | 6 |
+| JUP | `JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN` | Orta | $3,34M | Evet | 1296 B | 40 | 1010 B / 1010 B | Hayır | 2 | 6 |
+| ORCA | `orcaEKTdK7LKz57vaAYr9QeNsVEPfiu6QeMU1kektZE` | Orta | $1,31M | Evet | 1204 B | 64 | 1204 B / 1204 B | Hayır | 4 | 6 |
+| WEN | `WENWENvqqNya429ubCdR81ZmD69brwQaaBYY6p3LCpk` | Long-tail | $344k | Evet | 1046 B | 64 | 1046 B / 1046 B | Hayır | 4 | 6 |
+| ETCHY | `GM8EysYT8NRSsoULdeYShbRsUdhoUoiB9EN4eW3YETCH` | Long-tail | $117k | Evet | 1330 B | 40 | 1014 B / 916 B\* | Hayır | 2 | 6 |
+| Pois | `CM65K38bqGePYkNQBjGRRDYMhyxgh9xTQg2HPQTFpump` | Long-tail | $90k | Evet | 983 B | 64 | 983 B / 983 B | Hayır | 3 | 9 |
+| SAMO | `7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU` | Long-tail | $87k | Evet | 652 B | 64 | 652 B / 652 B | Hayır | 1 | 6 |
+| SILLY | `7EYnhQoR9YM3N7UoaKRoA44Uy8JeaZV3qyouov87awMs` | Long-tail | $25k | Evet | 1134 B | 64 | 1134 B / 1134 B | Hayır | 4 | 6 |
+| FIDA | `EchesyfXePKdLtoiZSL8pBe8Myagyy8ZRqsACNCFGnvp` | Long-tail | $22k (en büyük havuz ~$3,4k) | Hayır (`Insufficient liquidity`) | — | — | — | Hayır | — | — |
+
+\* `ETCHY`, `maxAccounts=64` adımında her iki alıcı için de `1330 B` olarak taştı; `shrinkIfTooLarge` her alıcı için ayrı `maxAccounts=40` teklifi istediğinde Jupiter ikinci çağrıda farklı 2-hop rota (`Meteora DLMM → 1DEX`) döndürdüğü için boyut `916 B` oldu. Aynı teklif kullanıldığında mevcut ve yeni ATA için işlem boyutu birebir aynıdır (`CreateAssociatedTokenIdempotent` her zaman eklenir).
+
+- **BONK simülasyonu (`sigVerify: false`, `replaceRecentBlockhash: true`):** Mevcut ATA'lı alıcıda `err: null`, `246.671 CU`; ATA'sız taze alıcıda `err: null`, `240.670 CU` (slotlar arası AMM/DLMM rota farkı dahil).
+
+**Sonuç:** Rota bulunan 10 token'ın tamamı (`10/10`, $25k–$344k likiditeli long-tail token'lar dahil) her iki alıcı senaryosunda da tek atomik v0 işleme (≤1232 bayt) sığdı ve hiçbirinde iki işlemli yedek gerekmedi (`0/10`); yalnızca en büyük havuzu ~$3,4k olan `FIDA` için Metis `/build` rota bulamadı. `maxAccounts` düşürme merdiveni kritik çalıştı: 10 token'ın 4'ü (`WIF`, `POPCAT`, `JUP`, `ETCHY`) `maxAccounts=64`'te 1232 baytı aştı ancak tamamı ilk düşüş adımı olan `maxAccounts=40`'ta (916–1072 B) rahatça sığdı. BONK simülasyonları her iki alıcıda da `~241k–247k CU` ile `400.000 CU` varsayılan sınırının belirgin biçimde altında geçti; 4-hop CLMM/DLMM rotalarında (ör. `ORCA` 1204 B, `WEN`, `SILLY`) 400k CU payı izlenmeye devam edilmelidir.
+
 ## Bekleyen testler
 
 - **Long-tail token ödeme testi:** Düşük likiditeli gerçek token'ların kaçı tek işlemde ödenebiliyor.
