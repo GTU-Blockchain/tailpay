@@ -8,13 +8,16 @@ import {
 } from '@solana/kit'
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native'
 import React from 'react'
+import { Linking } from 'react-native'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import PayConfirmScreen from '@/app/pay/confirm'
 import PayPaidScreen from '@/app/pay/paid'
+import SettingsScreen from '@/app/settings'
 import { MOCK_MINTS } from '@/src/api'
 import { TokenScore } from '@/src/engine/types'
-import { PaymentExecutionResult } from '@/src/payment/types'
+import { PaymentExecutionResult, UNKNOWN_PAYMENT_STATUS_MESSAGE } from '@/src/payment/types'
 import { SolanaPayTransferRequest, USDC_MAINNET_MINT } from '@/src/solanaPay/types'
+import { SettingsProvider } from '@/src/state/settings-context'
 
 const RECIPIENT = 'GkwFnmMDvn3HGMpJpWBg8tgJxr3NxNvg3AXxvXVPbRGJ'
 const transactionDecoder = getTransactionDecoder()
@@ -33,6 +36,10 @@ interface MockWalletState {
 const routerMock = vi.hoisted(() => ({
   push: vi.fn(),
   replace: vi.fn(),
+}))
+
+const navigationMock = vi.hoisted(() => ({
+  addListener: vi.fn(() => () => {}),
 }))
 
 const walletHolder = vi.hoisted(() => ({
@@ -58,6 +65,7 @@ const proxyClientMock = vi.hoisted(() => ({
 }))
 
 vi.mock('expo-router', () => ({
+  useNavigation: () => navigationMock,
   useRouter: () => routerMock,
 }))
 
@@ -70,7 +78,8 @@ vi.mock('@/src/state/pay-flow-context', () => ({
   usePayFlow: () => payFlowHolder,
 }))
 
-vi.mock('@/src/state/settings-context', () => ({
+vi.mock('@/src/state/settings-context', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/src/state/settings-context')>()),
   useSettings: () => settingsHolder,
 }))
 
@@ -337,11 +346,140 @@ describe('PayConfirmScreen and PayPaidScreen', () => {
       signature: null,
       simulated: true,
       solscanUrl: null,
+      status: 'confirmed',
     }
 
     const screen = await render(<PayPaidScreen />)
 
     expect(screen.getByTestId('paid-screen-title').props.children).not.toBe('Paid')
     expect(screen.getByTestId('paid-screen-subtitle').props.children).toBe('Simulation successful, no payment was sent')
+  })
+
+  it('confirm screen in live mode clearly warns about real funds, shows amount+recipient on button, and blocks above cap', async () => {
+    settingsHolder.simulateOnly = false
+    payFlowHolder.parsedRequest = {
+      amount: '0.50',
+      recipient: RECIPIENT,
+      references: [],
+      splToken: USDC_MAINNET_MINT,
+    }
+
+    const screen = await render(<PayConfirmScreen />)
+
+    expect(screen.getByTestId('confirm-mode-notice').props.children).toMatch(/LIVE MODE.*real mainnet funds/i)
+    expect(screen.getByText(/Send 0\.50 USDC \(Real Money\) to GkwFnm…bRGJ/)).toBeTruthy()
+    expect(screen.getByTestId('confirm-submit-button').props.accessibilityState?.disabled).toBe(false)
+
+    // Above default 1.00 USDC cap -> error shown, button disabled
+    payFlowHolder.parsedRequest = {
+      amount: '2.50',
+      recipient: RECIPIENT,
+      references: [],
+      splToken: USDC_MAINNET_MINT,
+    }
+    const overCapScreen = await render(<PayConfirmScreen />)
+    expect(overCapScreen.getByTestId('confirm-cap-error').props.children).toMatch(/exceeds the live safety cap/i)
+    expect(overCapScreen.getByTestId('confirm-submit-button').props.accessibilityState?.disabled).toBe(true)
+  })
+
+  it('PayPaidScreen renders live confirmed (Paid + Solscan Linking + actual/estimated deltas), unknown, and failed states honestly', async () => {
+    const openUrlSpy = vi.spyOn(Linking, 'openURL').mockResolvedValueOnce(undefined)
+    const sig = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d1234567890abcdef'
+    const solscan = `https://solscan.io/tx/${sig}`
+
+    // 1. Live confirmed with actual deltas
+    payFlowHolder.executionResult = {
+      actualChangeBaseUnits: '2500',
+      actualChangeUsdc: '0.0025',
+      actualInputSpentBaseUnits: '41633',
+      actualInputSpentUi: '0.041633',
+      changeIsEstimated: false,
+      estimatedChangeUsdc: '0.0020',
+      inputSpentIsEstimated: false,
+      signature: sig,
+      simulated: false,
+      solscanUrl: solscan,
+      status: 'confirmed',
+    }
+    const confirmedScreen = await render(<PayPaidScreen />)
+    expect(confirmedScreen.getByTestId('paid-screen-title').props.children).toBe('Paid')
+    expect(confirmedScreen.getByTestId('paid-change').props.children).toBe('+0.0025 USDC')
+    expect(confirmedScreen.getByTestId('paid-input-spent').props.children).toBe('0.041633 WIF')
+    await fireEvent.press(confirmedScreen.getByTestId('paid-solscan-link'))
+    expect(openUrlSpy).toHaveBeenCalledWith(solscan)
+    await confirmedScreen.unmount()
+
+    // 2. Live confirmed with missing getTransaction -> clearly labelled "estimated"
+    payFlowHolder.executionResult = {
+      actualChangeUsdc: null,
+      actualInputSpentUi: null,
+      changeIsEstimated: true,
+      estimatedChangeUsdc: '0.0020',
+      estimatedInputSpentUi: '0.041633',
+      inputSpentIsEstimated: true,
+      signature: sig,
+      simulated: false,
+      solscanUrl: solscan,
+      status: 'confirmed',
+    }
+    const estScreen = await render(<PayPaidScreen />)
+    expect(estScreen.getByTestId('paid-change').props.children).toBe('+0.0020 USDC (estimated)')
+    expect(estScreen.getByTestId('paid-input-spent').props.children).toBe('0.041633 WIF (estimated)')
+    await estScreen.unmount()
+
+    // 3. Live unknown -> NOT titled "Paid", shows exact warning + Solscan link
+    payFlowHolder.executionResult = {
+      changeIsEstimated: true,
+      errorMessage: UNKNOWN_PAYMENT_STATUS_MESSAGE,
+      estimatedChangeUsdc: '0.0020',
+      signature: sig,
+      simulated: false,
+      solscanUrl: solscan,
+      status: 'unknown',
+    }
+    const unknownScreen = await render(<PayPaidScreen />)
+    expect(unknownScreen.getByTestId('paid-screen-title').props.children).not.toBe('Paid')
+    expect(unknownScreen.getByTestId('paid-screen-subtitle').props.children).toBe(UNKNOWN_PAYMENT_STATUS_MESSAGE)
+    expect(unknownScreen.getByTestId('paid-solscan-link')).toBeTruthy()
+    await unknownScreen.unmount()
+
+    // 4. Live failed -> NOT titled "Paid", shows chain failure reason + Solscan link
+    payFlowHolder.executionResult = {
+      changeIsEstimated: true,
+      errorMessage: 'Transaction failed on-chain: InsufficientFunds',
+      estimatedChangeUsdc: '0.0020',
+      signature: sig,
+      simulated: false,
+      solscanUrl: solscan,
+      status: 'failed',
+    }
+    const failedScreen = await render(<PayPaidScreen />)
+    expect(failedScreen.getByTestId('paid-screen-title').props.children).toBe('Payment Failed')
+    expect(failedScreen.getByTestId('paid-screen-subtitle').props.children).toMatch(/InsufficientFunds/)
+    expect(failedScreen.getByTestId('paid-solscan-link')).toBeTruthy()
+    openUrlSpy.mockRestore()
+  })
+
+  it('SettingsScreen defaults Simulation Mode ON and updates copy when disabled', async () => {
+    settingsHolder.simulateOnly = true
+    const screen = await render(
+      <SettingsProvider>
+        <SettingsScreen />
+      </SettingsProvider>,
+    )
+    const onSwitch = screen.getByTestId('simulate-only-switch')
+    expect(onSwitch.props.value ?? onSwitch.props.on ?? onSwitch.props.accessibilityState?.checked).toBe(true)
+    expect(screen.getByText(/never send mainnet transactions/i)).toBeTruthy()
+    await screen.unmount()
+
+    settingsHolder.simulateOnly = false
+    const liveScreen = await render(
+      <SettingsProvider>
+        <SettingsScreen />
+      </SettingsProvider>,
+    )
+    const offSwitch = liveScreen.getByTestId('simulate-only-switch')
+    expect(offSwitch.props.value ?? offSwitch.props.on ?? offSwitch.props.accessibilityState?.checked).toBe(false)
+    expect(liveScreen.getByText(/LIVE MAINNET.*real mainnet transactions/i)).toBeTruthy()
   })
 })

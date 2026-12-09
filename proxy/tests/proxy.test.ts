@@ -424,6 +424,31 @@ describe('Tap & Swap Pay proxy', () => {
       }
 
       expect(fetchFn).toHaveBeenCalledTimes(ALLOWED_RPC_METHODS.length)
+      expect(ALLOWED_RPC_METHODS).toContain('getBlockHeight')
+    })
+
+    it('forwards getBlockHeight with commitment params for transaction expiry checks', async () => {
+      const fetchFn = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(jsonResponse({ jsonrpc: '2.0', id: 7, result: 312_456_789 }))
+      const config = loadConfig({ SOLANA_RPC_URL: 'https://rpc.example.test/mainnet' })
+      const app = createApp(config, { fetchFn })
+
+      const res = await app.request('/rpc', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 7,
+          method: 'getBlockHeight',
+          params: [{ commitment: 'confirmed' }],
+        }),
+      })
+
+      expect(res.status).toBe(200)
+      expect(res.headers.get('Cache-Control')).toBe('no-store')
+      expect(await res.json()).toEqual({ jsonrpc: '2.0', id: 7, result: 312_456_789 })
+      expect(fetchFn).toHaveBeenCalledTimes(1)
     })
 
     it('rejects disallowed single RPC methods with 403 without calling upstream', async () => {

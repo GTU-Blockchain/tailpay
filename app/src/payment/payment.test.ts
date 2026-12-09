@@ -231,9 +231,12 @@ describe('payment module', () => {
     ).rejects.toThrow(/Blockhash not found/)
   })
 
-  it('sendAndConfirm refuses to broadcast live mainnet tx in skeleton when simulateOnly is false', async () => {
+  it('sendAndConfirm in live mode aborts before sendTransaction when signed-tx simulation fails', async () => {
     const mockClient = createProxyClient({ useMocks: true })
-    const rpcSpy = vi.spyOn(mockClient, 'rpc')
+    const rpcSpy = vi.spyOn(mockClient, 'rpc').mockResolvedValueOnce({
+      context: { slot: 300_000_000 },
+      value: { err: 'InsufficientFundsForFee', logs: [] },
+    })
 
     await expect(
       sendAndConfirm({
@@ -241,8 +244,13 @@ describe('payment module', () => {
         signedTransactionBase64: 'STUB_SIGNED_TX',
         simulateOnly: false,
       }),
-    ).rejects.toThrow(/Live sendTransaction is not implemented/)
-    expect(rpcSpy).not.toHaveBeenCalled()
+    ).rejects.toThrow(/Signed transaction simulation failed:.*InsufficientFundsForFee/)
+    expect(rpcSpy).toHaveBeenCalledTimes(1)
+    expect(rpcSpy).toHaveBeenCalledWith('simulateTransaction', [
+      'STUB_SIGNED_TX',
+      { commitment: 'confirmed', encoding: 'base64', sigVerify: true },
+    ])
+    expect(rpcSpy).not.toHaveBeenCalledWith('sendTransaction', expect.anything())
   })
 
   it('runs quote -> build -> shrink -> refresh pipeline cleanly', async () => {

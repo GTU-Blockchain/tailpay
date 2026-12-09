@@ -13,6 +13,21 @@ export type MaxAccountsStep = (typeof MAX_ACCOUNTS_LADDER)[number]
 /** Mainnet USDC SPL token decimal places. */
 export const USDC_DECIMALS = 6
 
+/** Default maximum USDC amount allowed per live mainnet transaction (`EXPO_PUBLIC_MAX_LIVE_USDC`). */
+export const DEFAULT_MAX_LIVE_USDC = '1.00'
+
+/** Default interval between `getSignatureStatuses` polls and identical-byte resends (ms). */
+export const DEFAULT_POLL_INTERVAL_MS = 2_000
+
+/** Overall maximum confirmation wait duration before returning unknown status (ms). */
+export const DEFAULT_CONFIRM_TIMEOUT_MS = 90_000
+
+/** Solscan transaction explorer base URL. */
+export const SOLSCAN_TX_BASE_URL = 'https://solscan.io/tx/'
+
+/** Message shown when a live transaction was sent but its final on-chain status cannot be verified. */
+export const UNKNOWN_PAYMENT_STATUS_MESSAGE = 'Payment status unknown. Check Solscan before trying again'
+
 /**
  * Default compute unit limit inserted at position 1 when Jupiter `/swap/v2/build` omits
  * `SetComputeUnitLimit` (real Swap V2 `/build` responses only return `SetComputeUnitPrice`).
@@ -31,6 +46,8 @@ export const DEFAULT_MAX_QUOTE_RETRIES = 5
 export const DEFAULT_JUPITER_RETRY_DELAY_MS = 1_100
 
 export type DelayFn = (ms: number) => Promise<void>
+
+export type PaymentExecutionStatus = 'confirmed' | 'failed' | 'unknown'
 
 /** Thrown when a compiled v0 transaction cannot fit within Solana's v0 account or byte limits. */
 export class TransactionTooLargeError extends Error {
@@ -142,15 +159,60 @@ export interface SendAndConfirmParams {
    * Defaults to `getDefaultSimulateOnly()` (`EXPO_PUBLIC_SIMULATE_ONLY`, default `true`).
    */
   simulateOnly?: boolean
-  /** Estimated leftover USDC ("üstü") in base units for UI display. */
+  /** Estimated leftover USDC ("üstü") in base units for UI display / fallback. */
   estimatedChangeBaseUnits?: string
+  /** Verified base58 payer signature expected to be returned by `sendTransaction`. */
+  expectedSignature?: string
+  /** Blockhash lifetime upper bound from Jupiter `blockhashWithMetadata.lastValidBlockHeight`. */
+  lastValidBlockHeight?: bigint
+  /** Payer address used to compute actual post-tx balance deltas from `getTransaction`. */
+  payer?: string
+  /** Input token mint address used to compute actual input spent from `getTransaction`. */
+  inputMint?: string
+  /** Input token decimals used to format actual/estimated input spent. */
+  inputDecimals?: number
+  /** Estimated input amount in base units from the quote (used if `getTransaction` is unavailable). */
+  estimatedInputAmountBaseUnits?: string
+  /** Invoked as soon as the signed transaction is submitted (before confirmation completes). */
+  onSubmitted?: (info: { signature: string; solscanUrl: string }) => void
+  /** Checked before resending; returns true when the screen unmounted so resends stop. */
+  shouldStopResending?: () => boolean
+  /** Status poll & identical-byte resend interval in ms (default 2000 ms). */
+  pollIntervalMs?: number
+  /** Overall confirmation timeout in ms (default 90_000 ms). */
+  confirmTimeoutMs?: number
+  /** Injectable delay function for fast offline tests. */
+  delayFn?: DelayFn
+  /** Injectable clock function for deterministic timeout tests. */
+  nowFn?: () => number
   client?: ProxyClient
 }
 
 export interface PaymentExecutionResult {
   simulated: boolean
+  /** On-chain execution status (`confirmed`, `failed`, or `unknown`). */
+  status: PaymentExecutionStatus
   signature: string | null
   solscanUrl: string | null
+  /** Estimated leftover USDC ("üstü") formatted for display. */
   estimatedChangeUsdc: string
+  /** Actual leftover USDC ("üstü") from `getTransaction` balances, or `null` when unavailable/simulated. */
+  actualChangeUsdc?: string | null
+  /** Actual leftover USDC in base units from `getTransaction`, or `null` when unavailable/simulated. */
+  actualChangeBaseUnits?: string | null
+  /** True when change displayed is an estimate rather than verified on-chain delta. */
+  changeIsEstimated?: boolean
+  /** Actual input token amount spent in base units from `getTransaction`, or `null` when unavailable. */
+  actualInputSpentBaseUnits?: string | null
+  /** Actual input token amount spent formatted in UI units, or `null` when unavailable. */
+  actualInputSpentUi?: string | null
+  /** Estimated input token amount in base units from the Jupiter quote. */
+  estimatedInputSpentBaseUnits?: string | null
+  /** Estimated input token amount formatted in UI units. */
+  estimatedInputSpentUi?: string | null
+  /** True when input spent displayed is an estimate rather than verified on-chain delta. */
+  inputSpentIsEstimated?: boolean
+  /** Human-readable detail for `failed` or `unknown` outcomes. */
+  errorMessage?: string | null
   simulationResult?: unknown
 }

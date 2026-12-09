@@ -278,6 +278,7 @@ Yalnızca izin listesindeki Solana JSON-RPC 2.0 metotlarını `SOLANA_RPC_URL` a
 **İzin verilen metotlar (`ALLOWED_RPC_METHODS`):**
 
 - `getBalance`
+- `getBlockHeight`
 - `getTokenAccountsByOwner`
 - `getLatestBlockhash`
 - `simulateTransaction`

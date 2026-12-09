@@ -272,6 +272,8 @@ export function getMockRpcResult(method: AllowedRpcMethod, id: string | number |
   switch (method) {
     case 'getBalance':
       return { id, jsonrpc: '2.0', result: { context: { slot: 300_000_000 }, value: 150_000_000 } }
+    case 'getBlockHeight':
+      return { id, jsonrpc: '2.0', result: 300_000_000 }
     case 'getLatestBlockhash':
       return {
         id,

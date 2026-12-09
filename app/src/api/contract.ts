@@ -224,6 +224,7 @@ export interface JupBuildResponse {
  */
 export const ALLOWED_RPC_METHODS = [
   'getBalance',
+  'getBlockHeight',
   'getTokenAccountsByOwner',
   'getLatestBlockhash',
   'simulateTransaction',
