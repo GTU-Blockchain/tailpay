@@ -60,7 +60,7 @@ Bu akış erken simülasyonlarda WIF, BONK ve POPCAT ile (681–1013 bayt, alıc
 
 - **İki işlemli yedek:** Yalnızca atomik işlem `maxAccounts=20` adımında da 1232 bayt / hesap sınırına sığmadığında (`TransactionTooLargeError`) ve kullanıcı atomik olmama uyarısını ikinci bir açık onayla kabul ettiğinde devreye girer. A işlemi (swap → ödeyicinin USDC hesabı) ve B işlemi (alıcı ATA + `transferChecked` + `reference`) tek `signTransactions([A, B])` penceresinde imzalanır. Canlı modda önce A gönderilip onaylanır; yalnızca A onaylanırsa `getTokenAccountsByOwner` ile USDC bakiyesi ve B'nin blockhash süresi kontrol edilip B simüle edilerek gönderilir. B süresi dolarsa otomatik yeni B kurulmaz/imzalanmaz; B gerçekleşmezse USDC ödeyicide kalır ve alıcı ödenmez. Simülasyon modunda B, A'nın yayınlanmamış çıktısını göremediği için yetersiz bakiye simülasyonu açıkça not edilir.
 - **Bölünmüş ödeme (en fazla 3 token):** Ayrı işlemlerle yapılır.
-- **Neden `/build`:** `/order` özel talimat eklemeye izin vermez. `/build` yalnızca Metis onchain routing kullanır; bazı long-tail token'lar için rota bulunamayabilir `[Açık]`.
+- **Neden `/build`:** `/order` özel talimat eklemeye izin vermez (aşağıdaki Aralık 2026 karşılaştırmasında işlem yapısı doğrulandı). `/build` yalnızca Metis onchain routing kullanır; çok ince likiditeli long-tail token'larda (ör. ~$22k likiditeli FIDA) rota bulunamayabilir ya da fiyat etkisi yüksek kalabilir.
 - **Kapsam dışı:** xStock'lar (Token-2022), ExactOut, NFC.
 
 ## Değerlendirme motoru
@@ -150,6 +150,43 @@ Kurallar:
 - **BONK simülasyonu (`sigVerify: false`, `replaceRecentBlockhash: true`):** Mevcut ATA'lı alıcıda `err: null`, `246.671 CU`; ATA'sız taze alıcıda `err: null`, `240.670 CU` (slotlar arası AMM/DLMM rota farkı dahil).
 
 **Sonuç:** Rota bulunan 10 token'ın tamamı (`10/10`, $25k–$344k likiditeli long-tail token'lar dahil) her iki alıcı senaryosunda da tek atomik v0 işleme (≤1232 bayt) sığdı ve hiçbirinde iki işlemli yedek gerekmedi (`0/10`); yalnızca en büyük havuzu ~$3,4k olan `FIDA` için Metis `/build` rota bulamadı. `maxAccounts` düşürme merdiveni kritik çalıştı: 10 token'ın 4'ü (`WIF`, `POPCAT`, `JUP`, `ETCHY`) `maxAccounts=64`'te 1232 baytı aştı ancak tamamı ilk düşüş adımı olan `maxAccounts=40`'ta (916–1072 B) rahatça sığdı. BONK simülasyonları her iki alıcıda da `~241k–247k CU` ile `400.000 CU` varsayılan sınırının belirgin biçimde altında geçti; 4-hop CLMM/DLMM rotalarında (ör. `ORCA` 1204 B, `WEN`, `SILLY`) 400k CU payı izlenmeye devam edilmelidir.
+
+## Jupiter /build ve /order karşılaştırması (Aralık 2026)
+
+Ölçüm `app/scripts/jupiter-build-vs-order.ts` ile 9 Aralık 2026 tarihinde, canlı mainnet teklifleri üzerinden (işlem imzalamadan/göndermeden) yapıldı. `/build` çağrıları uygulama gibi `https://proxy-murex-pi.vercel.app/jup/build` (`ExactIn`, `slippageBps=100`, `maxAccounts=64`) üzerinden, `/order` çağrıları ise anahtarsız kamuya açık `https://api.jup.ag/swap/v2/order` (`ExactIn`) ucuna doğrudan yapıldı. 4 ana token (BONK, WIF, POPCAT, JUP) ve 4 daha düşük likiditeli klasik SPL token (WEN, SAMO, SILLY, FIDA) için CoinGecko fiyatıyla ~$0,10, ~$1 ve ~$10 tutarlarında her çift 3'er kez tekrarlandı (toplam 72 çift, 66 çiftte her iki uçtan teklif alındı).
+
+Fark formülü: `diffBps = ((buildOut - orderOut) / orderOut) * 10000` (pozitif değer `/build`'in daha fazla USDC verdiğini gösterir).
+
+| Token | Kategori | Likidite (CG) | Tutar | n | Medyan fark (bps) | Min..Maks (bps) | Ücret hariç (bps) | `/order` router | `/order` ücreti |
+|---|---|---:|---:|---:|---:|---:|---:|---|---:|
+| BONK | Ana | $1,32M | $0,10 | 3 | +0,70 | -2,2..+2,3 | -9,30 | `dflow` | 10 bps |
+| BONK | Ana | $1,32M | $1 | 3 | +10,91 | +10,7..+15,3 | +0,90 | `metis` | 10 bps |
+| BONK | Ana | $1,32M | $10 | 3 | +9,77 | +8,9..+10,1 | -0,24 | `metis` | 10 bps |
+| WIF | Ana | $2,37M | $0,10 | 3 | +3,30 | +2,8..+3,3 | -6,70 | `dflow` | 10 bps |
+| WIF | Ana | $2,37M | $1 | 3 | +10,87 | +10,2..+12,6 | +0,86 | `metis` | 10 bps |
+| WIF | Ana | $2,37M | $10 | 3 | +10,77 | +9,1..+11,9 | +0,76 | `metis` | 10 bps |
+| POPCAT | Ana | $4,13M | $0,10 | 3 | +11,31 | +10,7..+16,7 | +1,30 | `metis` | 10 bps |
+| POPCAT | Ana | $4,13M | $1 | 3 | +10,23 | +9,0..+11,3 | +0,22 | `metis` | 10 bps |
+| POPCAT | Ana | $4,13M | $10 | 3 | +9,98 | +9,8..+18,9 | -0,03 | `metis` | 10 bps |
+| JUP | Ana | $3,34M | $0,10 | 3 | +11,65 | +6,2..+13,5 | +1,64 | `metis` | 10 bps |
+| JUP | Ana | $3,34M | $1 | 3 | +8,47 | +6,3..+9,9 | -1,54 | `metis` | 10 bps |
+| JUP | Ana | $3,34M | $10 | 3 | +5,25 | -5,4..+9,6 | -4,76 | `metis` (`JupiterRfqV2` dahil) | 10 bps |
+| WEN | Long-tail | $344,2k | $0,10 | 3 | +10,29 | +9,9..+11,3 | +0,28 | `metis` | 10 bps |
+| WEN | Long-tail | $344,2k | $1 | 3 | +9,44 | +9,4..+10,5 | -0,57 | `metis` | 10 bps |
+| WEN | Long-tail | $344,2k | $10 | 3 | +11,48 | +9,7..+12,2 | +1,47 | `metis` | 10 bps |
+| SAMO | Long-tail | $87,3k | $0,10 | 3 | +3,21 | +3,2..+4,0 | -6,80 | `dflow` | 10 bps |
+| SAMO | Long-tail | $87,3k | $1 | 3 | +10,81 | +10,6..+10,9 | +0,80 | `metis` | 10 bps |
+| SAMO | Long-tail | $87,3k | $10 | 3 | +9,74 | +9,6..+9,9 | -0,27 | `metis` | 10 bps |
+| SILLY | Long-tail | $25,1k | $0,10 | 3 | +15,74 | +10,9..+18,5 | +5,73 | `metis` | 10 bps |
+| SILLY | Long-tail | $25,1k | $1 | 3 | +12,54 | +10,2..+12,9 | +2,53 | `metis` | 10 bps |
+| SILLY | Long-tail | $25,1k | $10 | 3 | +11,19 | +8,9..+11,6 | +1,18 | `metis` | 10 bps |
+| FIDA | Long-tail | $22,1k | $0,10 | 3 | -658,02 | -698,5..-653,9 | -667,36 | `dflow` | 10 bps |
+| FIDA | Long-tail | $22,1k | $1 | 0 | `/build` rota yok | — | — | `okx` | 10 bps |
+| FIDA | Long-tail | $22,1k | $10 | 0 | `/build` rota yok | — | — | `okx` | 10 bps |
+
+- **Genel medyan fark:** Karşılaştırılabilir 66 çiftte **`+10,06 bps`** (IQR `+8,57..+11,24 bps`; ana token'lar `+9,93 bps`, long-tail karşılaştırılabilir çiftler `+10,22 bps`). `/order` yanıtlarının tamamında (72/72) `feeBps: 10` (`platformFee: { feeBps: 10, feeMint: USDC }`) kesintisi uygulanıyor; bu 10 bps platform ücreti hariç tutulduğunda ham yönlendirme farkının medyanı **`+0,05 bps`** (`-1,44..+1,23 bps`).
+- **`/order` işlem yapısı doğrulaması:** Test cüzdanının tuttuğu BONK ($0,10) için dönen 3 canlı `/order` işlemi çözümlendi (`569` bayt v0 işlem, 2 `ComputeBudget` + 1 `DF1ow4...` talimatı, 2 ALT başvurusu; ayrıca `metis` örneğinde `721` bayt, 5 ALT). `/order` yalnızca önceden derlenmiş base64 `transaction` + `requestId` döndürür; `setupInstructions`/`swapInstruction`/`cleanupInstruction` veya çözümlenmiş `addressesByLookupTableAddress` haritası vermez (bakiye yetersizken `transaction: null`, `errorCode: 1` döner). Bu nedenle alıcı ATA oluşturma + `transferChecked` + `reference` talimatlarını eklemek ve `maxAccounts` boyut merdivenini çalıştırmak `/order` ile mümkün değildir.
+- **Sonuç:** Normal ve orta likiditeli token'larda `/build` kullanmak fiyat kaybı yaratmaz; aksine `/order`'ın 10 bps platform ücreti olmadığı için medyan **+10,06 bps** daha fazla USDC çıktısı sağlar (ücret hariç fark +0,05 bps). `/build`'in tek gerçek bedeli ~$22k likiditeli FIDA gibi aşırı ince havuzlarda görülür: `/order` `dflow`/`okx` ile rota bulurken Metis-tabanlı `/build` $0,10'da -658 bps geride kalmış, $1–$10'da rota bulamamıştır (`No routes found`). Atomik tek-imza ödeme için ham talimatlar zorunlu olduğundan `/build` doğru mimari seçimdir; değerlendirme motorumuz rota bulunamayan veya yüksek maliyetli token'ları zaten kırmızı işaretleyerek kullanıcıyı bu uç durumlardan korur.
 
 ## Bekleyen testler
 
