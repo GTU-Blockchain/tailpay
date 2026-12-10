@@ -20,6 +20,8 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Client, createDefaultClient, SolanaCluster } from '@wallet-ui/react-native-kit'
 import { createContext, PropsWithChildren, useContext, useMemo } from 'react'
+import { transact } from '@solana-mobile/mobile-wallet-adapter-protocol-kit'
+import { signTransactionsWithMwa } from '@/src/wallet/mwaSigning'
 
 export interface SeekerWalletAccount {
   address: Address
@@ -121,8 +123,9 @@ export function SeekerWalletProvider({
         return signed
       },
       async signTransactions(payloads) {
-        connected()
-        return (await seeker()).signTransactions(payloads)
+        const { address } = connected()
+        // Not via Seeker Connect: its reauthorize step is declined by Phantom (see mwaSigning.ts).
+        return signTransactionsWithMwa({ transact, identity, chain, expectedAddress: address, payloads })
       },
     }
   }, [authorization, chain, client, identity, queryClient, queryKey])
