@@ -115,7 +115,7 @@ The default payment amount is about $0.10, and the app starts in simulate-only m
 | Live wallet balances + CoinGecko prices and pools        | Done                       |
 | Ranking by real Jupiter cost + risk label + reasons      | Done                       |
 | One-transaction swap + exact USDC payment, one signature | Done (tested on mainnet)   |
-| Request Money QR with CoinGecko fiat rates               | In progress                |
+| Request Money QR with CoinGecko fiat rates               | Done                       |
 | "Paid" detection with `findReference`                    | In progress (mock for now) |
 | UI design                                                | In progress                |
 | Split payment across up to 3 tokens                      | Planned                    |
