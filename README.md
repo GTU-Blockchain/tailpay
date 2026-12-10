@@ -14,7 +14,7 @@ To pay with Solana Pay, you need enough of the exact token the merchant asks for
 
 - **Pay:** Scan a QR code (or paste a link). The app ranks your tokens and recommends one. You confirm once, and the recipient gets the exact USDC amount.
 - **Recommendation with reasons:** For each token you see the real cost of this payment (from a live Jupiter quote, priced with CoinGecko) and a green / yellow / red risk label. The reasons are always on screen; you make the decision.
-- **All or nothing:** The swap and the USDC transfer are in the same transaction. If the swap does not produce enough USDC, the whole transaction fails and nothing is paid.
+- **All or nothing:** The swap and the USDC transfer are in the same transaction. If the swap does not produce enough USDC, the whole transaction fails and nothing is paid. If a swap cannot fit into one transaction even with the simplest route, the app offers a two-transaction fallback. It is not atomic, so the app explains the risk and asks for an extra confirmation first.
 - **Safety:** SOL (needed for fees) and SKR are locked and never recommended. Before you sign, the recipient and amount from the QR code are shown for you to check.
 - **Request money:** Enter an amount in USD, EUR or TRY. The app converts it to USDC with the CoinGecko rate and shows a Solana Pay QR code.
 
@@ -39,15 +39,15 @@ CoinGecko data drives the recommendation. The app calls CoinGecko only through o
 
 - **Onchain endpoints on purpose:** Long-tail tokens are often missing from the classic `/simple/token_price` index, but they have onchain pools. The onchain endpoints cover them.
 - **Batching:** Wallet tokens are sent in groups of up to 30 addresses per call, so one wallet scan costs a few calls, not one per token.
-- **Payment cost:** `net cost = tokens sold (from the Jupiter quote) × CoinGecko price − USDC change returned`. The app sells about 2% more than needed so the payment is always covered; the extra comes back as USDC, so it is subtracted.
-- **Risk label:** Built from CoinGecko pool data: liquidity, 24h volume, 24h price change, pool age and whether the token is listed on CoinGecko. It is combined with the cost: more than 3% over the payment amount is yellow, more than 10% is red.
+- **Payment cost:** `net cost = tokens sold (from the Jupiter quote) × CoinGecko price − USDC change returned`. The app sells 2% more than needed so the payment is always covered, and raises this in 1% steps (up to 5 times) if the quote still falls short; the extra comes back as USDC, so it is subtracted.
+- **Risk label:** Set by CoinGecko pool data (liquidity, 24h price change, and whether the token is listed on CoinGecko) and by the payment cost: more than 3% over the payment amount is yellow, more than 10% is red. 24h volume is shown as a reason but does not change the label.
 - **Attribution:** Every screen that shows CoinGecko data shows "Data by CoinGecko".
 
 ## How Solana Mobile is used
 
 - Native Android app, started from the `npx solana-mobile@latest create` template (Expo + React Native, Solana Kit).
-- **Mobile Wallet Adapter (MWA):** The wallet connects and signs through MWA, so it works with Phantom, other MWA wallets and Seed Vault on Seeker. Signing runs in one MWA session (`authorize`, then `signTransactions`).
-- **One signature for swap + payment:** The app builds a single v0 transaction: Jupiter Swap V2 `/build` instructions, then creating the recipient's USDC account if needed, then an exact `transferChecked` of USDC with the Solana Pay `reference`. You approve it once in your wallet.
+- **Mobile Wallet Adapter (MWA):** The wallet connects and signs through MWA. It was tested with Phantom and Fake Wallet; Seed Vault on Seeker uses the same protocol but has not been tested on a device yet. Signing runs in one MWA session (`authorize`, then `signTransactions`).
+- **One signature for swap + payment:** The app builds a single v0 transaction: Jupiter's compute budget, setup and swap instructions, then creating the recipient's USDC account if needed, then an exact `transferChecked` of USDC with the Solana Pay `reference`, then Jupiter's cleanup. You approve it once in your wallet.
 - **Solana Pay:** Payment requests are parsed from `solana:` links (recipient, amount, SPL token, reference, label, message). Request Money creates the same kind of link as a QR code.
 - **Fits in one transaction:** If the transaction is larger than 1232 bytes, the app asks Jupiter for a simpler route (`maxAccounts` 64 → 40 → 30 → 20).
 
@@ -115,7 +115,7 @@ The default payment amount is about $0.10, and the app starts in simulate-only m
 | Live wallet balances + CoinGecko prices and pools        | Done                       |
 | Ranking by real Jupiter cost + risk label + reasons      | Done                       |
 | One-transaction swap + exact USDC payment, one signature | Done (tested on mainnet)   |
-| Request Money QR with CoinGecko fiat rates               | Done                       |
+| Request Money QR with CoinGecko fiat rates               | In progress                |
 | "Paid" detection with `findReference`                    | In progress (mock for now) |
 | UI design                                                | In progress                |
 | Split payment across up to 3 tokens                      | Planned                    |
