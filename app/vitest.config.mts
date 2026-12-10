@@ -19,11 +19,21 @@ export default defineConfig({
   },
   test: {
     coverage: {
-      exclude: ['**/*.config.*', '**/*.test.*', 'android/**', 'app.json', 'dist/**', 'index.js', 'test/**'],
+      exclude: [
+        '**/*.config.*',
+        '**/*.test.*',
+        'android/**',
+        'app.json',
+        'dist/**',
+        'index.js',
+        'test/**',
+        'vitest.setup.tsx',
+      ],
       include: ['app/**', 'components/**', 'constants/**', 'features/**', 'src/**', 'utils/**'],
       provider: 'v8',
       reporter: ['text', 'lcov'],
     },
     include: ['**/*.test.{ts,tsx}'],
+    setupFiles: ['./vitest.setup.tsx'],
   },
 })
