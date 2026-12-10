@@ -1,86 +1,140 @@
 # Tap & Swap Pay
 
-Cüzdanındaki herhangi bir token'la, herhangi bir Solana Pay isteğini **tek dokunuşla ve tam USDC olarak** öde.
+Pay any Solana Pay request with **any token in your wallet**. The merchant always receives the **exact USDC amount**.
 
-Tap & Swap Pay, Solana Mobile (Seeker) için yapılmış native bir Android uygulamasıdır. Bir ödeme QR'ı okutursun; uygulama cüzdanındaki token'lara bakar, **CoinGecko verisiyle** hangisiyle ödemenin en mantıklı olduğunu önerir ve swap + ödemeyi **tek bir işlemde, tek imzayla** yapar. Alıcıya her zaman istenen tutarda USDC gider.
+Tap & Swap Pay is a native Android app for Solana Mobile (Seeker). You scan a payment QR code. The app looks at the tokens in your wallet, uses **CoinGecko data** to show what paying with each one would cost and how risky it is, and then does the swap and the payment in **one transaction with one signature**.
 
-> CoinGecko × Superteam **Long Tail** hackathon'u, *Seeker Mobile Apps with CoinGecko Data* track'i için geliştirildi.
+> Built for the CoinGecko × Superteam **Long Tail** hackathon, _Seeker Mobile Apps with CoinGecko Data_ track.
 
 ## Problem
 
-Solana Pay ile ödeme yapmak için elinde tam olarak istenen token'dan (genelde USDC) yeterince olması gerekir. Cüzdanında dağınık memecoin ve long-tail token'lar varsa önce başka bir uygulamaya gidip swap yapman, sonra geri dönmen gerekir. Hangi token'la ödemenin daha ucuz ya da daha mantıklı olduğunu da kimse söylemez.
+To pay with Solana Pay, you need enough of the exact token the merchant asks for, usually USDC. If your wallet holds memecoins and other long-tail tokens instead, you have to open another app, swap, and come back. Nobody tells you which token is the cheapest or safest to spend.
 
-## Çözüm
+## Solution
 
-- **Öde:** QR okut ya da adres yapıştır → uygulama token'larını sıralar → önerilen token'la tek onay → alıcıya tam USDC.
-- **Akıllı öneri:** Her token için ödeme maliyeti (piyasa referansına göre) ve risk etiketi (yeşil / sarı / kırmızı) gösterilir. Gerekçe her zaman görünür, karar senindir.
-- **Para iste:** Tutarı gir (USD / EUR / TRY), uygulama Solana Pay QR'ı üretir, ödeme gelince "Ödendi" der.
-- **Güvenli:** Swap yeterli USDC üretmezse işlemin tamamı geri alınır; yarım kalmış ödeme olmaz. SOL, SKR gibi token'lar varsayılan olarak kilitlidir ve önerilmez.
+- **Pay:** Scan a QR code (or paste a link). The app ranks your tokens and recommends one. You confirm once, and the recipient gets the exact USDC amount.
+- **Recommendation with reasons:** For each token you see the real cost of this payment (from a live Jupiter quote, priced with CoinGecko) and a green / yellow / red risk label. The reasons are always on screen; you make the decision.
+- **All or nothing:** The swap and the USDC transfer are in the same transaction. If the swap does not produce enough USDC, the whole transaction fails and nothing is paid. If a swap cannot fit into one transaction even with the simplest route, the app offers a two-transaction fallback. It is not atomic, so the app explains the risk and asks for an extra confirmation first.
+- **Safety:** SOL (needed for fees) and SKR are locked and never recommended. Before you sign, the recipient and amount from the QR code are shown for you to check.
+- **Request money:** Enter an amount in USD, EUR or TRY. The app converts it to USDC with the CoinGecko rate and shows a Solana Pay QR code.
 
-## Ekran görüntüleri
+## Screenshots
 
-> **[PLACEHOLDER — Teslimden önce 2–4 ekran görüntüsü ya da GIF eklenecek]**
->
-> - `[TODO: Ekran görüntüsü 1 — Ana ekran / Solana Pay QR okutma]`
-> - `[TODO: Ekran görüntüsü 2 — CoinGecko maliyet ve risk etiketli token sıralaması]`
-> - `[TODO: Ekran görüntüsü 3 — Tek imzalı atomik swap + USDC ödeme onay ekranı]`
-> - `[TODO: Ekran görüntüsü 4 — Para iste QR ekranı ve findReference "Ödendi" doğrulaması]`
+> Screenshots will be added after the UI design work is finished.
 
 ## Demo
 
-- **APK (GitHub Release):** `[PLACEHOLDER — İmzalı release APK linki eklenecek]` ([GitHub Releases](https://github.com/GTU-Blockchain/tap-swap-pay/releases))
-- **Demo videosu (≤3 dk):** `[PLACEHOLDER — Herkese açık ≤3 dk demo video linki eklenecek]`
+- **APK (GitHub Release):** _coming soon_ ([GitHub Releases](https://github.com/GTU-Blockchain/tap-swap-pay/releases))
+- **Demo video (≤3 min):** _coming soon_
 
 ## How CoinGecko API is used
 
-CoinGecko verisi önerinin kendisidir:
+CoinGecko data drives the recommendation. The app calls CoinGecko only through our proxy, so the API key never ships in the APK.
 
-- **Referans fiyat:** Jupiter teklifindeki token miktarı CoinGecko fiyatıyla karşılaştırılır; böylece her token için "bu ödemenin piyasaya göre maliyeti" hesaplanır.
-- **Referansa güven:** Hacim ve havuz sayısı düşükse referans fiyat zayıf kabul edilir ve kullanıcıya gösterilir.
-- **Risk etiketi:** Likidite, 24 saatlik hacim, havuz yaşı, 24s/7g trend ve listelenme durumu onchain havuz verisinden okunur (ör. "havuz bu sabah açılmış, 1,3k $ likidite, −%20").
-- **Fiat kuru:** "Para iste" ekranında USD / EUR / TRY tutarı USDC'ye çevrilir.
+| What we need                      | CoinGecko endpoint                                                        | Used for                                                     | Proxy cache |
+| --------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------ | ----------- |
+| Fresh token prices                | `GET /onchain/simple/networks/solana/token_price/{addresses}`             | Cost of the payment in each token                            | 10 s        |
+| Pools, liquidity, volume, listing | `GET /onchain/networks/solana/tokens/multi/{addresses}?include=top_pools` | Token name/symbol, risk label, filtering out illiquid tokens | 3 min       |
+| Fiat rates                        | `GET /simple/price?ids=usd-coin&vs_currencies=usd,eur,try`                | Request Money: USD / EUR / TRY → USDC                        | 5 min       |
 
-CoinGecko verisi gösterilen her yerde CoinGecko'ya atıf yapılır. Fiyat, onchain havuz ve kur verileri [CoinGecko](https://www.coingecko.com) tarafından sağlanır (*Powered by CoinGecko*).
+- **Onchain endpoints on purpose:** Long-tail tokens are often missing from the classic `/simple/token_price` index, but they have onchain pools. The onchain endpoints cover them.
+- **Batching:** Wallet tokens are sent in groups of up to 30 addresses per call, so one wallet scan costs a few calls, not one per token.
+- **Payment cost:** `net cost = tokens sold (from the Jupiter quote) × CoinGecko price − USDC change returned`. The app sells 2% more than needed so the payment is always covered, and raises this in 1% steps (up to 5 times) if the quote still falls short; the extra comes back as USDC, so it is subtracted.
+- **Risk label:** Set by CoinGecko pool data (liquidity, 24h price change, and whether the token is listed on CoinGecko) and by the payment cost: more than 3% over the payment amount is yellow, more than 10% is red. 24h volume is shown as a reason but does not change the label.
+- **Attribution:** Every screen that shows CoinGecko data shows "Data by CoinGecko".
 
 ## How Solana Mobile is used
 
-- `npx solana-mobile@latest create` şablonuyla başlatılmış native Android uygulaması.
-- Cüzdan bağlama ve imzalama **Mobile Wallet Adapter (MWA)** ile; Seeker'da Seed Vault ile uyumlu.
-- Ödemeler **Solana Pay** standardıyla (`reference` + `findReference`) yapılır ve doğrulanır.
-- Swap Jupiter Swap V2 ile, USDC transferiyle **aynı işlemde** yapılır.
-- Bonus: Genesis Token ayrıcalığı ve SKR desteği (planlanıyor).
+- Native Android app, started from the `npx solana-mobile@latest create` template (Expo + React Native, Solana Kit).
+- **Mobile Wallet Adapter (MWA):** The wallet connects and signs through MWA. It was tested with Phantom and Fake Wallet; Seed Vault on Seeker uses the same protocol but has not been tested on a device yet. Signing runs in one MWA session (`authorize`, then `signTransactions`).
+- **One signature for swap + payment:** The app builds a single v0 transaction: Jupiter's compute budget, setup and swap instructions, then creating the recipient's USDC account if needed, then an exact `transferChecked` of USDC with the Solana Pay `reference`, then Jupiter's cleanup. You approve it once in your wallet.
+- **Solana Pay:** Payment requests are parsed from `solana:` links (recipient, amount, SPL token, reference, label, message). Request Money creates the same kind of link as a QR code.
+- **Fits in one transaction:** If the transaction is larger than 1232 bytes, the app asks Jupiter for a simpler route (`maxAccounts` 64 → 40 → 30 → 20).
 
-## Kurulum
+## Architecture
 
-Hızlı başlangıç (~15 dk):
-
-```bash
-npm run install:all
-npm run doctor
-cp app/.env.example app/.env
-# Yerel proxy çalıştırmak istersen (isteğe bağlı, kendi API key'lerinle):
-cp proxy/.env.example proxy/.env
+```
+Android app ──MWA──> Wallet (Phantom / Seed Vault / other MWA wallets)
+     │
+     └──> Proxy (API keys live here) ──> CoinGecko API
+                                     ├─> Jupiter Swap V2 /build
+                                     └─> Solana RPC (allowlisted methods)
 ```
 
-- Her iki `.env.example` dosyası da yalnızca örnek yapılandırma içerir; repoda gerçek API key ya da sır bulunmaz.
-- Yalnızca uygulama geliştirme için `app/.env` içinde yayındaki proxy kullanılabilir (`https://proxy-murex-pi.vercel.app`); API key gerekmez.
-- Yerel proxy + Android emülatör (Fake Wallet / Phantom + MWA), `http://10.0.2.2:8787` bağlantısı, kendi API key'lerini alma ve sık karşılaşılan hatalar için ayrıntılı rehber: **[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)**.
+- **App (`app/`):** Expo + React Native, TypeScript, Solana Kit, MWA. It knows only the proxy URL.
+- **Proxy (`proxy/`):** Node + TypeScript (Hono), deployed on Vercel. It holds the API keys, forwards only allowlisted requests, caches CoinGecko responses and rate-limits. It never signs transactions and has no access to funds.
 
-## Test ortamı
+More detail: [docs/TECHNICAL.md](docs/TECHNICAL.md) (in Turkish).
 
-Phantom ve Fake Wallet ile Android emülatöründe test edildi. MWA standart olduğu için Seeker'daki Seed Vault ile uyumludur. Varsayılan ödeme tutarı ~0,10 $'dır; yalnızca simülasyon yapan bir mod da vardır.
+## Setup
 
-> Not: Her token harcaması çoğu ülkede vergisel bir elden çıkarma sayılabilir.
+Requirements: Node.js 24 (see `.nvmrc`), Android Studio with an emulator or an Android phone, and an MWA wallet (Phantom, or Fake Wallet for the emulator).
 
-## Dokümanlar
+```bash
+npm run install:all     # install proxy and app dependencies
+npm run doctor          # check the local toolchain
+cp app/.env.example app/.env
+```
 
-- [CONTRIBUTING.md](CONTRIBUTING.md): katkı rehberi, dal/PR akışı, `CLAUDE.md` ve gizli anahtar kuralları
-- [DEVELOPMENT.md](docs/DEVELOPMENT.md): yerel kurulum, emülatör, MWA cüzdan ve sorun giderme
-- [TEAM.md](docs/TEAM.md): ekip iş akışı, modül haritası ve hız sınırları
-- [DEPLOY.md](docs/DEPLOY.md): proxy (Vercel) ve Release APK dağıtımı
-- [TECHNICAL.md](docs/TECHNICAL.md): mimari ve ödeme akışı
-- [TODO.md](docs/TODO.md): yapılacaklar listesi
+In `app/.env`:
+
+- `EXPO_PUBLIC_PROXY_URL` points to the deployed proxy (`https://proxy-murex-pi.vercel.app`) by default, so **no API keys are needed** to run the app.
+- Set `EXPO_PUBLIC_USE_MOCKS=false` to use your real wallet and live data (`true` uses built-in sample data).
+- `EXPO_PUBLIC_SIMULATE_ONLY=true` (default) signs and simulates but never sends. Set it to `false` for real payments.
+- `EXPO_PUBLIC_MAX_LIVE_USDC=1.00` is the per-payment limit in live mode.
+
+Run on a connected device or emulator:
+
+```bash
+cd app && npm run android
+```
+
+Optional, to run your own proxy with your own keys:
+
+```bash
+cp proxy/.env.example proxy/.env   # fill in your own keys
+npm run dev:proxy
+```
+
+Both `.env.example` files contain example values only; the repository holds no keys or secrets. Emulator setup, wallets and troubleshooting: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+
+## Test environment
+
+- **Real device:** Samsung Galaxy A55 with Phantom. A real 0.10 USDC mainnet payment (BONK → USDC) was made from a scanned QR code, in one transaction with one Phantom signature.
+- **Emulator:** Android emulator with Fake Wallet and Phantom.
+- **Long-tail tokens:** 11 tokens were measured on mainnet, from $4M down to $22k liquidity. All 10 tokens with a Jupiter route fit into one transaction (see [docs/TECHNICAL.md](docs/TECHNICAL.md)).
+- **Automated tests:** `npm test` runs the proxy and app test suites (Vitest).
+
+The default payment amount is about $0.10, and the app starts in simulate-only mode.
+
+## Status
+
+| Feature                                                  | Status                     |
+| -------------------------------------------------------- | -------------------------- |
+| Scan or paste a Solana Pay QR                            | Done                       |
+| Live wallet balances + CoinGecko prices and pools        | Done                       |
+| Ranking by real Jupiter cost + risk label + reasons      | Done                       |
+| One-transaction swap + exact USDC payment, one signature | Done (tested on mainnet)   |
+| Request Money QR with CoinGecko fiat rates               | In progress                |
+| "Paid" detection with `findReference`                    | In progress (mock for now) |
+| UI design                                                | In progress                |
+| Split payment across up to 3 tokens                      | Planned                    |
+| Genesis Token / SKR perks                                | Planned                    |
+
+Out of scope: Token-2022 tokens (including xStocks), ExactOut swaps, NFC.
+
+> Note: In many countries, spending a token can count as a taxable disposal.
+
+## Documentation
+
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to contribute, branch/PR flow, secret rules
+- [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): local setup, emulator, MWA wallets, troubleshooting
+- [docs/TEAM.md](docs/TEAM.md): team workflow, module map, rate limits
+- [docs/DEPLOY.md](docs/DEPLOY.md): proxy (Vercel) and release APK
+- [docs/proxy-api.md](docs/proxy-api.md): app ↔ proxy API contract
+- [docs/TECHNICAL.md](docs/TECHNICAL.md): architecture and payment flow (Turkish)
+- [docs/TODO.md](docs/TODO.md): task list (Turkish)
 
 ---
 
-License: MIT ([LICENSE](LICENSE))
+License: MIT ([LICENSE](LICENSE)) · Market data by [CoinGecko](https://www.coingecko.com)
