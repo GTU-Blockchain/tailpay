@@ -1,0 +1,243 @@
+import React, { useEffect, useState } from 'react'
+import { StyleSheet, View, type LayoutChangeEvent } from 'react-native'
+import { Gesture, GestureDetector } from 'react-native-gesture-handler'
+import Animated, {
+  cancelAnimation,
+  runOnJS,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+  type SharedValue,
+} from 'react-native-reanimated'
+import { BackButton, PrimaryButton, TextLink } from '../components/Buttons'
+import { CoinCard } from '../components/CoinCard'
+import { Tab } from '../components/Controls'
+import { Credit, Footer, Hero, HeroAmount, Screen, TopBar } from '../components/Layout'
+import { Txt } from '../components/Txt'
+import { formatBalance, splitDecimalParts } from '../lib/format'
+import type { ScreenProps } from '../navigation/types'
+import type { Quote } from '../services/payments'
+import { useAppState } from '../state/AppState'
+import { usePayment } from '../state/usePayment'
+
+/** Prototype geometry was tuned for a 294px card; everything scales from that. */
+const REF_CARD_W = 294
+const FAN_SPRING = { stiffness: 260, damping: 25, mass: 1 }
+
+export function fanGeom(idx: number, pos: number, cardW: number) {
+  'worklet'
+  const k = cardW / REF_CARD_W
+  const d = idx - pos
+  const absD = Math.abs(d)
+  let tx = d * 246 * k
+  if (absD > 1) tx = Math.sign(d) * (246 + (absD - 1) * 34) * k
+  const ty = Math.min(44, absD * 22)
+  const rot = Math.max(-15, Math.min(15, d * 7.5))
+  const sc = Math.max(0.84, 1 - absD * 0.08)
+  const op = absD > 2.3 ? 0 : Math.max(0.65, 1 - Math.max(0, absD - 1.2) * 0.35)
+  const z = 20 - Math.round(absD * 5)
+  const textOp = Math.max(0, Math.min(1, 1 - absD * 1.45))
+  return { tx, ty, rot, sc, op, z, textOp }
+}
+
+export function ChooseScreen({ navigation }: ScreenProps<'Choose'>) {
+  const { state, dispatch } = useAppState()
+  const { request, quotes, selected } = usePayment()
+  const reduceMotion = useReducedMotion()
+  const [stageW, setStageW] = useState(0)
+
+  const idx = Math.max(
+    0,
+    quotes.findIndex((q) => q.coinId === selected?.coinId),
+  )
+  const pos = useSharedValue(idx)
+  const startPos = useSharedValue(0)
+  const target = useSharedValue(idx)
+
+  // Keep the fan in sync when the selection changes elsewhere (tabs, All coins sheet).
+  useEffect(() => {
+    if (target.get() === idx) return
+    target.set(idx)
+    pos.set(reduceMotion ? idx : withSpring(idx, FAN_SPRING))
+  }, [idx, pos, reduceMotion, target])
+
+  if (!selected) return null
+
+  const selectIndex = (i: number) => {
+    const clamped = Math.max(0, Math.min(quotes.length - 1, i))
+    const q = quotes[clamped]
+    if (q && q.coinId !== state.selectedCoin) dispatch({ type: 'selectCoin', coinId: q.coinId })
+  }
+
+  const onSnap = (i: number) => {
+    target.set(i)
+    selectIndex(i)
+  }
+
+  const onCardTap = (i: number) => {
+    if (i === target.get()) navigation.navigate('Confirm')
+    else selectIndex(i)
+  }
+
+  const last = quotes.length - 1
+  const pan = Gesture.Pan()
+    .activeOffsetX([-8, 8])
+    .failOffsetY([-14, 14])
+    .onBegin(() => {
+      cancelAnimation(pos)
+      startPos.set(pos.get())
+    })
+    .onUpdate((e) => {
+      let raw = startPos.get() - e.translationX / 220
+      if (raw < 0) raw *= 0.32
+      if (raw > last) raw = last + (raw - last) * 0.32
+      pos.set(raw)
+    })
+    .onEnd((e) => {
+      const vx = e.velocityX / 1000
+      const snap = Math.max(0, Math.min(last, Math.round(pos.get() - vx * 0.16)))
+      pos.set(withSpring(snap, { ...FAN_SPRING, velocity: -vx * 2.2 }))
+      runOnJS(onSnap)(snap)
+    })
+    .onFinalize((_e, success) => {
+      // A touch that never became a pan: settle back onto the current card.
+      if (!success) pos.set(withSpring(Math.round(pos.get()), FAN_SPRING))
+    })
+
+  const parts = splitDecimalParts(request.amount)
+  const cardW = Math.max(0, stageW - 56)
+
+  return (
+    <Screen>
+      <TopBar>
+        <BackButton onPress={() => navigation.goBack()} />
+      </TopBar>
+      <Hero label={request.label + ' gets'}>
+        <HeroAmount whole={parts.whole} cents={parts.cents} unit="USDC" />
+      </Hero>
+
+      <View style={styles.context}>
+        <View style={{ flexShrink: 1 }}>
+          <Txt size={16} weight={600} ls={-0.01} lh={1.3}>
+            {selected.contextLine}
+          </Txt>
+          <Txt size={14} muted lh={1.3} style={{ marginTop: 2 }}>
+            You have {formatBalance(selected.coinId, state.balances[selected.coinId])} {selected.name}
+          </Txt>
+        </View>
+        <TextLink label="All coins" onPress={() => navigation.navigate('AllCoins')} />
+      </View>
+
+      <GestureDetector gesture={pan}>
+        <View
+          style={styles.stage}
+          onLayout={(e: LayoutChangeEvent) => setStageW(e.nativeEvent.layout.width)}
+          accessibilityRole="adjustable"
+          accessibilityLabel={`${selected.name}, ${selected.payAmountStr} ${selected.name}, ${selected.payUsdStr}, ${selected.risk}`}
+          accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }, { name: 'activate' }]}
+          onAccessibilityAction={(e) => {
+            if (e.nativeEvent.actionName === 'increment') selectIndex(idx + 1)
+            else if (e.nativeEvent.actionName === 'decrement') selectIndex(idx - 1)
+            else navigation.navigate('Confirm')
+          }}
+        >
+          {cardW > 0
+            ? quotes.map((q, i) => (
+                <FanCard key={q.coinId} quote={q} index={i} pos={pos} cardW={cardW} onTap={onCardTap} />
+              ))
+            : null}
+        </View>
+      </GestureDetector>
+
+      <View style={styles.tabs} accessibilityRole="tablist" accessibilityLabel="Coins ordered cheapest first">
+        {quotes.map((q, i) => (
+          <Tab key={q.coinId} label={q.name} active={i === idx} onPress={() => selectIndex(i)} />
+        ))}
+      </View>
+
+      <Footer centered>
+        <PrimaryButton label={'Continue with ' + selected.name} onPress={() => navigation.navigate('Confirm')} />
+        <Credit>Data by CoinGecko</Credit>
+      </Footer>
+    </Screen>
+  )
+}
+
+function FanCard({
+  quote,
+  index,
+  pos,
+  cardW,
+  onTap,
+}: {
+  quote: Quote
+  index: number
+  pos: SharedValue<number>
+  cardW: number
+  onTap: (i: number) => void
+}) {
+  const cardStyle = useAnimatedStyle(() => {
+    const g = fanGeom(index, pos.value, cardW)
+    return {
+      zIndex: g.z,
+      elevation: Math.max(1, g.z / 2.5),
+      opacity: g.op,
+      transform: [{ translateX: g.tx }, { translateY: g.ty }, { rotate: g.rot + 'deg' }, { scale: g.sc }],
+    }
+  })
+  const textStyle = useAnimatedStyle(() => ({ opacity: fanGeom(index, pos.value, cardW).textOp }))
+
+  const tap = Gesture.Tap()
+    .maxDistance(8)
+    .onEnd((_e, success) => {
+      if (success) runOnJS(onTap)(index)
+    })
+
+  return (
+    <GestureDetector gesture={tap}>
+      <Animated.View style={[styles.fanCard, { width: cardW, height: 196 }, cardStyle]}>
+        <CoinCard
+          coinId={quote.coinId}
+          width={cardW}
+          height={196}
+          name={quote.name}
+          fiat={quote.payUsdStr}
+          figure={quote.payAmountStr}
+          unit={quote.name}
+          figureSize={29}
+          subline={quote.risk}
+          sublineStrong={quote.riskHigh}
+          art={{ size: 128, right: -28, bottom: -30 }}
+          contentStyle={textStyle}
+        />
+      </Animated.View>
+    </GestureDetector>
+  )
+}
+
+const styles = StyleSheet.create({
+  context: {
+    marginTop: 28,
+    paddingHorizontal: 20,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  stage: {
+    marginTop: 18,
+    height: 242,
+    paddingTop: 8,
+    alignItems: 'center',
+    overflow: 'visible',
+  },
+  fanCard: { position: 'absolute', top: 8 },
+  tabs: {
+    marginTop: 10,
+    paddingHorizontal: 18,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+})

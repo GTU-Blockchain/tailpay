@@ -1,0 +1,52 @@
+/**
+ * Drop-in entry point for embedding tailpay inside an existing app.
+ *
+ * React Navigation:   <Stack.Screen name="Tailpay" component={TailpayScreen} options={{ headerShown: false }} />
+ * expo-router:        app/tailpay.tsx → export default function () { return <TailpayRoot onExit={() => router.back()} />; }
+ *
+ * The host app keeps its own NavigationContainer; tailpay renders as a nested stack.
+ */
+import React from 'react'
+import { StyleSheet } from 'react-native'
+import { useFonts } from 'expo-font'
+import { GestureHandlerRootView } from 'react-native-gesture-handler'
+import { ToastProvider } from './components/Toast'
+import { TailpayStack } from './navigation/RootNavigator'
+import { AppStateProvider, type Appearance } from './state/AppState'
+import { ExitContext } from './state/exit'
+import { fontAssets } from './theme/fonts'
+import { ThemeProvider } from './theme/ThemeProvider'
+
+export interface TailpayRootProps {
+  /** Skip the "Connect wallet" screen when the host app already has a wallet session. Default true. */
+  startConnected?: boolean
+  /** Called by the back button on tailpay's Home screen to leave tailpay. */
+  onExit?: () => void
+  appearance?: Appearance
+}
+
+export function TailpayRoot({ startConnected = true, onExit, appearance = 'system' }: TailpayRootProps) {
+  const [fontsLoaded, fontError] = useFonts(fontAssets)
+  if (!fontsLoaded && !fontError) return null
+
+  return (
+    <GestureHandlerRootView style={styles.root}>
+      <ExitContext.Provider value={onExit}>
+        <AppStateProvider initial={{ connected: startConnected, appearance }}>
+          <ThemeProvider>
+            <ToastProvider>
+              <TailpayStack />
+            </ToastProvider>
+          </ThemeProvider>
+        </AppStateProvider>
+      </ExitContext.Provider>
+    </GestureHandlerRootView>
+  )
+}
+
+/** Convenience wrapper for a React Navigation screen: back on Home leaves tailpay. */
+export function TailpayScreen({ navigation }: { navigation: { goBack: () => void } }) {
+  return <TailpayRoot onExit={() => navigation.goBack()} />
+}
+
+const styles = StyleSheet.create({ root: { flex: 1 } })

@@ -1,0 +1,99 @@
+import React from 'react'
+import Svg, { Circle, Path } from 'react-native-svg'
+
+interface IconProps {
+  color: string
+  size?: number
+}
+
+export function BackChevron({ color, size = 22 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M15 6L9 12L15 18" stroke={color} strokeWidth={2.1} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>
+  )
+}
+
+export function RightChevron({ color, size = 16 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M9 6L15 12L9 18" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>
+  )
+}
+
+export function CloseIcon({ color, size = 20 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M6 6L18 18M18 6L6 18" stroke={color} strokeWidth={2.1} strokeLinecap="round" />
+    </Svg>
+  )
+}
+
+export function UpCue({ color, size = 18 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M6 15L12 9L18 15" stroke={color} strokeWidth={2.1} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>
+  )
+}
+
+export function BackspaceIcon({ color, size = 24 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M9.5 6H19C20.1 6 21 6.9 21 8V16C21 17.1 20.1 18 19 18H9.5L4 12L9.5 6Z"
+        stroke={color}
+        strokeWidth={1.9}
+        strokeLinejoin="round"
+      />
+      <Path d="M12.5 10L16.5 14M16.5 10L12.5 14" stroke={color} strokeWidth={1.9} strokeLinecap="round" />
+    </Svg>
+  )
+}
+
+export function CameraOffIcon({ color, size = 40 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M3 3L21 21" stroke={color} strokeWidth={1.8} strokeLinecap="round" />
+      <Path
+        d="M10.5 6H14.5L16 8H19C20.1 8 21 8.9 21 10V16.5"
+        stroke={color}
+        strokeWidth={1.8}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M18.5 18.5H5C3.9 18.5 3 17.6 3 16.5V10C3 8.9 3.9 8 5 8H6.5"
+        stroke={color}
+        strokeWidth={1.8}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M9.7 10.6C9.25 11.1 9 11.75 9 12.5C9 14.15 10.35 15.5 12 15.5C12.75 15.5 13.4 15.25 13.9 14.8"
+        stroke={color}
+        strokeWidth={1.8}
+        strokeLinecap="round"
+      />
+    </Svg>
+  )
+}
+
+export function ClockWarnIcon({ color, size = 16 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Circle cx={12} cy={12} r={9} stroke={color} strokeWidth={2} />
+      <Path d="M12 7.5V12.5L15 14" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>
+  )
+}
+
+export function ErrorCircleIcon({ color, size = 16 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Circle cx={12} cy={12} r={9} stroke={color} strokeWidth={2} />
+      <Path d="M12 8V12.5M12 16H12.01" stroke={color} strokeWidth={2} strokeLinecap="round" />
+    </Svg>
+  )
+}

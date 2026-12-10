@@ -1,0 +1,140 @@
+import React, { useCallback, useState } from 'react'
+import { Pressable, StyleSheet, View } from 'react-native'
+import { useFocusEffect } from '@react-navigation/native'
+import { BackButton, PrimaryButton, QuietButton, TopBarAction } from '../components/Buttons'
+import { useTailpayExit } from '../state/exit'
+import { CoinRow } from '../components/Controls'
+import { RightChevron } from '../components/Icons'
+import { Credit, Footer, Hero, HeroAmount, Screen, TopBar } from '../components/Layout'
+import { Txt } from '../components/Txt'
+import { COIN_DEFS, type CoinId } from '../data/coins'
+import { formatBalance, formatUsd, splitDecimalParts } from '../lib/format'
+import { lerp, useProgress } from '../lib/useProgress'
+import type { ScreenProps } from '../navigation/types'
+import { isWalletEmpty, ledgerOrderFor, totalUsd, useAppState, type HomeRoll } from '../state/AppState'
+import { useTheme } from '../theme/ThemeProvider'
+import { EmptyWalletView } from './EmptyWalletScreen'
+
+export function HomeScreen({ navigation }: ScreenProps<'Home'>) {
+  const t = useTheme()
+  const { state, dispatch } = useAppState()
+  const [roll, setRoll] = useState<HomeRoll | null>(null)
+  const onExit = useTailpayExit()
+
+  // Pick up a pending balance roll (after a payment or a received payment) when Home regains focus.
+  useFocusEffect(
+    useCallback(() => {
+      if (state.pendingHomeRoll) {
+        setRoll(state.pendingHomeRoll)
+        dispatch({ type: 'clearHomeRoll' })
+      }
+    }, [state.pendingHomeRoll, dispatch]),
+  )
+  const p = useProgress(roll != null, { delay: 80, duration: 740, key: roll })
+
+  if (isWalletEmpty(state)) {
+    return (
+      <EmptyWalletView
+        onSettings={() => navigation.navigate('Settings')}
+        onRequest={() => navigation.navigate('RequestAmount')}
+      />
+    )
+  }
+
+  const balances = { ...state.balances }
+  const usds = { ...state.usds }
+  let total = totalUsd(state)
+  if (roll && p < 1) {
+    if (roll.coinId && roll.fromBalance != null && roll.toBalance != null) {
+      balances[roll.coinId] = lerp(roll.fromBalance, roll.toBalance, p)
+      usds[roll.coinId] = lerp(roll.fromUsd!, roll.toUsd!, p)
+    }
+    if (roll.usdcChanged && roll.fromUsdc != null && roll.toUsdc != null) {
+      balances.usdc = lerp(roll.fromUsdc, roll.toUsdc, p)
+      usds.usdc = balances.usdc
+    }
+    total = lerp(roll.fromTotal, roll.toTotal, p)
+  }
+  const parts = splitDecimalParts(total)
+  const order = ledgerOrderFor(state.walletVariant).filter(
+    (k) => state.balances[k] > 0 || k === 'sol' || k === roll?.coinId,
+  )
+
+  const openCoin = (coinId: CoinId) => navigation.navigate('CoinDetail', { coinId })
+
+  return (
+    <Screen scroll>
+      <TopBar>
+        {onExit ? <BackButton label="Close" onPress={onExit} /> : null}
+        <TopBarAction label="Settings" onPress={() => navigation.navigate('Settings')} />
+      </TopBar>
+      <Hero label="Your balance">
+        <HeroAmount prefix="$" whole={parts.whole} cents={parts.cents} />
+      </Hero>
+
+      <View style={styles.ledger}>
+        {order.map((coinId) => {
+          const def = COIN_DEFS[coinId]
+          const qty = formatBalance(coinId, balances[coinId])
+          const val = formatUsd(usds[coinId])
+          return (
+            <CoinRow
+              key={coinId}
+              coinId={coinId}
+              title={def.name}
+              qty={qty}
+              note={def.note}
+              right={val}
+              muted={!def.spendable}
+              style={!def.spendable ? styles.solRow : null}
+              onPress={() => openCoin(coinId)}
+              accessibilityLabel={`${def.name}, ${qty}, ${val}`}
+            />
+          )
+        })}
+      </View>
+
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => navigation.navigate('Activity')}
+        style={({ pressed }) => [styles.lastPay, { borderTopColor: t.hairline, opacity: pressed ? 0.6 : 1 }]}
+      >
+        <Txt size={14} muted lh={1.35} numberOfLines={1} style={{ flexShrink: 1 }}>
+          {state.lastPaymentText}
+        </Txt>
+        <View style={{ opacity: 0.65 }}>
+          <RightChevron color={t.muted} />
+        </View>
+      </Pressable>
+
+      <Footer style={{ marginTop: 'auto', paddingTop: 16 }}>
+        <View style={styles.actions}>
+          <PrimaryButton
+            label="Scan to pay"
+            onPress={() => navigation.navigate('Scan')}
+            style={{ flex: 1, width: 'auto' }}
+          />
+          <QuietButton label="Request" onPress={() => navigation.navigate('RequestAmount')} />
+        </View>
+        <Credit>Data by CoinGecko</Credit>
+      </Footer>
+    </Screen>
+  )
+}
+
+const styles = StyleSheet.create({
+  ledger: { marginTop: 28, paddingHorizontal: 20, gap: 4 },
+  solRow: { marginTop: 14, alignItems: 'flex-start', paddingTop: 8 },
+  lastPay: {
+    marginTop: 16,
+    marginHorizontal: 20,
+    paddingVertical: 12,
+    minHeight: 44,
+    borderTopWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+})
