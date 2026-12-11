@@ -9,7 +9,7 @@ import { TopBar } from '../components/Layout'
 import { Txt } from '../components/Txt'
 import { useToast } from '../components/Toast'
 import { DEMO_PAY_URL } from '../data/mock'
-import { parseSolanaPayUrl } from '../lib/solanaPay'
+import { parsePayLink } from '../services/payRequest'
 import type { ScreenProps } from '../navigation/types'
 import { useAppState } from '../state/AppState'
 import { scanColors } from '../theme/tokens'
@@ -47,17 +47,17 @@ export function ScanScreen({ navigation }: ScreenProps<'Scan'>) {
 
   const handleData = (data: string) => {
     if (handled.current) return
-    const request = parseSolanaPayUrl(data)
-    if (!request) {
+    const result = parsePayLink(data)
+    if (!result.ok) {
       const now = Date.now()
       if (now - lastBadToast.current > 2500) {
         lastBadToast.current = now
-        toast('Not a Solana Pay code')
+        toast(result.message)
       }
       return
     }
     handled.current = true
-    dispatch({ type: 'setRequest', request })
+    dispatch({ type: 'setRequest', request: result.request })
     navigation.navigate('Quoting')
   }
 

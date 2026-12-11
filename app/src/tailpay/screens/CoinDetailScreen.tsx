@@ -2,7 +2,8 @@ import React from 'react'
 import { StyleSheet, View } from 'react-native'
 import { BackButton } from '../components/Buttons'
 import { CoinCard } from '../components/CoinCard'
-import { Credit, Footer, Hero, HeroAmount, Line, Lines, Screen, TopBar } from '../components/Layout'
+import { Footer, Hero, HeroAmount, Line, Lines, Screen, TopBar } from '../components/Layout'
+import { CoinGeckoCredit } from '../components/CoinGeckoCredit'
 import { Txt } from '../components/Txt'
 import { formatBalance, formatUsd, splitDecimalParts } from '../lib/format'
 import type { ScreenProps } from '../navigation/types'
@@ -50,7 +51,7 @@ export function CoinDetailScreen({ navigation, route }: ScreenProps<'CoinDetail'
         </Txt>
       </View>
       <Footer centered style={{ paddingTop: 16 }}>
-        <Credit>Data by CoinGecko</Credit>
+        <CoinGeckoCredit />
       </Footer>
     </Screen>
   )

@@ -5,13 +5,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { BackButton, SecondaryButton, TextLink } from '../components/Buttons'
 import { Tab, Toggle } from '../components/Controls'
 import { Credit, PageTitle, Screen, TopBar } from '../components/Layout'
+import { CoinGeckoCredit } from '../components/CoinGeckoCredit'
 import { Txt } from '../components/Txt'
 import { useToast } from '../components/Toast'
-import { resolveMaxLiveUsdcCap } from '@/src/payment/paymentFlow'
 import { useWallet } from '@/src/wallet'
 import { CONFIG } from '../data/mock'
 import { shortAddress } from '../lib/format'
 import type { ScreenProps } from '../navigation/types'
+import { liveCapUsdc } from '../services/livePayment'
 import { LIVE_WALLET } from '../services/useLiveWallet'
 import { useAppState, type Appearance } from '../state/AppState'
 import { usePracticeMode } from '../state/practice'
@@ -23,13 +24,9 @@ const APPEARANCES: { id: Appearance; label: string }[] = [
   { id: 'dark', label: 'Dark' },
 ]
 
-/** The live payment cap (EXPO_PUBLIC_MAX_LIVE_USDC); practice payments have no cap. */
 function liveCapText(): string {
-  try {
-    return resolveMaxLiveUsdcCap().capUsdc + ' USDC'
-  } catch {
-    return 'Not set'
-  }
+  const cap = liveCapUsdc()
+  return cap ? cap + ' USDC' : 'Not set'
 }
 
 export function SettingsScreen({ navigation }: ScreenProps<'Settings'>) {
@@ -137,7 +134,7 @@ export function SettingsScreen({ navigation }: ScreenProps<'Settings'>) {
       </View>
 
       <View style={[styles.about, { paddingBottom: 22 + insets.bottom }]}>
-        <Credit>Data by CoinGecko</Credit>
+        <CoinGeckoCredit />
         <Credit>Version {CONFIG.version}</Credit>
       </View>
     </Screen>

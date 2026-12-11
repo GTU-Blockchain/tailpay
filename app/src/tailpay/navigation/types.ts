@@ -20,7 +20,7 @@ export type RootStackParamList = {
   AllCoins: undefined
   Confirm: undefined
   /** `previewPhase` freezes the screen at a phase (dev gallery). */
-  Sending: { previewPhase?: SendPhase } | undefined
+  Sending: { previewPhase?: SendPhase; twoStep?: boolean } | undefined
   Paid: { animate: boolean }
   Failed: undefined
   Unknown: undefined

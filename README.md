@@ -16,6 +16,7 @@ To pay with Solana Pay, you need enough of the exact token the merchant asks for
 - **Recommendation with reasons:** For each token you see the real cost of this payment (from a live Jupiter quote, priced with CoinGecko) and a green / yellow / red risk label. The reasons are always on screen; you make the decision.
 - **All or nothing:** The swap and the USDC transfer are in the same transaction. If the swap does not produce enough USDC, the whole transaction fails and nothing is paid. If a swap cannot fit into one transaction even with the simplest route, the app offers a two-transaction fallback. It is not atomic, so the app explains the risk and asks for an extra confirmation first.
 - **Safety:** SOL (needed for fees) and SKR are locked and never recommended. Before you sign, the recipient and amount from the QR code are shown for you to check.
+- **Activity:** Each payment is listed with a Solscan link. The list is stored only on the phone, per wallet address.
 - **Request money:** Enter an amount in USD, EUR or TRY. The app converts it to USDC with the CoinGecko rate and shows a Solana Pay QR code.
 
 ## Screenshots

@@ -1,5 +1,5 @@
-import React, { type ReactNode } from 'react'
-import { ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
+import React, { useState, type ReactNode } from 'react'
+import { Pressable, ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { heroLengthClass, type LengthClass } from '../lib/format'
 import { useTheme } from '../theme/ThemeProvider'
@@ -76,14 +76,18 @@ export function Hero({
   label,
   tone = 'default',
   sub,
+  subFull,
   children,
 }: {
   label: string
   tone?: HeroLabelTone
   sub?: string
+  /** The full text behind `sub` (e.g. the whole recipient address), shown when `sub` is tapped. */
+  subFull?: string
   children: ReactNode
 }) {
   const t = useTheme()
+  const [expanded, setExpanded] = useState(false)
   const color = tone === 'strong' ? t.ink : tone === 'warn' ? t.warn : t.muted
   return (
     <View style={styles.hero}>
@@ -98,12 +102,29 @@ export function Hero({
         >
           {label}
         </Txt>
-        {sub ? (
+        {sub && subFull ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={expanded ? 'Hide full address' : 'Show full address, ' + sub}
+            hitSlop={10}
+            onPress={() => setExpanded((v) => !v)}
+            testID="hero-sub"
+          >
+            <Txt size={14} weight={500} muted numberOfLines={1} style={{ textDecorationLine: 'underline' }}>
+              {sub}
+            </Txt>
+          </Pressable>
+        ) : sub ? (
           <Txt size={14} weight={500} muted numberOfLines={1}>
             {sub}
           </Txt>
         ) : null}
       </View>
+      {expanded && subFull ? (
+        <Txt size={13} muted lh={1.35} selectable style={{ marginTop: 4 }} testID="hero-sub-full">
+          {subFull}
+        </Txt>
+      ) : null}
       {children}
     </View>
   )

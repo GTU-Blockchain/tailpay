@@ -49,8 +49,10 @@ export interface ActivityItem {
   changeBack: string
   timeShort: string
   timeFull: string
-  /** Transaction signature, used for the Solscan link once a real backend is wired. */
+  /** Transaction signature, used for the Solscan link. */
   signature?: string
+  /** When it happened (ms since epoch); day and time labels are recomputed from this. */
+  at?: number
 }
 
 export const DEFAULT_ACTIVITY: ActivityItem[] = [

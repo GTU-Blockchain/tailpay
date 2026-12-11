@@ -30,6 +30,10 @@ Uygulama hiçbir API key taşımaz ve özel anahtar görmez. İmza yalnızca cü
 
 Arayüz `app/src/tailpay` altındaki tailpay tasarımıdır. Şimdilik `/tailpay` rotasında açılır; ödeme akışı ve Para iste bağlandıktan sonra eski iskelet ekranların yerini alacak. Ekranlar uygulamanın kendi cüzdan, motor ve ödeme kodunu çağırır; tailpay'in örnek verisi yalnızca `EXPO_PUBLIC_USE_MOCKS=true` iken görünür. tailpay'deki "Practice mode" uygulamanın `SIMULATE_ONLY` ayarının kendisidir.
 
+tailpay'de ödeme şöyle ilerler: QR okunur ya da bağlantı yapıştırılır (uygulamanın Solana Pay ayrıştırıcısı; yalnızca USDC istekleri) → cüzdan taze okunur, en fazla 5 token Jupiter'den fiyatlanır ve motor sıralar → seçim ekranında en ucuz gerçek teklif önerilir, seçili token'ın gerekçeleri görünür → onay ekranında alıcı (dokununca tam adres) ve tutar QR'daki değerlerle gösterilir; tutarsız QR'da varsayılan tutar notu çıkar, canlı modda `EXPO_PUBLIC_MAX_LIVE_USDC` sınırı aşılırsa ödeme açılmaz → gönderim ekranı `executeConfirmPayment` akışını çalıştırır (teklif tazeleme, cüzdan, onay aşamaları). Practice mode'da da cüzdan imzalar, işlem yalnızca simüle edilir. İki işlemli yedek yalnızca `TwoTxFallbackRequiredError` gelince, atomik olmadığı uyarısı ve ikinci bir onayla açılır. Canlı modda doğrudan USDC ödemesi henüz yok; USDC kartı gösterilmez.
+
+Etkinlik listesi telefonda, cüzdan adresine göre saklanır (AsyncStorage, `tailpay.activity.<adres>`, son 50 kayıt). Practice ödemeleri kaydedilmez. Kayıtta işlem imzası tutulur, makbuz Solscan'e bağlanır.
+
 ## Ödeme akışı
 
 Ödeme tek ve atomik bir işlemdir: swap ve alıcıya tam tutarda USDC transferi aynı işlemde, tek imzayla gider. Swap yeterli USDC üretmezse bütün işlem geri alınır.

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { StyleSheet, View, type LayoutChangeEvent } from 'react-native'
+import { ScrollView, StyleSheet, View, type LayoutChangeEvent } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Animated, {
   cancelAnimation,
@@ -13,7 +13,8 @@ import Animated, {
 import { BackButton, PrimaryButton, TextLink } from '../components/Buttons'
 import { CoinCard } from '../components/CoinCard'
 import { Tab } from '../components/Controls'
-import { Credit, Footer, Hero, HeroAmount, Screen, TopBar } from '../components/Layout'
+import { Footer, Hero, HeroAmount, Screen, TopBar } from '../components/Layout'
+import { CoinGeckoCredit } from '../components/CoinGeckoCredit'
 import { Txt } from '../components/Txt'
 import { formatBalance, splitDecimalParts } from '../lib/format'
 import type { ScreenProps } from '../navigation/types'
@@ -108,8 +109,12 @@ export function ChooseScreen({ navigation }: ScreenProps<'Choose'>) {
   const parts = splitDecimalParts(request.amount)
   const cardW = Math.max(0, stageW - 56)
 
+  const tabs = quotes.map((q, i) => (
+    <Tab key={q.coinId} label={q.name} active={i === idx} onPress={() => selectIndex(i)} />
+  ))
+
   return (
-    <Screen>
+    <Screen scroll>
       <TopBar>
         <BackButton onPress={() => navigation.goBack()} />
       </TopBar>
@@ -150,15 +155,36 @@ export function ChooseScreen({ navigation }: ScreenProps<'Choose'>) {
         </View>
       </GestureDetector>
 
-      <View style={styles.tabs} accessibilityRole="tablist" accessibilityLabel="Coins ordered cheapest first">
-        {quotes.map((q, i) => (
-          <Tab key={q.coinId} label={q.name} active={i === idx} onPress={() => selectIndex(i)} />
-        ))}
-      </View>
+      {quotes.length > 5 ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={[styles.tabs, styles.tabsScroll]}
+          accessibilityRole="tablist"
+          accessibilityLabel="Coins ordered cheapest first"
+        >
+          {tabs}
+        </ScrollView>
+      ) : (
+        <View style={styles.tabs} accessibilityRole="tablist" accessibilityLabel="Coins ordered cheapest first">
+          {tabs}
+        </View>
+      )}
+
+      {/* Why this coin is rated the way it is: always on screen; the choice stays with the user. */}
+      {selected.reasons?.length ? (
+        <View style={styles.reasons} testID="choose-reasons">
+          {selected.reasons.map((reason, i) => (
+            <Txt key={i} size={14} muted lh={1.4}>
+              {'· ' + reason}
+            </Txt>
+          ))}
+        </View>
+      ) : null}
 
       <Footer centered>
         <PrimaryButton label={'Continue with ' + selected.name} onPress={() => navigation.navigate('Confirm')} />
-        <Credit>Data by CoinGecko</Credit>
+        <CoinGeckoCredit />
       </Footer>
     </Screen>
   )
@@ -217,6 +243,8 @@ function FanCard({
 }
 
 const styles = StyleSheet.create({
+  tabsScroll: { gap: 18, justifyContent: 'flex-start' },
+  reasons: { marginTop: 14, paddingHorizontal: 20, gap: 2 },
   context: {
     marginTop: 28,
     paddingHorizontal: 20,

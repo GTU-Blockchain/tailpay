@@ -3,7 +3,8 @@ import { ScrollView, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { BackButton } from '../components/Buttons'
 import { CoinRow, SolDividerRow } from '../components/Controls'
-import { Credit, PageTitle, TopBar } from '../components/Layout'
+import { PageTitle, TopBar } from '../components/Layout'
+import { CoinGeckoCredit } from '../components/CoinGeckoCredit'
 import { formatBalance, formatUsd, formatUsdc } from '../lib/format'
 import type { ScreenProps } from '../navigation/types'
 import { coinOf, useAppState } from '../state/AppState'
@@ -59,7 +60,7 @@ export function AllCoinsScreen({ navigation }: ScreenProps<'AllCoins'>) {
         </SolDividerRow>
       </ScrollView>
       <View style={{ paddingHorizontal: 20, paddingTop: 10, paddingBottom: 20 + insets.bottom }}>
-        <Credit>Data by CoinGecko</Credit>
+        <CoinGeckoCredit />
       </View>
     </View>
   )

@@ -1,0 +1,36 @@
+import React from 'react'
+import { Linking, Pressable } from 'react-native'
+import { COINGECKO_ATTRIBUTION_URL } from '@/src/components/CoinGeckoAttribution'
+import { useTheme } from '../theme/ThemeProvider'
+import { Txt } from './Txt'
+
+/**
+ * "Data by CoinGecko", linking to CoinGecko. Every screen that shows CoinGecko data shows it
+ * (CLAUDE.md; https://brand.coingecko.com/resources/attribution-guide).
+ */
+export function CoinGeckoCredit({ prefix = 'Data by' }: { prefix?: string }) {
+  const t = useTheme()
+  const open = async () => {
+    try {
+      await Linking.openURL(COINGECKO_ATTRIBUTION_URL)
+    } catch {
+      // No browser available (tests, headless): nothing to do.
+    }
+  }
+  return (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityHint="Opens the CoinGecko website"
+      hitSlop={8}
+      onPress={open}
+      testID="tailpay-coingecko-credit"
+    >
+      <Txt size={14} muted lh={1.3}>
+        {prefix + ' '}
+        <Txt size={14} weight={600} lh={1.3} color={t.muted} style={{ textDecorationLine: 'underline' }}>
+          CoinGecko
+        </Txt>
+      </Txt>
+    </Pressable>
+  )
+}
