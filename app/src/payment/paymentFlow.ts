@@ -382,9 +382,15 @@ async function validateAndExtractSwapParts(params: BuildAtomicPayTxParams) {
 
   assertValidTransferAmount(transferAmountBaseUnits)
 
-  if (buildMinOutput < transferAmountBaseUnits) {
+  const earlierUsdc = params.usdcFromEarlierSwapBaseUnits ?? 0n
+  if (earlierUsdc < 0n || (earlierUsdc > 0n && earlierUsdc >= transferAmountBaseUnits)) {
     throw new Error(
-      `Quote minimum output (${buildMinOutput.toString()}) is below required transfer amount (${transferAmountBaseUnits.toString()})`,
+      `Earlier swap output (${earlierUsdc}) must be below the transfer amount (${transferAmountBaseUnits})`,
+    )
+  }
+  if (buildMinOutput + earlierUsdc < transferAmountBaseUnits) {
+    throw new Error(
+      `Quote minimum output (${buildMinOutput.toString()}${earlierUsdc > 0n ? ` + ${earlierUsdc} from the earlier swap` : ''}) is below required transfer amount (${transferAmountBaseUnits.toString()})`,
     )
   }
 
@@ -723,6 +729,7 @@ async function shrinkWithBuilder(
         quote: params.initialQuote,
         request: params.request,
         transferAmountBaseUnits: params.transferAmountBaseUnits,
+        usdcFromEarlierSwapBaseUnits: params.usdcFromEarlierSwapBaseUnits,
       })
       if (built.byteLength <= MAX_TX_SIZE_BYTES) {
         return built
@@ -766,6 +773,7 @@ async function shrinkWithBuilder(
         quote: nextQuote,
         request: params.request,
         transferAmountBaseUnits: params.transferAmountBaseUnits,
+        usdcFromEarlierSwapBaseUnits: params.usdcFromEarlierSwapBaseUnits,
       })
       currentTx = candidateTx
       if (candidateTx.byteLength <= MAX_TX_SIZE_BYTES) {

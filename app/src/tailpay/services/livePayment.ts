@@ -13,10 +13,11 @@ import {
   type ExecuteConfirmPaymentParams,
 } from '@/src/payment/confirmFlow'
 import { assertWithinLiveUsdcCap, resolveMaxLiveUsdcCap } from '@/src/payment/paymentFlow'
+import { executeSplitPayment } from '@/src/payment/splitFlow'
 import { TwoTxFallbackRequiredError, type PaymentExecutionResult, type TokenPaymentQuote } from '@/src/payment/types'
 import { formatBalance, formatUsdc, type BalanceFormat } from '../lib/format'
 import type { PaymentRequest } from '../lib/solanaPay'
-import type { Quote, SendPhase } from './payments'
+import type { Quote, SendPhase, SplitQuoteLeg } from './payments'
 
 /** The live payment cap (EXPO_PUBLIC_MAX_LIVE_USDC), or null when it is set wrong. Practice has no cap. */
 export function liveCapUsdc(): string | null {
@@ -62,9 +63,24 @@ export interface RunLivePaymentParams extends Omit<
 
 export async function runLivePayment(params: RunLivePaymentParams): Promise<LivePaymentOutcome> {
   const { request, quote, twoStep, ...rest } = params
-  if (!request.transfer || !quote.token) {
+  if (!request.transfer || !(quote.token || quote.split)) {
     return { kind: 'failed', message: 'This payment is missing its request or coin. Scan the code again.' }
   }
+  if (quote.split) {
+    const legs = quote.split.map((leg) => ({
+      mint: leg.token.mint,
+      shareBaseUnits: BigInt(leg.shareBaseUnits),
+      tokenMetadata: getLiveTokenMetadata(leg.token),
+    }))
+    try {
+      const result = await executeSplitPayment({ ...rest, legs, request: request.transfer })
+      return { kind: 'done', result }
+    } catch (error) {
+      if (error instanceof PaymentFlowAbortedError) return { kind: 'aborted' }
+      return { kind: 'failed', message: error instanceof Error ? error.message : 'Payment failed' }
+    }
+  }
+  if (!quote.token) return { kind: 'failed', message: 'This payment is missing its coin. Scan the code again.' }
   const flow: ExecuteConfirmPaymentParams = {
     ...rest,
     request: request.transfer,
@@ -97,7 +113,9 @@ export function routeForResult(result: PaymentExecutionResult): ResultRoute {
 /** Text for Failed: the flow's own message, plus what happened to the money in a two-step payment. */
 export function failureText(result: PaymentExecutionResult | null, error: string | null): string | null {
   if (result?.twoTxFallback?.userKeepsUsdc) {
-    return 'Your coin was swapped to USDC, but the shop wasn’t paid. The USDC stays in your wallet.'
+    return result.split
+      ? 'Some of your coins were swapped to USDC, but the shop wasn’t paid. The USDC stays in your wallet, and the coins that weren’t swapped were not spent.'
+      : 'Your coin was swapped to USDC, but the shop wasn’t paid. The USDC stays in your wallet.'
   }
   return result?.errorMessage ?? error
 }
@@ -108,8 +126,52 @@ function parseUi(value: string | null | undefined): number | null {
   return Number.isFinite(n) ? n : null
 }
 
+/**
+ * The coins of a split that were (or, in practice, would be) spent, with the amounts the payment
+ * worked out, not the Choose screen's quote. A split that stopped early lists only what it reached.
+ */
+export function splitSpentText(
+  quote: Quote,
+  result: PaymentExecutionResult | null,
+  formatOf: (leg: SplitQuoteLeg) => BalanceFormat,
+): string {
+  if (!quote.split || !result?.split) return quote.payAmountStr
+  return result.split.legs
+    .flatMap((spent) => {
+      const leg = quote.split!.find((l) => l.token.mint === spent.mint)
+      const amount = parseUi(spent.spentUi)
+      return leg && amount !== null ? [formatBalance(formatOf(leg), amount) + ' ' + leg.name] : []
+    })
+    .join(' + ')
+}
+
 /** The quote with what the payment really spent and gave back, for the activity list and balances. */
-export function settleQuote(quote: Quote, result: PaymentExecutionResult, coin: BalanceFormat): Quote {
+export function settleQuote(
+  quote: Quote,
+  result: PaymentExecutionResult,
+  coin: BalanceFormat,
+  formatOf: (leg: SplitQuoteLeg) => BalanceFormat = () => coin,
+): Quote {
+  if (quote.split) {
+    const split = quote.split.map((leg): SplitQuoteLeg => {
+      const spent = parseUi(result.split?.legs.find((l) => l.mint === leg.token.mint)?.spentUi) ?? leg.payAmount
+      return {
+        ...leg,
+        payAmount: spent,
+        payAmountStr: formatBalance(formatOf(leg), spent),
+        payUsd: leg.payAmount > 0 ? leg.payUsd * (spent / leg.payAmount) : leg.payUsd,
+      }
+    })
+    const change = parseUi(result.actualChangeUsdc) ?? parseUi(result.estimatedChangeUsdc) ?? quote.changeUsdc
+    return {
+      ...quote,
+      changeUsdc: change,
+      changeUsdcStr: formatUsdc(change),
+      payAmountStr: split.map((l) => l.payAmountStr + ' ' + l.name).join(' + '),
+      payUsd: split.reduce((sum, l) => sum + l.payUsd, 0),
+      split,
+    }
+  }
   const spent = parseUi(result.actualInputSpentUi) ?? parseUi(result.estimatedInputSpentUi) ?? quote.payAmount
   const change = parseUi(result.actualChangeUsdc) ?? parseUi(result.estimatedChangeUsdc) ?? quote.changeUsdc
   const payUsd = quote.payAmount > 0 ? quote.payUsd * (spent / quote.payAmount) : quote.payUsd

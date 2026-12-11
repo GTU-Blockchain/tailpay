@@ -12,6 +12,23 @@ import { RATES, type FiatCode } from '../data/mock'
 import { formatBalance, formatFixed, formatUsd, formatUsdc } from '../lib/format'
 import { RISK_TEXT } from '../lib/risk'
 import type { PaymentRequest } from '../lib/solanaPay'
+import { demoSplitQuote } from './splitQuote'
+
+/** One coin of a split payment. */
+export interface SplitQuoteLeg {
+  coinId: CoinId
+  name: string
+  payAmount: number
+  payAmountStr: string
+  payUsd: number
+  payUsdStr: string
+  /** Share of the payment, as a whole percentage. */
+  percent: number
+  riskLevel: RiskLabel
+  /** USDC base units this coin pays for, as a string so the state stays serializable. */
+  shareBaseUnits: string
+  token: SelectedToken
+}
 
 export interface Quote {
   coinId: CoinId
@@ -40,6 +57,16 @@ export interface Quote {
   estimated?: boolean
   /** The ranked token behind a live quote; this is what the payment flow pays with. */
   token?: SelectedToken
+  /**
+   * Two or three coins pay together, in the order their swaps run. `coinId` is then the one that pays more,
+   * `name` is all the names and `payAmountStr` already includes them.
+   */
+  split?: SplitQuoteLeg[]
+}
+
+/** "205,773 BONK", or every coin of a split payment. */
+export function spentText(quote: Pick<Quote, 'payAmountStr' | 'name' | 'split'>): string {
+  return quote.split ? quote.payAmountStr : quote.payAmountStr + ' ' + quote.name
 }
 
 const PRIORITY: CoinId[] = ['usdc', 'bonk', 'drift', 'jup', 'popcat', 'samo']
@@ -49,7 +76,7 @@ function roundTo(n: number, decimals: number): number {
   return Math.round(n * f) / f
 }
 
-/** Builds quotes for every coin the wallet holds enough of, cheapest first. */
+/** Builds quotes for every coin the wallet holds enough of, cheapest first; else a two-coin split. */
 export function buildQuotes(
   request: PaymentRequest,
   balances: Partial<Record<CoinId, number>>,
@@ -89,6 +116,11 @@ export function buildQuotes(
         ...def.riskReasons,
       ],
     })
+  }
+
+  if (!quotes.length) {
+    const split = demoSplitQuote(request.amount, balances, coins)
+    return split ? [split] : []
   }
 
   quotes.sort((a, b) => a.payUsd - b.payUsd || PRIORITY.indexOf(a.coinId) - PRIORITY.indexOf(b.coinId))

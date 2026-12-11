@@ -16,10 +16,11 @@ import { Tab } from '../components/Controls'
 import { Footer, Hero, HeroAmount, Screen, TopBar } from '../components/Layout'
 import { CoinGeckoCredit } from '../components/CoinGeckoCredit'
 import { RiskBadge } from '../components/RiskBadge'
+import { SplitBar, SplitCards } from '../components/SplitCards'
 import { Txt } from '../components/Txt'
 import { formatBalance, splitDecimalParts } from '../lib/format'
 import type { ScreenProps } from '../navigation/types'
-import type { Quote } from '../services/payments'
+import type { Quote, SplitQuoteLeg } from '../services/payments'
 import { coinOf, useAppState } from '../state/AppState'
 import { usePayment } from '../state/usePayment'
 
@@ -65,6 +66,7 @@ export function ChooseScreen({ navigation }: ScreenProps<'Choose'>) {
   }, [idx, pos, reduceMotion, target])
 
   if (!selected) return null
+  if (selected.split) return <SplitChoose quote={selected} legs={selected.split} navigation={navigation} />
 
   const selectIndex = (i: number) => {
     const clamped = Math.max(0, Math.min(quotes.length - 1, i))
@@ -198,6 +200,63 @@ export function ChooseScreen({ navigation }: ScreenProps<'Choose'>) {
   )
 }
 
+/** No single coin can pay: two or three coins together, with the share of each. */
+function SplitChoose({
+  quote,
+  legs,
+  navigation,
+}: {
+  quote: Quote
+  legs: SplitQuoteLeg[]
+  navigation: ScreenProps<'Choose'>['navigation']
+}) {
+  const { request } = usePayment()
+  const parts = splitDecimalParts(request.amount)
+  return (
+    <Screen scroll>
+      <TopBar>
+        <BackButton onPress={() => navigation.goBack()} />
+      </TopBar>
+      <Hero label={request.label + ' gets'}>
+        <HeroAmount whole={parts.whole} cents={parts.cents} unit="USDC" />
+      </Hero>
+      <View style={styles.split} testID="choose-split">
+        <View>
+          <Txt size={20} weight={700} ls={-0.02} lh={1.22}>
+            {`Pay with ${legs.length} coins`}
+          </Txt>
+          <Txt size={15} muted lh={1.45} style={{ marginTop: 4 }}>
+            {legs.length > 2
+              ? 'No single coin or pair of coins can make this payment. These three can, at the lowest cost we found.'
+              : 'No single coin can make this payment. These two can, at the lowest cost we found.'}
+          </Txt>
+        </View>
+        <SplitBar legs={legs} />
+        <SplitCards legs={legs} />
+      </View>
+      <View style={styles.reasons} testID="choose-reasons">
+        <View style={styles.reasonsTitle}>
+          <Txt size={16} weight={700} ls={-0.01} lh={1.3}>
+            Why these coins
+          </Txt>
+        </View>
+        {quote.reasons?.slice(1).map((reason, i) => (
+          <Txt key={i} size={15} lh={1.4}>
+            {'· ' + reason}
+          </Txt>
+        ))}
+      </View>
+      <Footer centered style={{ paddingTop: 18 }}>
+        <PrimaryButton
+          label={legs.length > 2 ? 'Continue with all three' : 'Continue with both coins'}
+          onPress={() => navigation.navigate('Confirm')}
+        />
+        <CoinGeckoCredit />
+      </Footer>
+    </Screen>
+  )
+}
+
 function FanCard({
   quote,
   index,
@@ -270,6 +329,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     overflow: 'visible',
   },
+  split: { marginTop: 24, paddingHorizontal: 20, gap: 16 },
   fanCard: { position: 'absolute', top: 8 },
   tabs: {
     marginTop: 10,

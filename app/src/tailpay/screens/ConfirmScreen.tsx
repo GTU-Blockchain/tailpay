@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { ScrollView, StyleSheet, View } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Animated, {
   cancelAnimation,
@@ -19,13 +19,14 @@ import { CoinCard } from '../components/CoinCard'
 import { UpCue } from '../components/Icons'
 import { Footer, Hero, HeroAmount, Screen, TopBar } from '../components/Layout'
 import { CoinGeckoCredit } from '../components/CoinGeckoCredit'
+import { SplitBar, SplitCards } from '../components/SplitCards'
 import { SlotHousing, SlotThroatShadow, SlotUpperLip } from '../components/Slot'
 import { Txt } from '../components/Txt'
 import { CONFIG } from '../data/mock'
 import { formatBalance, formatUsdc, splitDecimalParts } from '../lib/format'
 import type { ScreenProps } from '../navigation/types'
 import { exceedsLiveCap } from '../services/livePayment'
-import type { Quote } from '../services/payments'
+import type { Quote, SplitQuoteLeg } from '../services/payments'
 import { LIVE_WALLET } from '../services/useLiveWallet'
 import { coinOf, useAppState } from '../state/AppState'
 import { usePracticeMode } from '../state/practice'
@@ -87,7 +88,9 @@ export function ConfirmScreen({ navigation }: ScreenProps<'Confirm'>) {
           The code has no amount, so this pays the default {formatUsdc(request.amount)}.
         </Txt>
       ) : null}
-      {twoStep ? (
+      {selected.split ? (
+        <SplitBody quote={selected} legs={selected.split} navigation={navigation} />
+      ) : twoStep ? (
         <TwoStepBody quote={selected} navigation={navigation} />
       ) : (
         <SlotBody key={selected.coinId} quote={selected} navigation={navigation} />
@@ -305,6 +308,66 @@ function SlotBody({ quote, navigation }: { quote: Quote; navigation: Nav }) {
   )
 }
 
+/** A split is two or three transactions, so it is confirmed with a warning and a button, not the slot. */
+function SplitBody({ quote, legs, navigation }: { quote: Quote; legs: SplitQuoteLeg[]; navigation: Nav }) {
+  const insets = useSafeAreaInsets()
+  const [practice] = usePracticeMode()
+  const { request } = usePayment()
+  const [busy, setBusy] = useState(false)
+  const last = legs[legs.length - 1]
+  const notLast = legs
+    .slice(0, -1)
+    .map((l) => l.name)
+    .join(' and ')
+
+  const pay = () => {
+    if (busy) return
+    setBusy(true)
+    navigation.replace(practice && !LIVE_WALLET ? 'PracticeResult' : 'Sending')
+  }
+
+  return (
+    <ScrollView contentContainerStyle={[styles.splitBody, { paddingBottom: 20 + insets.bottom }]}>
+      <SplitBar legs={legs} />
+      <SplitCards legs={legs} height={legs.length > 2 ? 96 : 112} />
+      <View testID="split-warning">
+        <Txt size={20} weight={700} ls={-0.02} lh={1.2}>
+          {legs.length > 2 ? 'Three transactions, one approval' : 'Two transactions, one approval'}
+        </Txt>
+        {legs.slice(0, -1).map((l, i) => (
+          <Txt key={l.coinId} size={15} lh={1.48} style={i === 0 ? { marginTop: 8 } : undefined}>
+            {`${i + 1}. Swap ${l.name} to USDC.`}
+          </Txt>
+        ))}
+        <Txt size={15} lh={1.48}>
+          {`${legs.length}. Swap ${last.name} and pay ${request.label} ${formatUsdc(request.amount)}.`}
+        </Txt>
+        <Txt size={15} muted lh={1.48} style={{ marginTop: 8 }}>
+          If a later step fails, {request.label} isn{'’'}t paid. You keep the USDC from {notLast} and any coin not
+          swapped yet.
+        </Txt>
+      </View>
+      <View style={styles.twoStepActions}>
+        <PrimaryButton
+          label={
+            (practice ? 'Practice ' : 'Pay ') +
+            formatUsdc(request.amount) +
+            (legs.length > 2 ? ' with all three' : ' with both')
+          }
+          disabled={busy}
+          onPress={pay}
+        />
+        <View style={{ marginTop: 6, alignItems: 'center', gap: 6 }}>
+          <Txt size={14} muted align="center">
+            {practice ? 'Practice mode, nothing will be sent' : `Spends ${quote.payAmountStr}`}
+          </Txt>
+          <CoinGeckoCredit />
+        </View>
+      </View>
+    </ScrollView>
+  )
+}
+
 function TwoStepBody({ quote, navigation }: { quote: Quote; navigation: Nav }) {
   const insets = useSafeAreaInsets()
   const { dispatch } = useAppState()
@@ -429,6 +492,7 @@ const styles = StyleSheet.create({
   },
   cardWrap: { marginTop: 140, zIndex: 6 },
   releaseCue: { position: 'absolute', left: 20, right: 20, bottom: 24, zIndex: 3 },
+  splitBody: { flexGrow: 1, paddingTop: 22, paddingHorizontal: 20, gap: 18 },
   twoStepBody: { flex: 1, paddingTop: 16, paddingHorizontal: 20 },
   twoStepPanel: { marginTop: 20, flex: 1 },
   twoStepActions: { marginTop: 'auto', gap: 8 },

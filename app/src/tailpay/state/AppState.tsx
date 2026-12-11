@@ -6,7 +6,7 @@ import type { PaymentRequest } from '../lib/solanaPay'
 import type { PaymentExecutionResult, TokenPaymentQuote } from '@/src/payment/types'
 import { activityLabels, mergeActivity } from '../services/activityLog'
 import type { LiveWallet } from '../services/liveWallet'
-import type { Quote } from '../services/payments'
+import { spentText, type Quote } from '../services/payments'
 
 export type Appearance = 'system' | 'light' | 'dark'
 export type WalletVariant = 'standard' | 'large' | 'nologo' | 'empty'
@@ -289,17 +289,23 @@ export function reducer(state: AppState, action: Action): AppState {
       const q = action.quote
       const req = state.request
       if (!req) return state
-      const def = coinOf(state, q.coinId)
       const balances = { ...state.balances }
       const usds = { ...state.usds }
       const oldTotal = totalUsd(state)
       const oldBal = balances[q.coinId]
       const oldUsd = usds[q.coinId]
       const oldUsdc = balances.usdc
-      const newBal = Math.max(0, Number((oldBal - q.payAmount).toFixed(def.decimals)))
-      const newUsd = Math.max(0, Number((oldUsd - q.payUsd).toFixed(2)))
-      balances[q.coinId] = newBal
-      usds[q.coinId] = newUsd
+      // A split spends two coins; the card on Paid and the Home roll follow the one that paid more.
+      for (const spent of q.split ?? [q]) {
+        const decimals = coinOf(state, spent.coinId).decimals
+        balances[spent.coinId] = Math.max(
+          0,
+          Number(((balances[spent.coinId] ?? 0) - spent.payAmount).toFixed(decimals)),
+        )
+        usds[spent.coinId] = Math.max(0, Number(((usds[spent.coinId] ?? 0) - spent.payUsd).toFixed(2)))
+      }
+      const newBal = balances[q.coinId]
+      const newUsd = usds[q.coinId]
       let usdcChanged = false
       if (q.changeUsdc > 0 && q.coinId !== 'usdc') {
         balances.usdc = Number(((balances.usdc ?? 0) + q.changeUsdc).toFixed(2))
@@ -320,7 +326,7 @@ export function reducer(state: AppState, action: Action): AppState {
         amountUsdc: req.amount,
         amountDisplay: '-' + amountStr,
         subline: 'Paid with ' + q.name,
-        coinSpent: q.payAmountStr + ' ' + q.name,
+        coinSpent: spentText(q),
         swapCost: q.swapCost,
         changeBack: q.changeUsdc > 0 ? q.changeUsdcStr : 'None',
         timeShort: 'Just now',
@@ -347,7 +353,7 @@ export function reducer(state: AppState, action: Action): AppState {
           merchant: req.label,
           recipientShort: req.recipientShort,
           amountUsdc: req.amount,
-          paidAmountStr: q.payAmountStr + ' ' + q.name,
+          paidAmountStr: spentText(q),
           changeUsdcStr: q.changeUsdcStr,
           hasChange: q.changeUsdc > 0,
           twoStep: action.twoStep ?? q.twoStep,

@@ -479,6 +479,33 @@ export async function verifySignedAtomicPayTx(params: {
 }
 
 /**
+ * Verifies the wallet's single `signTransactions` response for several transactions signed together
+ * (a split payment): same count, each message byte-for-byte as sent, each signature valid for payer.
+ */
+export async function verifySignedTransactions(params: {
+  expectedMessageBytes: Uint8Array[]
+  payer: Address
+  signedPayloads: Uint8Array[]
+}): Promise<VerifiedSignedAtomicPayTx[]> {
+  const { expectedMessageBytes, payer, signedPayloads } = params
+  if (!Array.isArray(signedPayloads) || signedPayloads.length !== expectedMessageBytes.length) {
+    throw new Error(
+      `Wallet must return exactly ${expectedMessageBytes.length} signed transactions, got ${Array.isArray(signedPayloads) ? signedPayloads.length : 0}.`,
+    )
+  }
+  return Promise.all(
+    expectedMessageBytes.map((expected, i) =>
+      verifySingleSignedPayload({
+        expectedMessageBytes: expected,
+        label: `Tx ${i + 1}`,
+        payer,
+        signedWireBytes: signedPayloads[i],
+      }),
+    ),
+  )
+}
+
+/**
  * Verifies the wallet's single `signTransactions([A, B])` response for the two-transaction fallback:
  * count must be 2, both message bytes identical to what we sent, both Ed25519 signatures valid for payer.
  */

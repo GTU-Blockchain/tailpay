@@ -34,7 +34,7 @@ Görevi alan yanına adını yazar, bitince kutuyu işaretler. Teslim: **15 Aral
 - [x] "Üstü" gösterimi — **Uğur**
 - [x] QR okutma, adres yapıştırma, Solana Pay URL ayrıştırma (`expo-camera` ile kamera taraması eklendi; native paket olduğu için APK yeniden derlenmeli) — **Nazan**
 - [x] Sığmayan işlemde `maxAccounts` düşürme — **Uğur**
-- [ ] Bölünmüş ödeme, ayrı işlemler (olmalı) — **Uğur**
+- [ ] Bölünmüş ödeme, 2 ya da 3 token (kod ve testler hazır, imzasız mainnet kontrolünden geçti; cihazda küçük gerçek ödeme kaldı. 13 Aralık akşamına kadar çalışmazsa çıkarılacak) — **Uğur**
 
 ## Değerlendirme motoru
 - [x] **ÖNCE BU (Uğur'un ödeme işi buna bağlı):** seçilen token'ın gerçek `decimals` ve `priceUsd` değerlerini `app/src/state/pay-flow-context.tsx`'e ekle — **Nazan**
@@ -42,7 +42,7 @@ Görevi alan yanına adını yazar, bitince kutuyu işaretler. Teslim: **15 Aral
 - [ ] Referansa güven + risk etiketi (yeşil/sarı/kırmızı), kilitli token'lar (risk etiketi ve gerekçeler ödeme ekranında görünüyor, kilitli token'lar teklif listesine girmiyor; güven değeri ekranda ayrıca gösterilmiyor) — **Nazan**
 - [x] Öneri: "en ucuz yol" + görünür gerekçe (tailpay'de en ucuz gerçek Jupiter teklifi öneriliyor, seçili token'ın gerekçeleri ekranda) — **Nazan**
 - [x] Yalnızca simülasyon yapan mod — **Uğur**
-- [ ] Bölünmüş öneri, en fazla 3 token (olmalı) — **Nazan**
+- [x] Bölünmüş öneri, en fazla 3 token (tek token yetmediğinde en ucuz ikili, ikili yetmezse üçlü) — **Uğur**
 - [x] Gerekirse iki işlemli yedek — **Uğur**
 
 ## Arayüz ve Para iste

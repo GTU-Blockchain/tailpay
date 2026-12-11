@@ -1,12 +1,14 @@
 /**
  * Real quotes for tailpay's Choose screen, from the app's own engine:
- * fresh wallet data → top candidates → Jupiter `/build` quotes → `rankTokens`.
+ * fresh wallet data → top candidates → Jupiter `/build` quotes → `rankTokens`, and a two-coin split
+ * (`fetchSplitQuote`) when no single coin can pay.
  * See docs/TECHNICAL.md "Ödeme maliyeti hesabı".
  */
 import type { ProxyClient } from '@/src/api/proxyClient'
 import { fetchJupiterCosts, selectQuoteCandidates } from '@/src/engine/jupiterCosts'
 import { fetchLiveWalletData } from '@/src/engine/liveHoldings'
 import { rankTokens } from '@/src/engine/rankTokens'
+import { fetchSplitQuote } from '@/src/engine/splitPlan'
 import { toSelectedToken } from '@/src/engine/selectedToken'
 import type { JupiterCostResult, TokenScore } from '@/src/engine/types'
 import { resolveUsdcPaymentRequest } from '@/src/payment/confirmFlow'
@@ -15,6 +17,7 @@ import { formatBalance, formatUsd, formatUsdc } from '../lib/format'
 import { RISK_TEXT } from '../lib/risk'
 import type { PaymentRequest } from '../lib/solanaPay'
 import type { Quote } from './payments'
+import { quoteFromSplit } from './splitQuote'
 
 /** tailpay's id for a mint: the short id for coins with bundled artwork, else the mint. */
 export function coinIdForMint(mint: string): CoinId {
@@ -129,5 +132,24 @@ export async function fetchLiveQuotes(
     marketByMint: data.marketByMint,
     targetAmountUsd: target,
   })
-  return quotesFromRanking(ranked, costs, coins, target)
+  const quotes = quotesFromRanking(ranked, costs, coins, target)
+  if (quotes.some((q) => !q.estimated)) return quotes
+
+  // No single coin has a real quote for the whole payment: try two coins together.
+  const split = await fetchSplitQuote({
+    client,
+    holdings: data.holdings,
+    marketByMint: data.marketByMint,
+    onPlan: (plan) =>
+      callbacks.onCandidates?.(
+        plan.map((leg) => ({
+          coinId: coinIdForMint(leg.holding.mint),
+          name: coins[coinIdForMint(leg.holding.mint)]?.name ?? leg.holding.symbol,
+        })),
+      ),
+    onProgress: (arrived, total) => callbacks.onProgress?.(arrived, total),
+    requiredOutputBaseUnits: resolved.transferAmountBaseUnits,
+    taker: owner,
+  })
+  return split ? [quoteFromSplit(split, coins, target, 'live')] : quotes
 }

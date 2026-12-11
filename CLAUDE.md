@@ -32,7 +32,7 @@ docs/     TECHNICAL.md, TODO.md, proxy API sözleşmesi
 
 ## Değişmez kurallar (ürün)
 
-- Ödeme tek işlem: talimat sırası `docs/TECHNICAL.md` → "Talimat sırası" tablosu. Sırayı değiştirme.
+- Ödeme tek işlem (istisnalar: iki işlemli yedek ve 2 token'lı bölünmüş ödeme, ikisi de açık uyarı ve onayla): talimat sırası `docs/TECHNICAL.md` → "Talimat sırası" tablosu. Sırayı değiştirme.
 - Jupiter: Swap V2 `/build`, ExactIn. `/order` kullanılmaz (özel talimat eklenemiyor).
 - İşlem 1232 baytı aşarsa `maxAccounts` 64 → 40 → 30 → 20.
 - Kilitli token'lar (SOL, SKR vb.) önerilmez.
