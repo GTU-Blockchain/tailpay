@@ -14,6 +14,7 @@ import { ToastProvider } from './components/Toast'
 import { TailpayStack } from './navigation/RootNavigator'
 import { ActivityLog } from './services/useActivityLog'
 import { LIVE_WALLET } from './services/useLiveWallet'
+import { AppearanceSync, useSavedAppearance } from './state/appearanceStore'
 import { AppStateProvider, liveInitialState, type Appearance } from './state/AppState'
 import { ExitContext, LegacyContext } from './state/exit'
 import { fontAssets } from './theme/fonts'
@@ -29,20 +30,28 @@ export interface TailpayRootProps {
   onExit?: () => void
   /** Opens the host app's older screens; Settings shows an "Old screens" link when set. */
   onOpenLegacy?: () => void
+  /** Used until the user picks one in Settings; that choice is saved and wins from then on. */
   appearance?: Appearance
 }
 
 export function TailpayRoot({ startConnected = true, onExit, onOpenLegacy, appearance = 'system' }: TailpayRootProps) {
   const [fontsLoaded, fontError] = useFonts(fontAssets)
-  if (!fontsLoaded && !fontError) return null
+  // Read before the first frame, so the app never flashes the other mode.
+  const savedAppearance = useSavedAppearance(appearance)
+  if ((!fontsLoaded && !fontError) || savedAppearance === undefined) return null
 
   return (
     <GestureHandlerRootView style={styles.root}>
       <ExitContext.Provider value={onExit}>
         <LegacyContext.Provider value={onOpenLegacy}>
           <AppStateProvider
-            initial={{ connected: startConnected, appearance, ...(LIVE_WALLET ? liveInitialState() : {}) }}
+            initial={{
+              connected: startConnected,
+              appearance: savedAppearance,
+              ...(LIVE_WALLET ? liveInitialState() : {}),
+            }}
           >
+            <AppearanceSync />
             {LIVE_WALLET ? <ActivityLog /> : null}
             <ThemeProvider>
               <ToastProvider>
