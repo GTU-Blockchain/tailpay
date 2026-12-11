@@ -89,6 +89,7 @@ Token listesi bağlı cüzdanın gerçek verisiyle çalışır (`app/src/engine/
 - **Bakiyeler:** Proxy RPC üzerinden `getBalance` (SOL) ve `getTokenAccountsByOwner` (yalnızca klasik Token Program; Token-2022 kapsam dışı). Aynı mint'in hesapları toplanır; sıfır bakiyeler ve USDC listeye girmez. USDC bakiyesi ana ekrandaki toplam için ayrıca `usdcBalance` olarak döner.
 - **CoinGecko:** `/cg/pools` (sembol, ad, logo, likidite, havuz yaşı, listelenme) ve `/cg/prices` (taze fiyat), 30'arlı gruplar halinde. Ödeme tutarı yalnızca `/cg/prices` fiyatıyla hesaplanır; havuz verisindeki fiyat dakikalarca eski olabileceği için kullanılmaz.
 - **SOL fiyatı:** Motor SOL için CoinGecko çağrısı yapmaz (SOL kilitlidir). tailpay ana ekranı SOL'ün dolar değerini göstermek için cüzdanda SOL varsa wrapped SOL fiyatını ayrı bir `/cg/prices` çağrısıyla alır; bu, ana ekran her açıldığında bir ek çağrıdır.
+- **Token logoları:** USDC, BONK, JUP, POPCAT, SAMO ve SOL'ün görselleri uygulamayla birlikte gelir (`app/assets/coins/`). Diğer token'ların logosu `/cg/pools` yanıtındaki logo adresidir; telefon bu resmi CoinGecko'nun herkese açık resim sunucusundan proxy'ye uğramadan doğrudan yükler. "Uygulama yalnızca proxy ile konuşur" kuralının tek istisnasıdır: istekte key ya da sır yoktur, yalnızca herkese açık bir resim adresi vardır. CoinGecko'da logosu olmayan token düz renkli bir daireyle gösterilir.
 - Mock veri yalnızca `EXPO_PUBLIC_USE_MOCKS=true` iken kullanılır ve `dataSource: 'mock'` olarak işaretlenir; mock fiyat canlı ödemeye hiçbir zaman geçmez.
 
 ### Ödeme maliyeti hesabı

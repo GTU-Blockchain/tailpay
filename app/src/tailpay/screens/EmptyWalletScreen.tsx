@@ -1,7 +1,7 @@
 import React from 'react'
 import { StyleSheet, View } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
-import { PrimaryButton, QuietButton, TopBarAction } from '../components/Buttons'
+import { PrimaryButton, QuietButton, SettingsButton } from '../components/Buttons'
 import { BodyCopy, Footer, Hero, HeroAmount, Screen, SectionTitle, TopBar } from '../components/Layout'
 import { Txt } from '../components/Txt'
 import { useToast } from '../components/Toast'
@@ -21,7 +21,7 @@ export function EmptyWalletView({ onSettings, onRequest }: { onSettings: () => v
   return (
     <Screen scroll>
       <TopBar>
-        <TopBarAction label="Settings" onPress={onSettings} />
+        <SettingsButton onPress={onSettings} />
       </TopBar>
       <Hero label="Your balance">
         <HeroAmount prefix="$" whole="0" cents="00" />

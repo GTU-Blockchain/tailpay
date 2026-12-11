@@ -1,7 +1,7 @@
 import React from 'react'
 import { Pressable, StyleSheet, View, type PressableProps, type StyleProp, type ViewStyle } from 'react-native'
 import { useTheme } from '../theme/ThemeProvider'
-import { BackChevron, CloseIcon } from './Icons'
+import { BackChevron, CloseIcon, SettingsIcon } from './Icons'
 import { Txt } from './Txt'
 
 interface BtnProps extends Omit<PressableProps, 'style' | 'children'> {
@@ -112,19 +112,17 @@ export function BackButton({
   )
 }
 
-export function TopBarAction({ label, onPress }: { label: string; onPress: () => void }) {
+/** The gear at the top right of Home: opens Settings. */
+export function SettingsButton({ onPress }: { onPress: () => void }) {
   const t = useTheme()
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel="Settings"
       onPress={onPress}
       style={({ pressed: p }) => [styles.topAction, p ? { backgroundColor: t.hairline } : null]}
     >
-      {({ pressed: p }) => (
-        <Txt size={14} weight={500} color={p ? t.ink : t.muted}>
-          {label}
-        </Txt>
-      )}
+      {({ pressed: p }) => <SettingsIcon color={p ? t.ink : t.muted} />}
     </Pressable>
   )
 }
@@ -169,11 +167,10 @@ const styles = StyleSheet.create({
   topAction: {
     minHeight: 44,
     minWidth: 44,
-    paddingHorizontal: 6,
-    marginRight: -6,
+    marginRight: -10,
     marginLeft: 'auto',
-    borderRadius: 10,
-    alignItems: 'flex-end',
+    borderRadius: 12,
+    alignItems: 'center',
     justifyContent: 'center',
   },
   row: { flexDirection: 'row', gap: 10, width: '100%' },
