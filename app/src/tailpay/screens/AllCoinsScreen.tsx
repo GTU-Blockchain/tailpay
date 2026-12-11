@@ -37,7 +37,8 @@ export function AllCoinsScreen({ navigation }: ScreenProps<'AllCoins'>) {
               note={q.listRisk}
               noteStrong={q.riskHigh}
               riskLevel={q.riskLevel}
-              detail={q.reasons?.join(' · ')}
+              // The first reason is the cost, which the row already shows on the right.
+              detail={q.reasons?.slice(1).join(' · ')}
               right={q.payUsdStr}
               rightSub={
                 isSel ? 'Selected' : 'Have ' + formatBalance(coinOf(state, q.coinId), state.balances[q.coinId] ?? 0)

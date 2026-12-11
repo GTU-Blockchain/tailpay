@@ -115,7 +115,7 @@ export const COIN_DEFS: Record<string, CoinDef> = {
     spendable: true,
     quote: { payAmount: 5.39, payUsd: 4.53, swapCostUsd: 0.03, changeUsdc: 0.02 },
     riskLevel: 'green',
-    riskReasons: ['Deep liquidity ($6.8M)', '24h volume $18.0M', '24h change +1.9%', 'Listed on CoinGecko'],
+    riskReasons: ['Deep liquidity ($6.8M)', '24h volume $18.0M', '24h change +2.6%', 'Listed on CoinGecko'],
     contextLine: 'Swap to {amount} USDC',
     twoStep: false,
     imgScale: 1.06,
