@@ -75,6 +75,20 @@ describe('planSplits', () => {
     }
   })
 
+  it('uses three coins only when no two are enough, cheapest last', () => {
+    const holdings = [coin(BONK, 2.2), coin(POPCAT, 2.2), coin(WIF, 2.2)]
+    const markets = { [BONK]: market(DEEP), [POPCAT]: market(MODERATE), [WIF]: market(LOW) }
+    const [plan] = planSplits(holdings, markets, usdc(5))
+    expect(plan.map((l) => l.holding.mint)).toEqual([WIF, POPCAT, BONK])
+    expect(plan.reduce((sum, l) => sum + l.shareBaseUnits, 0n)).toBe(usdc(5))
+    expect(plan.reduce((sum, l) => sum + l.percent, 0)).toBe(100)
+    for (const leg of plan) {
+      expect((Number(leg.shareBaseUnits) / 1e6) * SPLIT_BALANCE_MARGIN).toBeLessThanOrEqual(leg.holding.uiBalance)
+    }
+    // Two of them would have been enough for 4 USDC: then no plan uses three.
+    expect(planSplits(holdings, markets, usdc(4)).every((p) => p.length === 2)).toBe(true)
+  })
+
   it('finds nothing when two coins are not enough together', () => {
     expect(
       planSplits([coin(BONK, 2), coin(POPCAT, 3.1)], { [BONK]: market(DEEP), [POPCAT]: market(DEEP) }, usdc(5)),

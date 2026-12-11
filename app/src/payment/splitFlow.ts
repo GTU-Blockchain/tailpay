@@ -1,12 +1,13 @@
 /**
- * Pays one request with two coins (docs/TECHNICAL.md "Bölünmüş ödeme").
+ * Pays one request with two or three coins (docs/TECHNICAL.md "Bölünmüş ödeme").
  *
- * - Tx 1: swaps the first coin to USDC, into the payer's own account.
- * - Tx 2: swaps the second coin AND pays the recipient the full amount, atomically.
+ * - Every coin but the last: a swap to USDC, into the payer's own account.
+ * - The last coin: its swap AND the full payment to the recipient, atomically.
  *
- * Both are signed in one wallet prompt. Tx 2 is only sent after Tx 1 is confirmed. If Tx 1 fails,
- * nothing was spent. If Tx 2 fails, the recipient is not paid, the second coin is not spent, and the
- * payer keeps the USDC from Tx 1. The UI must explain this and ask before calling it.
+ * All are signed in one wallet prompt and sent one at a time, each only after the one before it is
+ * confirmed. If the first swap fails, nothing was spent. If a later step fails, the recipient is not
+ * paid, the coins not yet swapped are not spent, and the payer keeps the USDC from the swaps that
+ * landed. The UI must explain this and ask before calling it.
  */
 import { getCompiledTransactionMessageDecoder, type Address } from '@solana/kit'
 import { TOKEN_PROGRAM_ADDRESS, TRANSFER_CHECKED_DISCRIMINATOR } from '@solana-program/token'
@@ -48,10 +49,13 @@ import {
   isExpectedSimulateOnlyTransferInsufficientFunds,
   verifyCompiledAtomicPayTx,
   verifyCompiledSwapOnlyTx,
-  verifySignedTwoTxFallback,
+  verifySignedTransactions,
   type VerifiedCompiledAtomicPayTx,
 } from '@/src/payment/verifyTx'
 import { assertMainnetWalletReady, formatWalletError, type WalletReadinessSnapshot } from '@/src/wallet'
+
+/** Coins one payment can be split over: each one is a transaction. */
+export const MAX_SPLIT_LEGS = 3
 
 export const SIMULATE_ONLY_SPLIT_NOTE =
   "The second transaction needs the first swap's USDC, which is not sent in simulate-only mode, so its transfer reports insufficient funds."
@@ -67,14 +71,15 @@ export interface ExecuteSplitPaymentParams extends Omit<
   ExecuteConfirmPaymentParams,
   'selectedTokenMint' | 'tokenMetadata' | 'maxAccounts'
 > {
-  /** The two coins, in the order their swaps run. Shares must add up to the payment. */
-  legs: [SplitPaymentLeg, SplitPaymentLeg]
+  /** Two or three coins, in the order their swaps run. Shares must add up to the payment. */
+  legs: SplitPaymentLeg[]
 }
 
 const messageDecoder = getCompiledTransactionMessageDecoder()
 
 /**
- * True when a simulation of Tx 2 failed only because Tx 1's USDC is not there yet: insufficient funds
+ * True when a simulation of the paying transaction failed only because the earlier swaps' USDC is not
+ * there yet: insufficient funds
  * at the transfer itself. The same error from any other instruction (e.g. the swap) is a real failure.
  */
 export function failedOnlyAtTransfer(simulation: unknown, messageBytes: Uint8Array): boolean {
@@ -117,21 +122,26 @@ export async function executeSplitPayment(params: ExecuteSplitPaymentParams): Pr
   const total = request.transferAmountBaseUnits
   if (!simulateOnly) assertWithinLiveUsdcCap(total, params.maxLiveUsdc)
 
-  const [first, second] = params.legs
-  if (first.mint === second.mint) throw new Error('A split payment needs two different coins.')
-  if (
-    first.shareBaseUnits <= 0n ||
-    second.shareBaseUnits <= 0n ||
-    first.shareBaseUnits + second.shareBaseUnits !== total
-  ) {
+  const { legs } = params
+  if (legs.length < 2 || legs.length > MAX_SPLIT_LEGS) {
+    throw new Error(`A split payment needs 2 to ${MAX_SPLIT_LEGS} coins, got ${legs.length}.`)
+  }
+  if (new Set(legs.map((l) => l.mint)).size !== legs.length) {
+    throw new Error('A split payment needs different coins.')
+  }
+  const shareSum = legs.reduce((sum, l) => sum + l.shareBaseUnits, 0n)
+  if (legs.some((l) => l.shareBaseUnits <= 0n) || shareSum !== total) {
     throw new Error(
-      `Split shares (${first.shareBaseUnits} + ${second.shareBaseUnits}) do not add up to the payment (${total}).`,
+      `Split shares (${legs.map((l) => l.shareBaseUnits).join(' + ')}) do not add up to the payment (${total}).`,
     )
   }
-  const meta = params.legs.map((leg) =>
+  const last = legs.length - 1
+  // USDC the swap-only transactions deliver before the last one pays.
+  const earlierUsdc = total - legs[last].shareBaseUnits
+  const meta = legs.map((leg) =>
     resolveSelectedTokenMetadata(leg.mint, { liveMetadata: leg.tokenMetadata, useMocks: params.useMocks }),
   )
-  const quoteParams = params.legs.map((leg, i): QuoteForTokenParams => ({
+  const quoteParams = legs.map((leg, i): QuoteForTokenParams => ({
     client,
     delayFn,
     inputDecimals: meta[i].decimals,
@@ -145,109 +155,107 @@ export async function executeSplitPayment(params: ExecuteSplitPaymentParams): Pr
     taker: payer,
   }))
 
-  let ready: {
-    swap: CompiledAtomicPayTx
-    pay: CompiledAtomicPayTx
-    verifiedSwap: VerifiedCompiledAtomicPayTx
-    verifiedPay: VerifiedCompiledAtomicPayTx
-  } | null = null
+  let ready: { txs: CompiledAtomicPayTx[]; verified: VerifiedCompiledAtomicPayTx[] } | null = null
   // A route size that fitted once is where the next attempt starts, so a retry needs fewer quotes.
-  const maxAccounts: MaxAccountsStep[] = [64, 64]
+  const maxAccounts: MaxAccountsStep[] = legs.map(() => 64)
 
   for (let attempt = 1; attempt <= maxAttempts && !ready; attempt++) {
     assertActive(payer)
     params.onProgress?.('quoting')
-    if (attempt > 1) await delayFn(retryDelayMs)
+    const txs: CompiledAtomicPayTx[] = []
+    for (let i = 0; i <= last; i++) {
+      if (attempt > 1 || i > 0) await delayFn(retryDelayMs)
+      const legParams = { ...quoteParams[i], maxAccounts: maxAccounts[i] }
+      const initialQuote = await quoteForToken(legParams)
+      const tx =
+        i < last
+          ? await shrinkSwapOnlyIfTooLarge({
+              delayFn,
+              initialQuote,
+              payer,
+              quoteParams: legParams,
+              // A swap-only transaction pays nobody: the amount check against the request belongs to the last one.
+              request: { ...request.normalizedRequest, amount: undefined },
+              retryDelayMs,
+              transferAmountBaseUnits: legs[i].shareBaseUnits,
+            })
+          : await shrinkIfTooLarge({
+              delayFn,
+              initialQuote,
+              payer,
+              quoteParams: legParams,
+              request: request.normalizedRequest,
+              retryDelayMs,
+              transferAmountBaseUnits: total,
+              usdcFromEarlierSwapBaseUnits: earlierUsdc,
+            })
+      maxAccounts[i] = tx.maxAccounts
+      txs.push(tx)
+      assertActive(payer)
+    }
 
-    const swapParams = { ...quoteParams[0], maxAccounts: maxAccounts[0] }
-    const swap = await shrinkSwapOnlyIfTooLarge({
-      delayFn,
-      initialQuote: await quoteForToken(swapParams),
-      payer,
-      quoteParams: swapParams,
-      // Tx 1 pays nobody: the amount check against the request belongs to Tx 2.
-      request: { ...request.normalizedRequest, amount: undefined },
-      retryDelayMs,
-      transferAmountBaseUnits: first.shareBaseUnits,
-    })
-    maxAccounts[0] = swap.maxAccounts
-    assertActive(payer)
-
-    await delayFn(retryDelayMs)
-    const payParams = { ...quoteParams[1], maxAccounts: maxAccounts[1] }
-    const pay = await shrinkIfTooLarge({
-      delayFn,
-      initialQuote: await quoteForToken(payParams),
-      payer,
-      quoteParams: payParams,
-      request: request.normalizedRequest,
-      retryDelayMs,
-      transferAmountBaseUnits: total,
-      usdcFromEarlierSwapBaseUnits: first.shareBaseUnits,
-    })
-    maxAccounts[1] = pay.maxAccounts
-    assertActive(payer)
-
-    const isFresh = () => nowFn() - Math.min(swap.quote.quotedAtMs, pay.quote.quotedAtMs) < maxQuoteAgeMs
+    const isFresh = () => nowFn() - Math.min(...txs.map((tx) => tx.quote.quotedAtMs)) < maxQuoteAgeMs
     if (!isFresh()) continue
 
     params.onProgress?.('checking')
-    const verifiedSwap = verifyCompiledSwapOnlyTx(swap, { payer })
-    const verifiedPay = await verifyCompiledAtomicPayTx(pay, {
-      outputMint: request.outputMint,
-      payer,
-      recipient: request.recipient,
-      references: request.references,
-      transferAmountBaseUnits: total,
-    })
+    const verified = txs.slice(0, last).map((tx) => verifyCompiledSwapOnlyTx(tx, { payer }))
+    verified.push(
+      await verifyCompiledAtomicPayTx(txs[last], {
+        outputMint: request.outputMint,
+        payer,
+        recipient: request.recipient,
+        references: request.references,
+        transferAmountBaseUnits: total,
+      }),
+    )
     const simulateUnsigned = (tx: CompiledAtomicPayTx) =>
       client.rpc('simulateTransaction', [
         tx.serializedBase64,
         { commitment: 'confirmed', encoding: 'base64', sigVerify: false },
       ])
-    assertSimulationSucceeded(await simulateUnsigned(swap), 'Pre-sign first swap simulation')
-    const paySimulation = await simulateUnsigned(pay)
-    if (!failedOnlyAtTransfer(paySimulation, verifiedPay.messageBytes)) {
-      assertSimulationSucceeded(paySimulation, 'Pre-sign second swap and payment simulation')
+    for (let i = 0; i < last; i++) {
+      assertSimulationSucceeded(await simulateUnsigned(txs[i]), `Pre-sign swap ${i + 1} simulation`)
+    }
+    const paySimulation = await simulateUnsigned(txs[last])
+    if (!failedOnlyAtTransfer(paySimulation, verified[last].messageBytes)) {
+      assertSimulationSucceeded(paySimulation, 'Pre-sign last swap and payment simulation')
     }
     assertActive(payer)
-    if (isFresh()) ready = { pay, swap, verifiedPay, verifiedSwap }
+    if (isFresh()) ready = { txs, verified }
   }
   if (!ready) {
     throw new Error(`Quotes expired before wallet signing after ${maxAttempts} attempts; please try again.`)
   }
-  const { pay, swap, verifiedPay, verifiedSwap } = ready
+  const { txs, verified } = ready
 
   params.onProgress?.('signing')
   let signedPayloads: Uint8Array[]
   try {
-    signedPayloads = await params.wallet.signTransactions([verifiedSwap.wireBytes, verifiedPay.wireBytes])
+    signedPayloads = await params.wallet.signTransactions(verified.map((v) => v.wireBytes))
   } catch (error) {
     if (params.isAborted?.()) throw new PaymentFlowAbortedError()
     throw new Error(formatWalletError(error), { cause: error })
   }
   assertActive(payer)
-  const signed = await verifySignedTwoTxFallback({
-    expectedMessageBytesA: verifiedSwap.messageBytes,
-    expectedMessageBytesB: verifiedPay.messageBytes,
+  const signed = await verifySignedTransactions({
+    expectedMessageBytes: verified.map((v) => v.messageBytes),
     payer,
     signedPayloads,
   })
 
-  const txs = [swap, pay]
   const estimatedChange = txs.reduce((sum, tx) => sum + BigInt(tx.quote.estimatedChangeBaseUnits), 0n)
-  const legResult = (i: 0 | 1, sent?: PaymentExecutionResult): SplitLegResult => {
+  const legResult = (i: number, sent?: PaymentExecutionResult): SplitLegResult => {
     const actual = sent?.actualInputSpentUi
     return {
-      mint: params.legs[i].mint,
+      mint: legs[i].mint,
       spentIsEstimated: actual == null,
       spentUi: actual ?? formatBaseUnitsDecimal(BigInt(txs[i].quote.inputAmountBaseUnits), meta[i].decimals),
     }
   }
-  /** Builds the result; `legs` are the coins that were (or would be) spent. */
+  /** Builds the result; `spent` are the coins that were (or would be) spent. */
   const finish = (
     outcome: Pick<PaymentExecutionResult, 'status' | 'simulated'> & Partial<PaymentExecutionResult>,
-    legs: SplitLegResult[],
+    spent: SplitLegResult[],
     steps: Omit<TwoTxFallbackSummary, 'isFallback'>,
   ): PaymentExecutionResult => ({
     actualChangeBaseUnits: null,
@@ -257,7 +265,7 @@ export async function executeSplitPayment(params: ExecuteSplitPaymentParams): Pr
     estimatedChangeUsdc: formatBaseUnitsDecimal(estimatedChange, USDC_DECIMALS, { minFractionDigits: 4 }),
     signature: null,
     solscanUrl: null,
-    split: { legs },
+    split: { legs: spent },
     twoTxFallback: { isFallback: true, ...steps },
     ...outcome,
   })
@@ -270,33 +278,33 @@ export async function executeSplitPayment(params: ExecuteSplitPaymentParams): Pr
 
   if (simulateOnly) {
     params.onProgress?.('simulating')
-    const swapSimulation = await client.rpc('simulateTransaction', [
-      signed.swap.signedTransactionBase64,
-      { commitment: 'confirmed', encoding: 'base64', sigVerify: true },
-    ])
-    assertSimulationSucceeded(swapSimulation, 'Signed first swap simulation')
-    const paySimulation = await client.rpc('simulateTransaction', [
-      signed.transfer.signedTransactionBase64,
-      { commitment: 'confirmed', encoding: 'base64', sigVerify: true },
-    ])
-    const needsFirstSwap = failedOnlyAtTransfer(paySimulation, verifiedPay.messageBytes)
-    if (!needsFirstSwap) assertSimulationSucceeded(paySimulation, 'Signed second swap and payment simulation')
+    const simulations: unknown[] = []
+    for (let i = 0; i <= last; i++) {
+      simulations.push(
+        await client.rpc('simulateTransaction', [
+          signed[i].signedTransactionBase64,
+          { commitment: 'confirmed', encoding: 'base64', sigVerify: true },
+        ]),
+      )
+      if (i < last) assertSimulationSucceeded(simulations[i], `Signed swap ${i + 1} simulation`)
+    }
+    const needsEarlierSwaps = failedOnlyAtTransfer(simulations[last], verified[last].messageBytes)
+    if (!needsEarlierSwaps) assertSimulationSucceeded(simulations[last], 'Signed last swap and payment simulation')
     assertActive(payer)
     return finish(
-      { simulated: true, simulationResult: { swap: swapSimulation, transfer: paySimulation }, status: 'confirmed' },
-      [legResult(0), legResult(1)],
+      { simulated: true, simulationResult: simulations, status: 'confirmed' },
+      legs.map((_, i) => legResult(i)),
       {
         swapStep: step('simulated'),
-        transferSimulationNote: needsFirstSwap ? SIMULATE_ONLY_SPLIT_NOTE : null,
+        transferSimulationNote: needsEarlierSwaps ? SIMULATE_ONLY_SPLIT_NOTE : null,
         transferStep: step('simulated'),
         userKeepsUsdc: false,
       },
     )
   }
 
-  const send = (i: 0 | 1) => {
+  const send = (i: number) => {
     const { quote } = txs[i]
-    const payload = i === 0 ? signed.swap : signed.transfer
     params.onProgress?.('sending')
     return sendAndConfirm({
       client,
@@ -304,9 +312,9 @@ export async function executeSplitPayment(params: ExecuteSplitPaymentParams): Pr
       delayFn,
       estimatedChangeBaseUnits: quote.estimatedChangeBaseUnits,
       estimatedInputAmountBaseUnits: quote.inputAmountBaseUnits,
-      expectedSignature: payload.signatureBase58,
+      expectedSignature: signed[i].signatureBase58,
       inputDecimals: meta[i].decimals,
-      inputMint: params.legs[i].mint,
+      inputMint: legs[i].mint,
       lastValidBlockHeight: BigInt(quote.jupBuild.blockhashWithMetadata.lastValidBlockHeight),
       nowFn,
       onSubmitted: (info) => {
@@ -316,41 +324,68 @@ export async function executeSplitPayment(params: ExecuteSplitPaymentParams): Pr
       payer,
       pollIntervalMs: params.pollIntervalMs,
       shouldStopResending: () => Boolean(params.isAborted?.()),
-      signedTransactionBase64: payload.signedTransactionBase64,
+      signedTransactionBase64: signed[i].signedTransactionBase64,
       simulateOnly: false,
     })
   }
 
-  assertActive(payer)
-  const swapped = await send(0)
-  if (swapped.status !== 'confirmed') {
-    // Never send the payment on top of a swap that failed or might still land.
-    const { errorMessage, signature, solscanUrl, status } = swapped
-    return finish(
-      { errorMessage, signature, simulated: false, solscanUrl, status },
-      status === 'unknown' ? [legResult(0, swapped)] : [],
+  // The swap-only transactions, one at a time: each waits for the one before it to be confirmed.
+  const swapped: PaymentExecutionResult[] = []
+  const spentSoFar = () => swapped.map((sent, i) => legResult(i, sent))
+  /** Some swaps landed but the recipient was not paid: the payer keeps that USDC and the coins not swapped. */
+  const keptUsdc = (
+    reason: string,
+    status: TwoTxStepSummary['status'],
+    sent?: PaymentExecutionResult,
+    spent = spentSoFar(),
+  ) =>
+    finish(
       {
-        swapStep: step(status, swapped),
-        transferStep: step('skipped', undefined, 'Not sent because the first swap was not confirmed.'),
-        userKeepsUsdc: false,
+        errorMessage: `Swapped coins stay in your wallet as USDC, but the payment was not made: ${reason}`,
+        signature: sent?.signature ?? swapped[swapped.length - 1]?.signature ?? null,
+        simulated: false,
+        solscanUrl: sent?.solscanUrl ?? swapped[swapped.length - 1]?.solscanUrl ?? null,
+        status: 'failed',
       },
+      spent,
+      {
+        swapStep: step('confirmed', swapped[swapped.length - 1]),
+        transferStep: step(status, sent, reason),
+        userKeepsUsdc: true,
+      },
+    )
+
+  for (let i = 0; i < last; i++) {
+    assertActive(payer)
+    if (i > 0 && params.isAborted?.()) return keptUsdc('the screen was closed before the payment was sent.', 'skipped')
+    const result = await send(i)
+    if (result.status === 'confirmed') {
+      swapped.push(result)
+      continue
+    }
+    // Never go on after a swap that failed or might still land.
+    if (i === 0) {
+      const { errorMessage, signature, solscanUrl, status } = result
+      return finish(
+        { errorMessage, signature, simulated: false, solscanUrl, status },
+        status === 'unknown' ? [legResult(0, result)] : [],
+        {
+          swapStep: step(status, result),
+          transferStep: step('skipped', undefined, 'Not sent because the first swap was not confirmed.'),
+          userKeepsUsdc: false,
+        },
+      )
+    }
+    const spent = result.status === 'unknown' ? [...spentSoFar(), legResult(i, result)] : spentSoFar()
+    return keptUsdc(
+      `swap ${i + 1} ${result.status === 'unknown' ? 'could not be confirmed' : 'failed'}.`,
+      'skipped',
+      result,
+      spent,
     )
   }
 
-  /** The first swap landed but the recipient was not paid: the payer keeps its USDC and the second coin. */
-  const keptUsdc = (reason: string, status: 'failed' | 'expired' | 'skipped', sent?: PaymentExecutionResult) =>
-    finish(
-      {
-        errorMessage: `The first swap is confirmed and you keep its USDC, but the payment was not made: ${reason}`,
-        signature: sent?.signature ?? swapped.signature,
-        simulated: false,
-        solscanUrl: sent?.solscanUrl ?? swapped.solscanUrl,
-        status: 'failed',
-      },
-      [legResult(0, swapped)],
-      { swapStep: step('confirmed', swapped), transferStep: step(status, sent, reason), userKeepsUsdc: true },
-    )
-
+  const pay = txs[last]
   if (params.isAborted?.()) return keptUsdc('the screen was closed before the payment was sent.', 'skipped')
   try {
     const balance = await readPayerUsdcBalanceBaseUnits(client, payer)
@@ -371,21 +406,21 @@ export async function executeSplitPayment(params: ExecuteSplitPaymentParams): Pr
 
   let paid: PaymentExecutionResult
   try {
-    paid = await send(1)
+    paid = await send(last)
   } catch (error) {
     if (errorText(error).includes('unexpected signature')) {
       // The RPC took the transaction but answered oddly: it may have landed, so don't call it failed.
       return finish(
         {
           errorMessage: UNKNOWN_PAYMENT_STATUS_MESSAGE,
-          signature: signed.transfer.signatureBase58,
+          signature: signed[last].signatureBase58,
           simulated: false,
-          solscanUrl: getSolscanTxUrl(signed.transfer.signatureBase58),
+          solscanUrl: getSolscanTxUrl(signed[last].signatureBase58),
           status: 'unknown',
         },
-        [legResult(0, swapped), legResult(1)],
+        [...spentSoFar(), legResult(last)],
         {
-          swapStep: step('confirmed', swapped),
+          swapStep: step('confirmed', swapped[swapped.length - 1]),
           transferStep: step('unknown', undefined, UNKNOWN_PAYMENT_STATUS_MESSAGE),
           userKeepsUsdc: false,
         },
@@ -399,8 +434,12 @@ export async function executeSplitPayment(params: ExecuteSplitPaymentParams): Pr
   const { errorMessage, signature, solscanUrl, status } = paid
   return finish(
     { errorMessage, signature, simulated: false, solscanUrl, status },
-    [legResult(0, swapped), legResult(1, paid)],
-    { swapStep: step('confirmed', swapped), transferStep: step(status, paid), userKeepsUsdc: false },
+    [...spentSoFar(), legResult(last, paid)],
+    {
+      swapStep: step('confirmed', swapped[swapped.length - 1]),
+      transferStep: step(status, paid),
+      userKeepsUsdc: false,
+    },
   )
 }
 

@@ -149,7 +149,7 @@ export function FailedScreen({ navigation }: ScreenProps<'Failed'>) {
       </Hero>
       {selected ? (
         <RestingCard
-          // A split that stopped halfway swapped only its first coin.
+          // A split that stopped halfway swapped only its first coin(s); show the first.
           coinId={keptUsdc && selected.split ? selected.split[0].coinId : selected.coinId}
           subline={keptUsdc ? 'Swapped to USDC' : 'Balance unchanged'}
         />

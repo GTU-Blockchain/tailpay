@@ -1,6 +1,6 @@
 /**
  * Split recommendation (docs/TECHNICAL.md "Bölünmüş ödeme"): when no single coin covers the
- * payment, finds the cheapest two coins that cover it together.
+ * payment, finds the cheapest two coins that cover it together, or three when no two do.
  */
 import type { ProxyClient } from '@/src/api/proxyClient'
 import {
@@ -28,7 +28,7 @@ export const MAX_SPLIT_CANDIDATES = 5
 /** Smallest share worth a swap of its own, as a fraction of the payment (when the coin has that much). */
 const MIN_SHARE = 0.05
 
-/** Pairs quoted before giving up, when a coin in the cheaper pair has no route. */
+/** Plans quoted before giving up, when a coin in a cheaper plan has no route. */
 const MAX_QUOTED_PAIRS = 2
 
 const USDC_SCALE = 10 ** USDC_DECIMALS
@@ -42,8 +42,11 @@ export interface SplitLeg {
   percent: number
 }
 
-/** Two coins in the order their swaps run. */
-export type SplitPlan = [SplitLeg, SplitLeg]
+/** Most coins one payment is split over: each extra coin is one more transaction. */
+export const MAX_SPLIT_COINS = 3
+
+/** Two or three coins, in the order their swaps run. */
+export type SplitPlan = SplitLeg[]
 
 export interface QuotedSplitLeg extends SplitLeg {
   inputAmountUi: number
@@ -55,7 +58,7 @@ export interface QuotedSplitLeg extends SplitLeg {
 }
 
 export interface QuotedSplit {
-  legs: [QuotedSplitLeg, QuotedSplitLeg]
+  legs: QuotedSplitLeg[]
   netCostUsd: number
   changeUsd: number
   riskLabel: RiskLabel
@@ -69,18 +72,33 @@ interface Candidate {
   costRate: number
 }
 
+function combinations<T>(items: T[], size: number): T[][] {
+  if (size === 0) return [[]]
+  return items.flatMap((item, i) => combinations(items.slice(i + 1), size - 1).map((rest) => [item, ...rest]))
+}
+
+/** Whole percentages that add up to 100: the largest share takes the rounding. */
+function percentages(shares: bigint[], total: bigint): number[] {
+  const rounded = shares.map((s) => Math.max(1, Math.round((Number(s) / Number(total)) * 100)))
+  const largest = shares.reduce((best, s, i) => (s > shares[best] ? i : best), 0)
+  rounded[largest] = 100 - rounded.reduce((sum, p, i) => (i === largest ? sum : sum + p), 0)
+  return rounded
+}
+
 /**
- * Every pair that covers the payment, cheapest first. In a pair the cheaper coin pays as much as its
- * balance allows and the other one pays the rest.
+ * Every set of coins that covers the payment, cheapest first: pairs when any pair is enough,
+ * otherwise sets of three. Cheaper coins pay as much as their balance allows, the most
+ * expensive one pays the rest.
  *
- * The coin that is harder to swap goes first: if its swap fails, nothing has been spent yet.
+ * The coin that is hardest to swap goes first: if its swap fails, nothing has been spent yet.
+ * The cheapest one goes last, in the transaction that also pays.
  */
 export function planSplits(
   holdings: WalletTokenHolding[],
   marketByMint: Record<string, TokenMarketSnapshot>,
   targetBaseUnits: bigint,
 ): SplitPlan[] {
-  if (targetBaseUnits < 2n) return []
+  if (targetBaseUnits < 3n) return []
   const candidates: Candidate[] = preselectCandidates(holdings, holdings.length, marketByMint)
     .flatMap((holding) => {
       const market = marketByMint[holding.mint]
@@ -90,40 +108,53 @@ export function planSplits(
       return capacity > 0n ? [{ capacity, costRate: swapCostRate(market.liquidityUsd ?? 0), holding, priceUsd }] : []
     })
     .slice(0, MAX_SPLIT_CANDIDATES)
+  const minShare = BigInt(Math.max(1, Math.round(Number(targetBaseUnits) * MIN_SHARE)))
 
-  const pairs: { plan: SplitPlan; cost: number; capacity: bigint }[] = []
-  for (let i = 0; i < candidates.length; i++) {
-    for (let j = i + 1; j < candidates.length; j++) {
-      const [a, b] = [candidates[i], candidates[j]]
-      if (a.capacity + b.capacity < targetBaseUnits) continue
-      const [cheap, other] = a.costRate <= b.costRate ? [a, b] : [b, a]
+  for (let size = 2; size <= MAX_SPLIT_COINS; size++) {
+    const plans: { plan: SplitPlan; cost: number; capacity: bigint }[] = []
+    for (const set of combinations(candidates, size)) {
+      const capacity = set.reduce((sum, c) => sum + c.capacity, 0n)
+      if (capacity < targetBaseUnits) continue
+      const cheapFirst = [...set].sort((a, b) => a.costRate - b.costRate)
 
-      const rest = targetBaseUnits > cheap.capacity ? targetBaseUnits - cheap.capacity : 0n
-      const minShare = BigInt(Math.max(1, Math.round(Number(targetBaseUnits) * MIN_SHARE)))
-      const wanted = rest > minShare ? rest : minShare
-      const otherShare = wanted < other.capacity ? wanted : other.capacity
-      const cheapShare = targetBaseUnits - otherShare
+      // Fill the cheaper coins first, keeping at least a small share for each coin after them.
+      const shares: bigint[] = []
+      let rest = targetBaseUnits
+      cheapFirst.forEach((coin, i) => {
+        const keep = minShare * BigInt(size - 1 - i)
+        const room = rest - keep
+        const share = i === size - 1 ? rest : coin.capacity < room ? coin.capacity : room
+        shares.push(share)
+        rest -= share
+      })
+      if (shares.some((share, i) => share <= 0n || share > cheapFirst[i].capacity)) continue
 
-      const otherPercent = Math.min(99, Math.max(1, Math.round((Number(otherShare) / Number(targetBaseUnits)) * 100)))
-      pairs.push({
-        capacity: a.capacity + b.capacity,
-        cost: Number(cheapShare) * cheap.costRate + Number(otherShare) * other.costRate,
-        plan: [
-          { holding: other.holding, percent: otherPercent, priceUsd: other.priceUsd, shareBaseUnits: otherShare },
-          { holding: cheap.holding, percent: 100 - otherPercent, priceUsd: cheap.priceUsd, shareBaseUnits: cheapShare },
-        ],
+      const percent = percentages(shares, targetBaseUnits)
+      const legs = cheapFirst.map((coin, i): SplitLeg => ({
+        holding: coin.holding,
+        percent: percent[i],
+        priceUsd: coin.priceUsd,
+        shareBaseUnits: shares[i],
+      }))
+      plans.push({
+        capacity,
+        cost: cheapFirst.reduce((sum, coin, i) => sum + Number(shares[i]) * coin.costRate, 0),
+        plan: legs.reverse(),
       })
     }
+    if (plans.length) {
+      return plans
+        .sort((x, y) => x.cost - y.cost || (y.capacity > x.capacity ? 1 : y.capacity < x.capacity ? -1 : 0))
+        .map((p) => p.plan)
+    }
   }
-  return pairs
-    .sort((x, y) => x.cost - y.cost || (y.capacity > x.capacity ? 1 : y.capacity < x.capacity ? -1 : 0))
-    .map((p) => p.plan)
+  return []
 }
 
 /** Labels and explains a split whose swap amounts are known. */
 export function rateSplit(
-  legs: [SplitLeg, SplitLeg],
-  costs: [QuotedLegCost, QuotedLegCost],
+  legs: SplitLeg[],
+  costs: QuotedLegCost[],
   marketByMint: Record<string, TokenMarketSnapshot>,
 ): QuotedSplit {
   const rated = legs.map((leg, i): QuotedSplitLeg => {
@@ -136,7 +167,7 @@ export function rateSplit(
       reasons: market.reasons,
       riskLabel: worseRisk(market.riskLabel, costRiskLabel(cost.inputValueUsd - cost.changeUsd, share)),
     }
-  }) as [QuotedSplitLeg, QuotedSplitLeg]
+  })
 
   const target = rated.reduce((sum, l) => sum + Number(l.shareBaseUnits), 0) / USDC_SCALE
   const changeUsd = rated.reduce((sum, l) => sum + l.changeUsd, 0)
@@ -147,13 +178,15 @@ export function rateSplit(
     legs: rated,
     netCostUsd,
     reasons: [
-      'No single coin in your wallet can make this payment',
+      rated.length > 2
+        ? 'No single coin or pair of coins in your wallet can make this payment'
+        : 'No single coin in your wallet can make this payment',
       `Costs $${netCostUsd.toFixed(netCostUsd < 1 ? 4 : 2)} after change (${overheadPct >= 0 ? '+' : ''}${overheadPct.toFixed(1)}% vs payment)`,
       ...rated.map(
         (l) => `${l.percent}% with ${formatTokenAmount(l.inputAmountUi)} ${l.holding.symbol}: ${l.reasons.join(', ')}`,
       ),
     ],
-    riskLabel: worseRisk(rated[0].riskLabel, rated[1].riskLabel),
+    riskLabel: rated.reduce((worst, l) => worseRisk(worst, l.riskLabel), rated[0].riskLabel),
   }
 }
 
@@ -165,15 +198,15 @@ export interface FetchSplitQuoteParams {
   holdings: WalletTokenHolding[]
   marketByMint: Record<string, TokenMarketSnapshot>
   requiredOutputBaseUnits: bigint
-  /** A pair is about to be quoted. */
+  /** A plan is about to be quoted. */
   onPlan?: (plan: SplitPlan) => void
-  /** Quotes of the current pair that have arrived. */
+  /** Quotes of the current plan that have arrived. */
   onProgress?: (arrived: number, total: number) => void
   delayFn?: DelayFn
   retryDelayMs?: number
 }
 
-/** The cheapest pair with a real Jupiter quote for both coins, or null when there is none. */
+/** The cheapest set of coins with a real Jupiter quote for each, or null when there is none. */
 export async function fetchSplitQuote(params: FetchSplitQuoteParams): Promise<QuotedSplit | null> {
   const delayFn = params.delayFn ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
   const retryDelayMs = params.retryDelayMs ?? DEFAULT_JUPITER_RETRY_DELAY_MS
@@ -206,10 +239,10 @@ export async function fetchSplitQuote(params: FetchSplitQuoteParams): Promise<Qu
         params.onProgress?.(costs.length, plan.length)
       }
     } catch {
-      // No route or too expensive for one of the coins: try the next pair.
+      // No route or too expensive for one of the coins: try the next plan.
       continue
     }
-    return rateSplit(plan, costs as [QuotedLegCost, QuotedLegCost], params.marketByMint)
+    return rateSplit(plan, costs, params.marketByMint)
   }
   return null
 }

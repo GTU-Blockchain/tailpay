@@ -58,13 +58,13 @@ export interface Quote {
   /** The ranked token behind a live quote; this is what the payment flow pays with. */
   token?: SelectedToken
   /**
-   * Two coins pay together, in the order their swaps run. `coinId` is then the one that pays more,
-   * `name` is both names and `payAmountStr` already includes them.
+   * Two or three coins pay together, in the order their swaps run. `coinId` is then the one that pays more,
+   * `name` is all the names and `payAmountStr` already includes them.
    */
-  split?: [SplitQuoteLeg, SplitQuoteLeg]
+  split?: SplitQuoteLeg[]
 }
 
-/** "205,773 BONK", or both coins of a split payment. */
+/** "205,773 BONK", or every coin of a split payment. */
 export function spentText(quote: Pick<Quote, 'payAmountStr' | 'name' | 'split'>): string {
   return quote.split ? quote.payAmountStr : quote.payAmountStr + ' ' + quote.name
 }

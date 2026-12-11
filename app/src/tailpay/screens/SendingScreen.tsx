@@ -135,7 +135,7 @@ export function SendingScreen({ navigation, route }: ScreenProps<'Sending'>) {
     phase === 'preparing'
       ? `Quoting ${selected.name} again and checking the transaction before your wallet opens.`
       : phase === 'wallet'
-        ? `Confirm spending ${spentText(selected)} in your wallet prompt${selected.split ? ', which shows two transactions' : ''}.`
+        ? `Confirm spending ${spentText(selected)} in your wallet prompt${selected.split ? `, which shows ${selected.split.length} transactions` : ''}.`
         : live && practice
           ? 'Practice mode: the signed payment is simulated, nothing is sent.'
           : `Sending ${formatUsdc(request.amount)} to ${request.label}. This usually takes a few seconds.`

@@ -67,13 +67,13 @@ export async function runLivePayment(params: RunLivePaymentParams): Promise<Live
     return { kind: 'failed', message: 'This payment is missing its request or coin. Scan the code again.' }
   }
   if (quote.split) {
-    const [first, second] = quote.split.map((leg) => ({
+    const legs = quote.split.map((leg) => ({
       mint: leg.token.mint,
       shareBaseUnits: BigInt(leg.shareBaseUnits),
       tokenMetadata: getLiveTokenMetadata(leg.token),
     }))
     try {
-      const result = await executeSplitPayment({ ...rest, legs: [first, second], request: request.transfer })
+      const result = await executeSplitPayment({ ...rest, legs, request: request.transfer })
       return { kind: 'done', result }
     } catch (error) {
       if (error instanceof PaymentFlowAbortedError) return { kind: 'aborted' }
@@ -114,7 +114,7 @@ export function routeForResult(result: PaymentExecutionResult): ResultRoute {
 export function failureText(result: PaymentExecutionResult | null, error: string | null): string | null {
   if (result?.twoTxFallback?.userKeepsUsdc) {
     return result.split
-      ? 'Your first coin was swapped to USDC, but the shop wasn’t paid. The USDC stays in your wallet, and your second coin was not spent.'
+      ? 'Some of your coins were swapped to USDC, but the shop wasn’t paid. The USDC stays in your wallet, and the coins that weren’t swapped were not spent.'
       : 'Your coin was swapped to USDC, but the shop wasn’t paid. The USDC stays in your wallet.'
   }
   return result?.errorMessage ?? error
@@ -142,14 +142,14 @@ export function settleQuote(
         payAmountStr: formatBalance(formatOf(leg), spent),
         payUsd: leg.payAmount > 0 ? leg.payUsd * (spent / leg.payAmount) : leg.payUsd,
       }
-    }) as [SplitQuoteLeg, SplitQuoteLeg]
+    })
     const change = parseUi(result.actualChangeUsdc) ?? parseUi(result.estimatedChangeUsdc) ?? quote.changeUsdc
     return {
       ...quote,
       changeUsdc: change,
       changeUsdcStr: formatUsdc(change),
       payAmountStr: split.map((l) => l.payAmountStr + ' ' + l.name).join(' + '),
-      payUsd: split[0].payUsd + split[1].payUsd,
+      payUsd: split.reduce((sum, l) => sum + l.payUsd, 0),
       split,
     }
   }

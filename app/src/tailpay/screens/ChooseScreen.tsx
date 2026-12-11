@@ -200,14 +200,14 @@ export function ChooseScreen({ navigation }: ScreenProps<'Choose'>) {
   )
 }
 
-/** No single coin can pay: two coins together, with the share of each. */
+/** No single coin can pay: two or three coins together, with the share of each. */
 function SplitChoose({
   quote,
   legs,
   navigation,
 }: {
   quote: Quote
-  legs: [SplitQuoteLeg, SplitQuoteLeg]
+  legs: SplitQuoteLeg[]
   navigation: ScreenProps<'Choose'>['navigation']
 }) {
   const { request } = usePayment()
@@ -223,10 +223,12 @@ function SplitChoose({
       <View style={styles.split} testID="choose-split">
         <View>
           <Txt size={20} weight={700} ls={-0.02} lh={1.22}>
-            Pay with two coins
+            {`Pay with ${legs.length} coins`}
           </Txt>
           <Txt size={15} muted lh={1.45} style={{ marginTop: 4 }}>
-            No single coin can make this payment. These two can, at the lowest cost we found.
+            {legs.length > 2
+              ? 'No single coin or pair of coins can make this payment. These three can, at the lowest cost we found.'
+              : 'No single coin can make this payment. These two can, at the lowest cost we found.'}
           </Txt>
         </View>
         <SplitBar legs={legs} />
@@ -245,7 +247,10 @@ function SplitChoose({
         ))}
       </View>
       <Footer centered style={{ paddingTop: 18 }}>
-        <PrimaryButton label="Continue with both coins" onPress={() => navigation.navigate('Confirm')} />
+        <PrimaryButton
+          label={legs.length > 2 ? 'Continue with all three' : 'Continue with both coins'}
+          onPress={() => navigation.navigate('Confirm')}
+        />
         <CoinGeckoCredit />
       </Footer>
     </Screen>

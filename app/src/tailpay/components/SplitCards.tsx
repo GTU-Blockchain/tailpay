@@ -8,7 +8,7 @@ import { CoinCard } from './CoinCard'
 import { Txt } from './Txt'
 
 /** How much of the payment each coin covers, in the coins' own card colors. */
-export function SplitBar({ legs }: { legs: [SplitQuoteLeg, SplitQuoteLeg] }) {
+export function SplitBar({ legs }: { legs: SplitQuoteLeg[] }) {
   const { state } = useAppState()
   const t = useTheme()
   return (
@@ -42,8 +42,8 @@ export function SplitBar({ legs }: { legs: [SplitQuoteLeg, SplitQuoteLeg] }) {
   )
 }
 
-/** Both coins of a split payment, one under the other. */
-export function SplitCards({ legs, height = 124 }: { legs: [SplitQuoteLeg, SplitQuoteLeg]; height?: number }) {
+/** The coins of a split payment, one under the other. */
+export function SplitCards({ legs, height = 124 }: { legs: SplitQuoteLeg[]; height?: number }) {
   return (
     <View style={{ gap: 12 }}>
       {legs.map((l) => (
@@ -58,7 +58,7 @@ export function SplitCards({ legs, height = 124 }: { legs: [SplitQuoteLeg, Split
           figureSize={24}
           riskLevel={l.riskLevel}
           subline=" "
-          art={{ size: 96, right: -18, bottom: -22 }}
+          art={height < 110 ? { size: 72, right: -12, bottom: -18 } : { size: 96, right: -18, bottom: -22 }}
           padding={{ top: 12, h: 16, bottom: 12 }}
         />
       ))}

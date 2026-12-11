@@ -70,13 +70,20 @@ async function signWire(
 const MIN_EXTRA = 5_000n
 const TOTAL = 500_000n
 const SHARES = [175_000n, 325_000n] as const
+/** A three-coin split of the same 0.50 USDC. */
+const SHARES3: Record<string, bigint> = {
+  [MOCK_MINTS.WIF]: 100_000n,
+  [MOCK_MINTS.POPCAT]: 150_000n,
+  [MOCK_MINTS.BONK]: 250_000n,
+}
+let threeCoins = false
 const OK = { context: { slot: 1 }, value: { err: null, logs: [] } }
 const BLOCK_HEIGHT = 360_000_100
 
 /** Each coin gets a quote just above its share, with its own blockhash. */
 function build(query: JupBuildQuery, overrides: Partial<JupBuildResponse> = {}): JupBuildResponse {
   const first = query.inputMint === MOCK_MINTS.WIF
-  const share = first ? SHARES[0] : SHARES[1]
+  const share = threeCoins ? SHARES3[query.inputMint] : first ? SHARES[0] : SHARES[1]
   return {
     addressesByLookupTableAddress: {},
     blockhashWithMetadata: {
@@ -153,7 +160,10 @@ function world(
       w.order.push(method)
       if (method === 'simulateTransaction') {
         const signedIndex = wires.indexOf(params[0] as string)
-        const isPay = signedIndex === -1 ? unsignedSimulations++ % 2 === 1 : signedIndex === 1
+        const wire = Uint8Array.from(Buffer.from(params[0] as string, 'base64'))
+        const isPay = transfersIn(wire).length > 0
+        void signedIndex
+        void unsignedSimulations
         return isPay && w.sent.length === 0 ? (options.paySimulation ?? shortAt(TRANSFER_INDEX)) : OK
       }
       if (method === 'sendTransaction') {
@@ -244,7 +254,7 @@ describe('executeSplitPayment', () => {
 
   it('does not open the wallet when the second swap itself would fail', async () => {
     const w = world({ paySimulation: shortAt(TRANSFER_INDEX - 2) })
-    await expect(pay(w)).rejects.toThrow(/second swap and payment simulation/)
+    await expect(pay(w)).rejects.toThrow(/last swap and payment simulation/)
     expect(w.signTransactions).not.toHaveBeenCalled()
   })
 
@@ -309,7 +319,7 @@ describe('executeSplitPayment', () => {
       /do not add up/,
     )
     await expect(pay(w, { legs: [leg(MOCK_MINTS.WIF, 175_000n), leg(MOCK_MINTS.WIF, 325_000n)] })).rejects.toThrow(
-      /two different coins/,
+      /different coins/,
     )
     await expect(pay(w, { maxLiveUsdc: '0.25' })).rejects.toThrow(/live safety cap/)
     expect(buildSwap).not.toHaveBeenCalled()
@@ -329,5 +339,59 @@ describe('executeSplitPayment', () => {
     const w = world()
     await expect(pay(w, { nowFn: () => (now += 10_000) })).rejects.toThrow(/Quotes expired/)
     expect(w.signTransactions).not.toHaveBeenCalled()
+  })
+})
+
+describe('executeSplitPayment with three coins', () => {
+  const legs = [MOCK_MINTS.WIF, MOCK_MINTS.POPCAT, MOCK_MINTS.BONK].map((mint) => ({
+    mint,
+    shareBaseUnits: SHARES3[mint],
+    tokenMetadata: { decimals: 6, priceUsd: 1 },
+  }))
+  const pay3 = (w: World, overrides: Partial<ExecuteSplitPaymentParams> = {}) => pay(w, { legs, ...overrides })
+
+  it('signs three transactions at once, sends them in order, and pays only in the last', async () => {
+    threeCoins = true
+    try {
+      // After two swaps: 100k + 150k plus a little change; the last swap brings the rest.
+      const w = world({ usdcBalance: '255000' })
+      const result = await pay3(w)
+      expect(w.signTransactions).toHaveBeenCalledTimes(1)
+      expect(w.payloads).toHaveLength(3)
+      expect(w.payloads.map((p) => transfersIn(p).map((t) => t.amount))).toEqual([[], [], [TOTAL]])
+      expect(w.sent).toEqual(w.signatures)
+      // Each send waits for the one before it to be confirmed.
+      const sends = w.order.flatMap((m, i) => (m === 'sendTransaction' ? [i] : []))
+      expect(sends).toHaveLength(3)
+      for (let i = 1; i < sends.length; i++) {
+        expect(w.order.slice(sends[i - 1], sends[i])).toContain('getSignatureStatuses')
+      }
+      expect(result).toMatchObject({ signature: w.signatures[2], status: 'confirmed' })
+      expect(result.split?.legs.map((l) => l.mint)).toEqual(legs.map((l) => l.mint))
+    } finally {
+      threeCoins = false
+    }
+  })
+
+  it('stops after a failed second swap: no payment, the first swap kept as USDC, the third coin unspent', async () => {
+    threeCoins = true
+    try {
+      const w = world({
+        status: (i) => ({ confirmationStatus: 'confirmed', err: i === 1 ? 'SlippageExceeded' : null }),
+      })
+      const result = await pay3(w)
+      expect(w.sent).toEqual(w.signatures.slice(0, 2))
+      expect(result.status).toBe('failed')
+      expect(result.twoTxFallback?.userKeepsUsdc).toBe(true)
+      expect(result.split?.legs.map((l) => l.mint)).toEqual([MOCK_MINTS.WIF])
+    } finally {
+      threeCoins = false
+    }
+  })
+
+  it('refuses more than three coins', async () => {
+    const w = world()
+    const four = [...legs, { mint: testAddress(901), shareBaseUnits: 1n, tokenMetadata: legs[0].tokenMetadata }]
+    await expect(pay(w, { legs: four })).rejects.toThrow(/2 to 3 coins/)
   })
 })

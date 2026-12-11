@@ -1,4 +1,4 @@
-/** Turns the engine's two-coin split into a tailpay quote, for live and demo wallets. */
+/** Turns the engine's split into a tailpay quote, for live and demo wallets. */
 import { planSplits, rateSplit, type QuotedLegCost, type QuotedSplit } from '@/src/engine/splitPlan'
 import { swapCostRate } from '@/src/engine/rankTokens'
 import { NATIVE_SOL_MINT } from '@/src/engine/constants'
@@ -45,16 +45,16 @@ export function quoteFromSplit(
       shareBaseUnits: leg.shareBaseUnits.toString(),
       token,
     }
-  }) as [SplitQuoteLeg, SplitQuoteLeg]
+  })
 
   // Screens that show one card use the coin that pays more.
-  const main = legs[0].percent > legs[1].percent ? legs[0] : legs[1]
-  const payUsd = legs[0].payUsd + legs[1].payUsd
+  const main = legs.reduce((best, l) => (l.percent > best.percent ? l : best))
+  const payUsd = legs.reduce((sum, l) => sum + l.payUsd, 0)
   return {
     changeUsdc: split.changeUsd,
     changeUsdcStr: formatUsdc(split.changeUsd),
     coinId: main.coinId,
-    contextLine: 'Pay with two coins',
+    contextLine: `Pay with ${legs.length} coins`,
     listRisk: RISK_TEXT[split.riskLabel],
     name: legs.map((l) => l.name).join(' + '),
     payAmount: main.payAmount,
@@ -103,10 +103,10 @@ export function demoSplitQuote(
     const rate = swapCostRate(marketByMint[leg.holding.mint].liquidityUsd ?? 0)
     const inputValueUsd = share * 1.02
     return {
-      changeUsd: share * (0.02 - rate > 0 ? 0.02 - rate : 0),
+      changeUsd: Math.round(share * Math.max(0, 0.02 - rate) * 100) / 100,
       inputAmountUi: inputValueUsd / leg.priceUsd,
       inputValueUsd,
     }
-  }) as [QuotedLegCost, QuotedLegCost]
+  })
   return quoteFromSplit(rateSplit(plan, costs, marketByMint), coins, amountUsdc, 'mock')
 }
