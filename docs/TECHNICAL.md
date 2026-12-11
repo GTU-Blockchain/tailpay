@@ -117,6 +117,7 @@ Kurallar:
 - Kilitli token'lar (SOL, SKR vb.) önerilmez.
 - Gerekçe her zaman görünür, karar kullanıcıdadır.
 - CoinGecko verisi gösterilen her yerde atıf yapılır.
+- Likidite eşikleri (CoinGecko toplam havuz rezervi): 1 M$ ve üstü derin (yeşil), 500 k$–1 M$ orta (sarı), 500 k$ altı düşük (kırmızı). Aralık 2026 mainnet verisinde BONK ~1,3 M$, POPCAT ~4,1 M$ çıktığı için derin eşiği 5 M$'dan 1 M$'a indirildi.
 - Renk eşikleri (%3 / %10), aday sayısı (5) ve likiditeye dayalı tahmin oranları şimdilik bu değerlerde; mainnet test verisiyle yeniden ayarlanacak `[Açık]`.
 
 ## Veri ve önbellek
