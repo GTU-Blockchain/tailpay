@@ -1,5 +1,10 @@
 # tailpay
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/wordmark-dark.svg">
+  <img src="assets/brand/wordmark.svg" alt="tailpay" width="420">
+</picture>
+
 Pay any Solana Pay request with **any token in your wallet**. The merchant always receives the **exact USDC amount**.
 
 tailpay is a native Android app for Solana Mobile (Seeker). You scan a payment QR code. The app looks at the tokens in your wallet, uses **CoinGecko data** to show what paying with each one would cost and how risky it is, and then does the swap and the payment in **one transaction with one signature**.
