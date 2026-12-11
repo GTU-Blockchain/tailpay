@@ -37,7 +37,9 @@ export function AllCoinsScreen({ navigation }: ScreenProps<'AllCoins'>) {
               note={q.listRisk}
               noteStrong={q.riskHigh}
               right={q.payUsdStr}
-              rightSub={isSel ? 'Selected' : 'Have ' + formatBalance(coinOf(state, q.coinId), state.balances[q.coinId])}
+              rightSub={
+                isSel ? 'Selected' : 'Have ' + formatBalance(coinOf(state, q.coinId), state.balances[q.coinId] ?? 0)
+              }
               rightSubStrong={isSel}
               style={{ minHeight: 60, paddingVertical: 8 }}
               onPress={() => {

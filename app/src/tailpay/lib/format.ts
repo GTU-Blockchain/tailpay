@@ -34,14 +34,23 @@ export function formatUsd(val: number): string {
   return '$' + formatFixed(val, 2)
 }
 
+/** USDC has 6 decimals: show at least 2 and up to 6, so 0.004 stays 0.004 and is never rounded to 0.00. */
+function usdcParts(val: number): { whole: string; cents: string } {
+  const [w, c] = Math.max(0, Number(val) || 0)
+    .toFixed(6)
+    .split('.')
+  const trimmed = c.replace(/0+$/, '')
+  return { whole: groupInt(Number(w)), cents: trimmed.length < 2 ? trimmed.padEnd(2, '0') : trimmed }
+}
+
 export function formatUsdc(val: number): string {
-  return formatFixed(val, 2) + ' USDC'
+  const p = usdcParts(Math.abs(val))
+  const sign = val < 0 && p.whole + p.cents !== '000' ? '-' : ''
+  return sign + p.whole + '.' + p.cents + ' USDC'
 }
 
 export function splitDecimalParts(val: number): { whole: string; cents: string } {
-  const fixed = Math.max(0, Number(val) || 0).toFixed(2)
-  const [w, c] = fixed.split('.')
-  return { whole: groupInt(Number(w)), cents: c }
+  return usdcParts(val)
 }
 
 export type LengthClass = '' | 'long' | 'xlong'

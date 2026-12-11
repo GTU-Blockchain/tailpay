@@ -237,12 +237,12 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'setRequest':
       return { ...state, request: action.request, quotes: [], payment: NO_PAYMENT }
     case 'setQuotes': {
-      const keep = action.quotes.some((q) => q.coinId === state.selectedCoin)
+      // New quotes are a new payment: start on the suggested coin, not the last one paid with.
       const preferred = action.quotes.find((q) => q.recommended) ?? action.quotes[0]
       return {
         ...state,
         quotes: action.quotes,
-        selectedCoin: keep ? state.selectedCoin : (preferred?.coinId ?? state.selectedCoin),
+        selectedCoin: preferred?.coinId ?? state.selectedCoin,
       }
     }
     case 'selectCoin':

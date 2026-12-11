@@ -128,7 +128,8 @@ export function ChooseScreen({ navigation }: ScreenProps<'Choose'>) {
             {selected.contextLine}
           </Txt>
           <Txt size={14} muted lh={1.3} style={{ marginTop: 2 }}>
-            You have {formatBalance(coinOf(state, selected.coinId), state.balances[selected.coinId])} {selected.name}
+            You have {formatBalance(coinOf(state, selected.coinId), state.balances[selected.coinId] ?? 0)}{' '}
+            {selected.name}
           </Txt>
         </View>
         <TextLink label="All coins" onPress={() => navigation.navigate('AllCoins')} />

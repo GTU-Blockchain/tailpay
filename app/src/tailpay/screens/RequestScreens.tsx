@@ -250,6 +250,9 @@ export function RequestCodeScreen({ navigation, route }: ScreenProps<'RequestCod
             style={{ flex: 1, width: 'auto', height: 52 }}
           />
         </ButtonRow>
+        <View style={{ marginTop: 12, alignItems: 'center' }}>
+          <CoinGeckoCredit prefix="Rate by" />
+        </View>
       </Footer>
     </Screen>
   )
@@ -309,8 +312,9 @@ export function RequestReceivedScreen({ navigation, route }: ScreenProps<'Reques
 export function RateUnavailableScreen({ navigation }: ScreenProps<'RateUnavailable'>) {
   const { state, dispatch } = useAppState()
   const fiat = splitDecimalParts(parseFloat(state.fiatInput) || 0)
-  const retry = (currency: FiatCode, input?: string) => {
-    dispatch({ type: 'setFiat', currency, input })
+  // The typed amount is kept: a retry only reloads the rate.
+  const retry = (currency: FiatCode) => {
+    dispatch({ type: 'setFiat', currency })
     navigation.replace('RequestAmount')
   }
   return (
@@ -323,12 +327,7 @@ export function RateUnavailableScreen({ navigation }: ScreenProps<'RateUnavailab
       </Hero>
       <View style={styles.currencyTabs}>
         {CURRENCIES.map((c) => (
-          <Tab
-            key={c}
-            label={c}
-            active={c === state.fiatCurrency}
-            onPress={c === 'USD' ? () => retry('USD', '4.90') : () => retry(c)}
-          />
+          <Tab key={c} label={c} active={c === state.fiatCurrency} onPress={() => retry(c)} />
         ))}
       </View>
       <Divider />

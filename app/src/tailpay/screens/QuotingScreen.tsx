@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View, useWindowDimensions } from 'react-native'
 import Animated, { Easing, useAnimatedStyle, withTiming } from 'react-native-reanimated'
+import { useQueryClient } from '@tanstack/react-query'
 import { proxyClient } from '@/src/api/proxyClient'
 import { useWallet } from '@/src/wallet'
 import { BackButton, PrimaryButton, SecondaryButton } from '../components/Buttons'
@@ -13,7 +14,7 @@ import { splitDecimalParts } from '../lib/format'
 import type { ScreenProps } from '../navigation/types'
 import { fetchLiveQuotes } from '../services/liveQuotes'
 import { buildQuotes, streamQuotes, type Quote } from '../services/payments'
-import { LIVE_WALLET } from '../services/useLiveWallet'
+import { LIVE_WALLET, LIVE_WALLET_QUERY } from '../services/useLiveWallet'
 import { useAppState } from '../state/AppState'
 import { DEMO_REQUEST } from '../state/usePayment'
 import { useTheme } from '../theme/ThemeProvider'
@@ -26,6 +27,7 @@ export function QuotingScreen({ navigation, route }: ScreenProps<'Quoting'>) {
   const request = state.request ?? DEMO_REQUEST
   const preview = route.params?.previewCount
   const { account } = useWallet()
+  const queryClient = useQueryClient()
   const owner = account?.address
   const live = LIVE_WALLET && preview == null
 
@@ -82,6 +84,10 @@ export function QuotingScreen({ navigation, route }: ScreenProps<'Quoting'>) {
         if (!final.length) {
           navigation.replace('NoCoin')
           return
+        }
+        // A coin that arrived after Home loaded: reload the wallet so its balance and art show.
+        if (final.some((q) => !state.coins[q.coinId])) {
+          void queryClient.invalidateQueries({ queryKey: [LIVE_WALLET_QUERY, owner] })
         }
         dispatch({ type: 'setQuotes', quotes: final })
         navigation.replace('Choose')
