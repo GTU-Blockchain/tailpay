@@ -55,8 +55,7 @@ describe('No coin', () => {
     usds: { ...initialState.usds, usdc: 5, bonk: 0, jup: 0, popcat: 0, samo: 0, drift: 0 },
   }
 
-  it('does not list USDC as a coin that falls short in live mode', () => {
-    expect(noCoinRows(state, true)).toEqual([])
-    expect(noCoinRows(state, false)).toContain('usdc')
+  it('lists USDC with the other coins, since USDC can pay now', () => {
+    expect(noCoinRows(state)).toEqual(['usdc'])
   })
 })

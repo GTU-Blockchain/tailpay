@@ -81,7 +81,7 @@ describe('after a split payment', () => {
 })
 
 describe('live quotes', () => {
-  function wallet(bonkUi: number, popcatUi: number): ProxyClient {
+  function wallet(bonkUi: number, popcatUi: number, usdcUi = 0): ProxyClient {
     const account = (mint: string, ui: number) => ({
       account: { data: { parsed: { info: { mint, tokenAmount: { amount: String(ui * 1e6), decimals: 6 } } } } },
       pubkey: mint,
@@ -116,7 +116,15 @@ describe('live quotes', () => {
         ),
       })),
       rpc: vi.fn(async (method: string) =>
-        method === 'getBalance' ? { value: 0 } : { value: [account(BONK, bonkUi), account(POPCAT, popcatUi)] },
+        method === 'getBalance'
+          ? { value: 0 }
+          : {
+              value: [
+                account(BONK, bonkUi),
+                account(POPCAT, popcatUi),
+                ...(usdcUi ? [account(USDC_MAINNET_MINT, usdcUi)] : []),
+              ],
+            },
       ),
     } as unknown as ProxyClient
   }
@@ -141,6 +149,23 @@ describe('live quotes', () => {
       expect(split[0].split?.reduce((sum, l) => sum + BigInt(l.shareBaseUnits), 0n)).toBe(500_000n)
 
       expect(await run(wallet(0.2, 0.2))).toEqual([])
+
+      // Enough USDC: paying with it is offered, but a coin that can pay is still the suggestion.
+      const withUsdc = await run(wallet(1, 0.3, 0.6))
+      expect(withUsdc.map((q) => [q.coinId, Boolean(q.recommended)])).toEqual([
+        ['bonk', true],
+        ['usdc', false],
+      ])
+      // ...and USDC is the suggestion when no coin can pay.
+      expect((await run(wallet(0.1, 0.1, 0.6))).map((q) => [q.coinId, q.recommended])).toEqual([['usdc', true]])
+
+      // Some USDC: it pays what it can and one coin the rest, before any coin split.
+      const [topUp, ...others] = await run(wallet(0.3, 0.4, 0.3))
+      expect(others).toEqual([])
+      expect(topUp.topUp).toBe(true)
+      // Both coins cost the same here, so the one with the larger balance is picked.
+      expect(topUp.split?.map((l) => l.coinId)).toEqual(['usdc', 'popcat'])
+      expect(topUp.split?.reduce((sum, l) => sum + BigInt(l.shareBaseUnits), 0n)).toBe(500_000n)
     } finally {
       vi.useRealTimers()
     }

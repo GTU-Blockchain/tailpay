@@ -481,7 +481,7 @@ async function validateAndExtractSwapParts(params: BuildAtomicPayTxParams) {
   }
 }
 
-async function buildRecipientTransferInstructions(params: {
+export async function buildRecipientTransferInstructions(params: {
   payer: ReturnType<typeof address>
   recipient: ReturnType<typeof address>
   references: ReturnType<typeof address>[]

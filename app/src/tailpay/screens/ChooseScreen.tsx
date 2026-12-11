@@ -223,12 +223,14 @@ function SplitChoose({
       <View style={styles.split} testID="choose-split">
         <View>
           <Txt size={20} weight={700} ls={-0.02} lh={1.22}>
-            {`Pay with ${legs.length} coins`}
+            {quote.topUp ? `Your USDC and ${legs[1].name}` : `Pay with ${legs.length} coins`}
           </Txt>
           <Txt size={15} muted lh={1.45} style={{ marginTop: 4 }}>
-            {legs.length > 2
-              ? 'No single coin or pair of coins can make this payment. These three can, at the lowest cost we found.'
-              : 'No single coin can make this payment. These two can, at the lowest cost we found.'}
+            {quote.topUp
+              ? `Your USDC isn’t enough on its own, and no single coin can make this payment. ${legs[1].name} pays the rest, in the same transaction.`
+              : legs.length > 2
+                ? 'No single coin or pair of coins can make this payment. These three can, at the lowest cost we found.'
+                : 'No single coin can make this payment. These two can, at the lowest cost we found.'}
           </Txt>
         </View>
         <SplitBar legs={legs} />
@@ -240,7 +242,8 @@ function SplitChoose({
             Why these coins
           </Txt>
         </View>
-        {quote.reasons?.slice(1).map((reason, i) => (
+        {/* A split's first reason repeats the line above; a top-up's first reason is new. */}
+        {quote.reasons?.slice(quote.topUp ? 0 : 1).map((reason, i) => (
           <Txt key={i} size={15} lh={1.4}>
             {'· ' + reason}
           </Txt>
@@ -248,7 +251,13 @@ function SplitChoose({
       </View>
       <Footer centered style={{ paddingTop: 18 }}>
         <PrimaryButton
-          label={legs.length > 2 ? 'Continue with all three' : 'Continue with both coins'}
+          label={
+            quote.topUp
+              ? `Continue with USDC and ${legs[1].name}`
+              : legs.length > 2
+                ? 'Continue with all three'
+                : 'Continue with both coins'
+          }
           onPress={() => navigation.navigate('Confirm')}
         />
         <CoinGeckoCredit />

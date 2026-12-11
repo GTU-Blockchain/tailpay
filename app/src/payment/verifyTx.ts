@@ -367,6 +367,24 @@ export function verifyCompiledSwapOnlyTx(
 }
 
 /**
+ * Verifies a payment made straight from the payer's USDC (no swap) right before signing: fee payer,
+ * sole signer, idempotent recipient USDC ATA creation, exact transferChecked, ordered references.
+ */
+export async function verifyCompiledDirectUsdcTx(
+  tx: Pick<CompiledAtomicPayTx, 'serializedBase64' | 'byteLength'>,
+  expected: ExpectedAtomicPayTx,
+): Promise<VerifiedCompiledAtomicPayTx> {
+  // Without lookup tables the header check never reads a quote, and this transaction has none.
+  const { decompiled, messageBytes, wireBytes } = decodeAndVerifyV0Header(
+    tx as CompiledAtomicPayTx,
+    expected.payer,
+    false,
+  )
+  await verifyTransferInstructionsInMessage(decompiled, expected)
+  return { messageBytes, wireBytes }
+}
+
+/**
  * Decodes and verifies Transaction B (transfer-only) in the two-transaction fallback right before signing:
  * fee payer, sole signer, idempotent recipient USDC ATA creation, exact transferChecked, and ordered references.
  */

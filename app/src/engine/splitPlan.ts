@@ -59,6 +59,8 @@ export interface QuotedSplitLeg extends SplitLeg {
 
 export interface QuotedSplit {
   legs: QuotedSplitLeg[]
+  /** The first leg is the wallet's own USDC and the payment is one atomic transaction. */
+  topUp?: boolean
   netCostUsd: number
   changeUsd: number
   riskLabel: RiskLabel
@@ -245,4 +247,122 @@ export async function fetchSplitQuote(params: FetchSplitQuoteParams): Promise<Qu
     return rateSplit(plan, costs, params.marketByMint)
   }
   return null
+}
+
+/** The wallet's USDC as a leg of a top-up: it is spent as is, without a swap. */
+export const USDC_HOLDING: Omit<WalletTokenHolding, 'uiBalance'> = {
+  decimals: USDC_DECIMALS,
+  mint: USDC_MAINNET_MINT,
+  name: 'USD Coin',
+  symbol: 'USDC',
+}
+
+const USDC_MARKET: TokenMarketSnapshot = {
+  coingeckoListed: true,
+  liquidityUsd: null,
+  priceChange24hPct: 0,
+  priceUsd: 1,
+  volume24hUsd: null,
+}
+
+/**
+ * When the wallet's USDC covers part of the payment: the cheapest coin that can pay the rest, in the
+ * same transaction. The USDC pays all it can, leaving the coin at least a small share. Null when the
+ * USDC is enough on its own, there is none, or no coin can pay the rest.
+ */
+export function planUsdcTopUp(
+  holdings: WalletTokenHolding[],
+  marketByMint: Record<string, TokenMarketSnapshot>,
+  targetBaseUnits: bigint,
+  usdcBaseUnits: bigint,
+): SplitPlan | null {
+  if (usdcBaseUnits <= 0n || usdcBaseUnits >= targetBaseUnits) return null
+  const minShare = BigInt(Math.max(1, Math.round(Number(targetBaseUnits) * MIN_SHARE)))
+  const rest = targetBaseUnits - usdcBaseUnits
+  const share = rest > minShare ? rest : minShare
+  const coin = preselectCandidates(holdings, holdings.length, marketByMint)
+    .flatMap((holding) => {
+      const market = marketByMint[holding.mint]
+      const priceUsd = market?.priceUsd
+      if (typeof priceUsd !== 'number' || !(priceUsd > 0)) return []
+      const capacity = BigInt(Math.floor(((holding.uiBalance * priceUsd) / SPLIT_BALANCE_MARGIN) * USDC_SCALE))
+      return capacity >= share ? [{ costRate: swapCostRate(market.liquidityUsd ?? 0), holding, priceUsd }] : []
+    })
+    .sort((a, b) => a.costRate - b.costRate)[0]
+  if (!coin) return null
+  const fromUsdc = targetBaseUnits - share
+  const [usdcPercent, coinPercent] = percentages([fromUsdc, share], targetBaseUnits)
+  return [
+    {
+      holding: { ...USDC_HOLDING, uiBalance: Number(usdcBaseUnits) / USDC_SCALE },
+      percent: usdcPercent,
+      priceUsd: 1,
+      shareBaseUnits: fromUsdc,
+    },
+    { holding: coin.holding, percent: coinPercent, priceUsd: coin.priceUsd, shareBaseUnits: share },
+  ]
+}
+
+/** Rates a top-up: the USDC leg costs exactly its share and carries no risk. */
+export function rateUsdcTopUp(
+  plan: SplitPlan,
+  coinCost: QuotedLegCost,
+  marketByMint: Record<string, TokenMarketSnapshot>,
+): QuotedSplit {
+  const [usdc, coin] = plan
+  const fromUsdc = Number(usdc.shareBaseUnits) / USDC_SCALE
+  const target = Number(usdc.shareBaseUnits + coin.shareBaseUnits) / USDC_SCALE
+  const rated = rateSplit(plan, [{ changeUsd: 0, inputAmountUi: fromUsdc, inputValueUsd: fromUsdc }, coinCost], {
+    ...marketByMint,
+    [USDC_MAINNET_MINT]: USDC_MARKET,
+  })
+  rated.legs[0] = { ...rated.legs[0], reasons: ['Already USDC, no swap'], riskLabel: 'green' }
+  rated.riskLabel = rated.legs[1].riskLabel
+  const overheadPct = ((rated.netCostUsd - target) / target) * 100
+  rated.reasons = [
+    `Your ${formatTokenAmount(fromUsdc)} USDC covers ${usdc.percent}% and ${coin.holding.symbol} pays the rest`,
+    `Costs $${rated.netCostUsd.toFixed(rated.netCostUsd < 1 ? 4 : 2)} after change (${overheadPct >= 0 ? '+' : ''}${overheadPct.toFixed(1)}% vs payment)`,
+    `${coin.percent}% with ${formatTokenAmount(rated.legs[1].inputAmountUi)} ${coin.holding.symbol}: ${rated.legs[1].reasons.join(', ')}`,
+    'One transaction: if the swap falls short, nothing is paid',
+  ]
+  rated.topUp = true
+  return rated
+}
+
+/** A real Jupiter quote for the coin of a top-up, or null when there is no top-up or no route. */
+export async function fetchUsdcTopUpQuote(
+  params: FetchSplitQuoteParams & { usdcBaseUnits: bigint },
+): Promise<QuotedSplit | null> {
+  const plan = planUsdcTopUp(params.holdings, params.marketByMint, params.requiredOutputBaseUnits, params.usdcBaseUnits)
+  if (!plan) return null
+  const coin = plan[1]
+  const delayFn = params.delayFn ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
+  params.onPlan?.(plan)
+  try {
+    await delayFn(params.retryDelayMs ?? DEFAULT_JUPITER_RETRY_DELAY_MS)
+    const quote = await quoteForToken({
+      client: params.client,
+      delayFn,
+      inputDecimals: coin.holding.decimals,
+      inputMint: coin.holding.mint,
+      inputPriceUsd: coin.priceUsd,
+      outputMint: USDC_MAINNET_MINT,
+      requiredOutputBaseUnits: coin.shareBaseUnits,
+      retryDelayMs: params.retryDelayMs,
+      taker: params.taker,
+    })
+    const inputAmountUi = Number(quote.inputAmountBaseUnits) / 10 ** coin.holding.decimals
+    params.onProgress?.(1, 1)
+    return rateUsdcTopUp(
+      plan,
+      {
+        changeUsd: Number(quote.estimatedChangeBaseUnits) / USDC_SCALE,
+        inputAmountUi,
+        inputValueUsd: inputAmountUi * coin.priceUsd,
+      },
+      params.marketByMint,
+    )
+  } catch {
+    return null
+  }
 }

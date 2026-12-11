@@ -62,6 +62,8 @@ export interface Quote {
    * `name` is all the names and `payAmountStr` already includes them.
    */
   split?: SplitQuoteLeg[]
+  /** The split's first leg is the wallet's own USDC, and the payment is one atomic transaction. */
+  topUp?: boolean
 }
 
 /** "205,773 BONK", or every coin of a split payment. */

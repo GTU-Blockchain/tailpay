@@ -330,29 +330,43 @@ function SplitBody({ quote, legs, navigation }: { quote: Quote; legs: SplitQuote
     <ScrollView contentContainerStyle={[styles.splitBody, { paddingBottom: 20 + insets.bottom }]}>
       <SplitBar legs={legs} />
       <SplitCards legs={legs} height={legs.length > 2 ? 96 : 112} />
-      <View testID="split-warning">
-        <Txt size={20} weight={700} ls={-0.02} lh={1.2}>
-          {legs.length > 2 ? 'Three transactions, one approval' : 'Two transactions, one approval'}
-        </Txt>
-        {legs.slice(0, -1).map((l, i) => (
-          <Txt key={l.coinId} size={15} lh={1.48} style={i === 0 ? { marginTop: 8 } : undefined}>
-            {`${i + 1}. Swap ${l.name} to USDC.`}
+      {quote.topUp ? (
+        <View testID="topup-note">
+          <Txt size={20} weight={700} ls={-0.02} lh={1.2}>
+            One transaction
           </Txt>
-        ))}
-        <Txt size={15} lh={1.48}>
-          {`${legs.length}. Swap ${last.name} and pay ${request.label} ${formatUsdc(request.amount)}.`}
-        </Txt>
-        <Txt size={15} muted lh={1.48} style={{ marginTop: 8 }}>
-          If a later step fails, {request.label} isn{'’'}t paid. You keep the USDC from {notLast} and any coin not
-          swapped yet.
-        </Txt>
-      </View>
+          <Txt size={15} lh={1.48} style={{ marginTop: 8 }}>
+            {`Uses ${legs[0].payAmountStr} of your USDC, swaps ${last.name} for the rest and pays ${request.label} ${formatUsdc(request.amount)}.`}
+          </Txt>
+          <Txt size={15} muted lh={1.48} style={{ marginTop: 8 }}>
+            All or nothing: if the swap comes up short, nothing is paid and nothing leaves your wallet.
+          </Txt>
+        </View>
+      ) : (
+        <View testID="split-warning">
+          <Txt size={20} weight={700} ls={-0.02} lh={1.2}>
+            {legs.length > 2 ? 'Three transactions, one approval' : 'Two transactions, one approval'}
+          </Txt>
+          {legs.slice(0, -1).map((l, i) => (
+            <Txt key={l.coinId} size={15} lh={1.48} style={i === 0 ? { marginTop: 8 } : undefined}>
+              {`${i + 1}. Swap ${l.name} to USDC.`}
+            </Txt>
+          ))}
+          <Txt size={15} lh={1.48}>
+            {`${legs.length}. Swap ${last.name} and pay ${request.label} ${formatUsdc(request.amount)}.`}
+          </Txt>
+          <Txt size={15} muted lh={1.48} style={{ marginTop: 8 }}>
+            If a later step fails, {request.label} isn{'’'}t paid. You keep the USDC from {notLast} and any coin not
+            swapped yet.
+          </Txt>
+        </View>
+      )}
       <View style={styles.twoStepActions}>
         <PrimaryButton
           label={
             (practice ? 'Practice ' : 'Pay ') +
             formatUsdc(request.amount) +
-            (legs.length > 2 ? ' with all three' : ' with both')
+            (quote.topUp ? '' : legs.length > 2 ? ' with all three' : ' with both')
           }
           disabled={busy}
           onPress={pay}

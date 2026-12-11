@@ -14,6 +14,7 @@ import {
 } from '@/src/payment/confirmFlow'
 import { assertWithinLiveUsdcCap, resolveMaxLiveUsdcCap } from '@/src/payment/paymentFlow'
 import { executeSplitPayment } from '@/src/payment/splitFlow'
+import { executeUsdcPayment } from '@/src/payment/usdcFlow'
 import { TwoTxFallbackRequiredError, type PaymentExecutionResult, type TokenPaymentQuote } from '@/src/payment/types'
 import { formatBalance, formatUsdc, type BalanceFormat } from '../lib/format'
 import type { PaymentRequest } from '../lib/solanaPay'
@@ -61,10 +62,37 @@ export interface RunLivePaymentParams extends Omit<
   twoStep?: { lastQuote?: TokenPaymentQuote } | null
 }
 
+async function runUsdc(pay: () => Promise<PaymentExecutionResult>): Promise<LivePaymentOutcome> {
+  try {
+    return { kind: 'done', result: await pay() }
+  } catch (error) {
+    if (error instanceof PaymentFlowAbortedError) return { kind: 'aborted' }
+    return { kind: 'failed', message: error instanceof Error ? error.message : 'Payment failed' }
+  }
+}
+
 export async function runLivePayment(params: RunLivePaymentParams): Promise<LivePaymentOutcome> {
   const { request, quote, twoStep, ...rest } = params
   if (!request.transfer || !(quote.token || quote.split)) {
     return { kind: 'failed', message: 'This payment is missing its request or coin. Scan the code again.' }
+  }
+  // The wallet's own USDC: alone, or with one coin swapped for the rest. Either way one transaction.
+  if (quote.coinId === 'usdc' && !quote.split) {
+    return runUsdc(() => executeUsdcPayment({ ...rest, request: request.transfer! }))
+  }
+  if (quote.topUp && quote.split) {
+    const coin = quote.split[1]
+    return runUsdc(() =>
+      executeUsdcPayment({
+        ...rest,
+        request: request.transfer!,
+        topUp: {
+          mint: coin.token.mint,
+          shareBaseUnits: BigInt(coin.shareBaseUnits),
+          tokenMetadata: getLiveTokenMetadata(coin.token),
+        },
+      }),
+    )
   }
   if (quote.split) {
     const legs = quote.split.map((leg) => ({

@@ -70,9 +70,8 @@ export function NoCoinScreen({ navigation }: ScreenProps<'NoCoin'>) {
   const t = useTheme()
   const { state } = useAppState()
   const { request, parts } = useHeroParts()
-  const held = noCoinRows(state, LIVE_WALLET)
+  const held = noCoinRows(state)
   const largest = held[0] ? (state.usds[held[0]] ?? 0) : 0
-  const usdc = state.balances.usdc ?? 0
 
   return (
     <Screen scroll>
@@ -89,11 +88,6 @@ export function NoCoinScreen({ navigation }: ScreenProps<'NoCoin'>) {
             ? `Your largest coin covers ${formatUsd(largest)} of ${formatUsd(request.amount)}.`
             : 'You have no coin that can be swapped for this payment.'}
         </BodyCopy>
-        {LIVE_WALLET && usdc > 0 ? (
-          <BodyCopy style={{ marginTop: 8 }}>
-            You have {formatUsdc(usdc)}. Paying straight from USDC isn{'’'}t supported yet.
-          </BodyCopy>
-        ) : null}
         <View style={[styles.nocoinList, { borderTopColor: t.hairline }]}>
           {held.map((k) => (
             <CoinRow
