@@ -1,0 +1,261 @@
+/**
+ * Payment outcome and edge-case screens: No coin can pay, Failed, Status unknown,
+ * Over limit, Practice result.
+ */
+import React from 'react'
+import { Linking, StyleSheet, View } from 'react-native'
+import { BackButton, PrimaryButton, QuietButton, SecondaryButton } from '../components/Buttons'
+import { CoinCard } from '../components/CoinCard'
+import { CoinRow, SolDividerRow } from '../components/Controls'
+import { ClockWarnIcon } from '../components/Icons'
+import {
+  BodyCopy,
+  Divider,
+  Footer,
+  Hero,
+  HeroAmount,
+  Line,
+  Lines,
+  Screen,
+  SectionTitle,
+  TopBar,
+} from '../components/Layout'
+import { SlotHousing, SlotUpperLip } from '../components/Slot'
+import { Txt } from '../components/Txt'
+import { COIN_DEFS, type CoinId } from '../data/coins'
+import { CONFIG } from '../data/mock'
+import { formatBalance, formatFixed, formatUsd, formatUsdc, splitDecimalParts } from '../lib/format'
+import type { ScreenProps } from '../navigation/types'
+import { solscanTxUrl } from '../services/payments'
+import { ledgerOrderFor, useAppState } from '../state/AppState'
+import { usePayment } from '../state/usePayment'
+import { useTheme } from '../theme/ThemeProvider'
+import { PracticeMark } from './ConfirmScreen'
+
+function useHeroParts() {
+  const { request } = usePayment()
+  return { request, parts: splitDecimalParts(request.amount) }
+}
+
+/** A static card resting under the slot (Failed / Practice result). */
+function RestingCard({ coinId, subline }: { coinId: CoinId; subline: string }) {
+  const { state } = useAppState()
+  const def = COIN_DEFS[coinId]
+  return (
+    <View style={{ marginTop: 22 }}>
+      <SlotHousing />
+      <View style={styles.runway}>
+        <CoinCard
+          coinId={coinId}
+          height={196}
+          name={def.name}
+          fiat={formatUsd(state.usds[coinId])}
+          figure={formatBalance(coinId, state.balances[coinId])}
+          subline={subline}
+        />
+      </View>
+      <SlotUpperLip />
+    </View>
+  )
+}
+
+/* ---------- No coin can pay ---------- */
+
+export function NoCoinScreen({ navigation }: ScreenProps<'NoCoin'>) {
+  const t = useTheme()
+  const { state } = useAppState()
+  const { request, parts } = useHeroParts()
+  const held = ledgerOrderFor(state.walletVariant)
+    .filter((k) => COIN_DEFS[k].spendable && state.balances[k] > 0)
+    .sort((a, b) => state.usds[b] - state.usds[a])
+    .slice(0, 2)
+  const largest = held[0] ? state.usds[held[0]] : 0
+
+  return (
+    <Screen scroll>
+      <TopBar>
+        <BackButton onPress={() => navigation.popToTop()} />
+      </TopBar>
+      <Hero label={request.label + ' gets'}>
+        <HeroAmount whole={parts.whole} cents={parts.cents} unit="USDC" />
+      </Hero>
+      <View style={{ marginTop: 26, paddingHorizontal: 20 }}>
+        <SectionTitle>No coin can cover this payment</SectionTitle>
+        <BodyCopy>
+          Your largest coin covers {formatUsd(largest)} of {formatUsd(request.amount)}.
+        </BodyCopy>
+        <View style={[styles.nocoinList, { borderTopColor: t.hairline }]}>
+          {held.map((k) => (
+            <CoinRow
+              key={k}
+              coinId={k}
+              title={COIN_DEFS[k].name}
+              qty={formatBalance(k, state.balances[k])}
+              note={'Short by ' + formatUsd(Math.max(0, request.amount - state.usds[k]))}
+              right={formatUsd(state.usds[k])}
+              style={{ minHeight: 60 }}
+            />
+          ))}
+          <SolDividerRow>
+            <CoinRow
+              coinId="sol"
+              title="SOL"
+              qty={formatBalance('sol', state.balances.sol)}
+              note={COIN_DEFS.sol.note}
+              right={formatUsd(state.usds.sol)}
+              muted
+              style={{ alignItems: 'flex-start' }}
+            />
+          </SolDividerRow>
+        </View>
+      </View>
+      <Footer style={{ paddingTop: 16 }}>
+        <PrimaryButton label="Scan another code" onPress={() => navigation.replace('Scan')} />
+        <QuietButton label="Back to home" onPress={() => navigation.popToTop()} />
+      </Footer>
+    </Screen>
+  )
+}
+
+/* ---------- Payment failed ---------- */
+
+export function FailedScreen({ navigation }: ScreenProps<'Failed'>) {
+  const { request, parts } = useHeroParts()
+  const { selected } = usePayment()
+  return (
+    <Screen scroll>
+      <TopBar>
+        <BackButton onPress={() => navigation.popToTop()} />
+      </TopBar>
+      <Hero label={request.label} tone="strong" sub={request.recipientShort}>
+        <HeroAmount whole={parts.whole} cents={parts.cents} unit="USDC" />
+      </Hero>
+      {selected ? <RestingCard coinId={selected.coinId} subline="Balance unchanged" /> : null}
+      <View style={{ paddingTop: 4, paddingHorizontal: 20 }}>
+        <SectionTitle>Payment didn{'’'}t go through</SectionTitle>
+        <BodyCopy>Nothing was spent except a small network fee.</BodyCopy>
+      </View>
+      <Footer style={{ paddingTop: 16 }}>
+        <PrimaryButton label="Try again" onPress={() => navigation.replace('Confirm')} />
+        <SecondaryButton label="Choose another coin" onPress={() => navigation.goBack()} />
+      </Footer>
+    </Screen>
+  )
+}
+
+/* ---------- Status unknown ---------- */
+
+export function UnknownScreen({ navigation }: ScreenProps<'Unknown'>) {
+  const t = useTheme()
+  const { request, parts } = useHeroParts()
+  const { selected } = usePayment()
+  return (
+    <Screen scroll>
+      <TopBar />
+      <Hero label="Status unknown" tone="warn" sub={request.recipientShort}>
+        <HeroAmount whole={parts.whole} cents={parts.cents} unit="USDC" />
+      </Hero>
+      <View style={{ marginTop: 22 }}>
+        <SlotHousing locked />
+      </View>
+      <View style={[styles.unknownPanel, { backgroundColor: t.surfacePanel }]}>
+        <View style={styles.kicker}>
+          <ClockWarnIcon color={t.warn} />
+          <Txt size={14} weight={600} color={t.warn}>
+            Confirmation delayed
+          </Txt>
+        </View>
+        <SectionTitle>We can{'’'}t confirm this payment yet</SectionTitle>
+        <BodyCopy>Check it on Solscan before you try again, so you don{'’'}t pay twice.</BodyCopy>
+      </View>
+      <Lines style={{ marginTop: 22 }}>
+        <Line label="Shop" value={request.label} />
+        {selected ? <Line label="Coin" value={selected.payAmountStr + ' ' + selected.name} /> : null}
+        <Line label="Recipient" value={request.recipientShort} />
+      </Lines>
+      <Footer style={{ paddingTop: 16 }}>
+        <PrimaryButton label="Open Solscan" onPress={() => Linking.openURL(solscanTxUrl())} />
+        <SecondaryButton label="Back to home" onPress={() => navigation.popToTop()} />
+      </Footer>
+    </Screen>
+  )
+}
+
+/* ---------- Over the limit ---------- */
+
+export function OverLimitScreen({ navigation }: ScreenProps<'OverLimit'>) {
+  const { request, parts } = useHeroParts()
+  const limit = formatFixed(CONFIG.paymentLimitUsdc, 2) + ' USDC'
+  return (
+    <Screen scroll>
+      <TopBar>
+        <BackButton onPress={() => navigation.popToTop()} />
+      </TopBar>
+      <Hero label={request.label} tone="strong" sub={request.recipientShort}>
+        <HeroAmount whole={parts.whole} cents={parts.cents} unit="USDC" />
+      </Hero>
+      <View style={{ marginTop: 22 }}>
+        <SlotHousing locked />
+      </View>
+      <View style={{ marginTop: 26, marginHorizontal: 20 }}>
+        <SectionTitle>This payment is over the {CONFIG.paymentLimitUsdc} USDC limit</SectionTitle>
+        <BodyCopy>The request is for {formatUsdc(request.amount)}. Nothing has left your wallet.</BodyCopy>
+      </View>
+      <Divider />
+      <Lines style={{ marginTop: 18 }}>
+        <Line label="Payment limit" value={limit} />
+        <Line label="Requested" value={formatUsdc(request.amount)} />
+        <Line label="Shop" value={request.label} />
+      </Lines>
+      <Footer style={{ paddingTop: 16 }}>
+        <PrimaryButton label="Scan another code" onPress={() => navigation.replace('Scan')} />
+        <QuietButton label="Back to home" onPress={() => navigation.popToTop()} />
+      </Footer>
+    </Screen>
+  )
+}
+
+/* ---------- Practice result (never says "Paid") ---------- */
+
+export function PracticeResultScreen({ navigation }: ScreenProps<'PracticeResult'>) {
+  const { parts } = useHeroParts()
+  const { request, selected } = usePayment()
+  return (
+    <Screen scroll>
+      <TopBar>
+        <PracticeMark />
+      </TopBar>
+      <Hero label="Practice payment worked" tone="strong">
+        <HeroAmount whole={parts.whole} cents={parts.cents} unit="USDC" />
+      </Hero>
+      {selected ? <RestingCard coinId={selected.coinId} subline="Balance unchanged" /> : null}
+      <Txt size={16} weight={600} lh={1.3} style={{ paddingTop: 4, paddingHorizontal: 20 }}>
+        Nothing was sent.
+      </Txt>
+      <Lines style={{ marginTop: 14 }}>
+        <Line label="Shop" value={request.label} />
+        {selected ? <Line label="Coin" value={selected.payAmountStr + ' ' + selected.name} /> : null}
+        {selected ? (
+          <Line label="Change back" value={selected.changeUsdc > 0 ? selected.changeUsdcStr : 'None'} />
+        ) : null}
+      </Lines>
+      <Footer style={{ paddingTop: 16 }}>
+        <PrimaryButton label="Done" onPress={() => navigation.popToTop()} />
+      </Footer>
+    </Screen>
+  )
+}
+
+const styles = StyleSheet.create({
+  runway: { marginTop: -6, overflow: 'hidden', paddingTop: 24, paddingHorizontal: 20, paddingBottom: 18, zIndex: 8 },
+  nocoinList: { marginTop: 22, paddingTop: 14, borderTopWidth: 1, gap: 4 },
+  unknownPanel: {
+    marginTop: 24,
+    marginHorizontal: 20,
+    paddingVertical: 18,
+    paddingLeft: 16,
+    paddingRight: 18,
+    borderRadius: 14,
+  },
+  kicker: { flexDirection: 'row', alignItems: 'center', gap: 7, marginBottom: 8 },
+})

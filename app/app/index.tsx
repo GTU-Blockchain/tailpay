@@ -90,6 +90,11 @@ export default function HomeScreen() {
         <Pressable onPress={() => router.push('/settings')} style={skeletonStyles.buttonSecondary}>
           <Text style={skeletonStyles.buttonSecondaryText}>Settings</Text>
         </Pressable>
+
+        {/* TEMP: opens the imported tailpay UI for testing */}
+        <Pressable onPress={() => router.push('/tailpay')} style={skeletonStyles.buttonSecondary} testID="open-tailpay">
+          <Text style={skeletonStyles.buttonSecondaryText}>Open tailpay UI (test)</Text>
+        </Pressable>
       </ScrollView>
     </SafeAreaView>
   )
