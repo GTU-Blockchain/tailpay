@@ -15,6 +15,7 @@ To pay with Solana Pay, you need enough of the exact token the merchant asks for
 - **Pay:** Scan a QR code (or paste a link). The app ranks your tokens and recommends one. You confirm once, and the recipient gets the exact USDC amount.
 - **Recommendation with reasons:** For each token you see the real cost of this payment (from a live Jupiter quote, priced with CoinGecko) and a green / yellow / red risk label. The reasons are always on screen; you make the decision.
 - **All or nothing:** The swap and the USDC transfer are in the same transaction. If the swap does not produce enough USDC, the whole transaction fails and nothing is paid. If a swap cannot fit into one transaction even with the simplest route, the app offers a two-transaction fallback. It is not atomic, so the app explains the risk and asks for an extra confirmation first.
+- **Two coins together:** If no single coin can make the payment, the app finds the cheapest two that can, for example 27% POPCAT + 73% BONK, and shows why. This takes two transactions with one approval: the first swaps one coin, the second swaps the other and pays. The app says what happens if the second one fails: the merchant is not paid, and you keep the USDC and your second coin.
 - **Safety:** SOL (needed for fees) and SKR are locked and never recommended. Before you sign, the recipient and amount from the QR code are shown for you to check.
 - **Activity:** Each payment is listed with a Solscan link. The list is stored only on the phone, per wallet address.
 - **Request money:** Enter an amount in USD, EUR or TRY. The app converts it to USDC with the CoinGecko rate and shows a Solana Pay QR code. The app watches for the payment by its `reference` and shows it when it arrives.
@@ -120,7 +121,7 @@ The default payment amount is about $0.10, and the app starts in simulate-only m
 | Request Money QR with CoinGecko fiat rates               | Done                                      |
 | "Paid" detection with `findReference`                    | Done (not yet tested with a real payment) |
 | UI design                                                | Done                                      |
-| Split payment across up to 3 tokens                      | Planned                                   |
+| Split payment across 2 tokens                            | Built, not yet tried with a real payment  |
 | Genesis Token / SKR perks                                | Planned                                   |
 
 ## Known limitations

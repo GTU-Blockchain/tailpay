@@ -277,7 +277,7 @@ export function Line({ label, value, icon }: { label: string; value: string; ico
       </Txt>
       <View style={styles.lineVal}>
         {icon}
-        <Txt size={15} weight={600} align="right" numberOfLines={1} style={{ flexShrink: 1 }}>
+        <Txt size={15} weight={600} align="right" numberOfLines={2} style={{ flexShrink: 1 }}>
           {value}
         </Txt>
       </View>

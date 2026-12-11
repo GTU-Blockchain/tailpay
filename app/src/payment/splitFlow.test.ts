@@ -1,0 +1,333 @@
+import {
+  address,
+  type Address,
+  decompileTransactionMessage,
+  generateKeyPair,
+  getAddressFromPublicKey,
+  getBase58Decoder,
+  getCompiledTransactionMessageDecoder,
+  getTransactionDecoder,
+  getTransactionEncoder,
+  signBytes,
+} from '@solana/kit'
+import { parseTransferCheckedInstruction, TOKEN_PROGRAM_ADDRESS } from '@solana-program/token'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { createProxyClient, MOCK_MINTS, ProxyClient } from '@/src/api'
+import { JupBuildQuery, JupBuildResponse } from '@/src/api/contract'
+import { executeSplitPayment, ExecuteSplitPaymentParams, SIMULATE_ONLY_SPLIT_NOTE } from '@/src/payment'
+import { USDC_MAINNET_MINT } from '@/src/solanaPay/types'
+import { REQUIRED_WALLET_CHAIN } from '@/src/wallet'
+
+const RECIPIENT = 'GkwFnmMDvn3HGMpJpWBg8tgJxr3NxNvg3AXxvXVPbRGJ'
+const COMPUTE_BUDGET_PROGRAM = 'ComputeBudget111111111111111111111111111111'
+const JUPITER_PROGRAM = 'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4'
+
+const base58Decoder = getBase58Decoder()
+const transactionDecoder = getTransactionDecoder()
+const transactionEncoder = getTransactionEncoder()
+const compiledMessageDecoder = getCompiledTransactionMessageDecoder()
+
+const noDelay = vi.fn(async () => {})
+
+let throwawayKeyPair: CryptoKeyPair
+let throwawayPayer: Address
+
+beforeAll(async () => {
+  throwawayKeyPair = await generateKeyPair()
+  throwawayPayer = await getAddressFromPublicKey(throwawayKeyPair.publicKey)
+})
+
+function testAddress(seed: number): Address {
+  const bytes = new Uint8Array(32)
+  bytes[0] = (seed >> 8) & 0xff
+  bytes[1] = seed & 0xff
+  bytes[31] = 1
+  return address(base58Decoder.decode(bytes))
+}
+
+async function signWire(
+  wireBytes: Uint8Array,
+  kp: CryptoKeyPair = throwawayKeyPair,
+  signer: Address = throwawayPayer,
+): Promise<{ signedBytes: Uint8Array; signature: string }> {
+  const decoded = transactionDecoder.decode(wireBytes)
+  const sigBytes = await signBytes(kp.privateKey, decoded.messageBytes)
+  const signedBytes = new Uint8Array(
+    transactionEncoder.encode({
+      ...decoded,
+      signatures: {
+        ...decoded.signatures,
+        [signer]: sigBytes,
+      },
+    }),
+  )
+  return {
+    signature: base58Decoder.decode(sigBytes),
+    signedBytes,
+  }
+}
+
+const MIN_EXTRA = 5_000n
+const TOTAL = 500_000n
+const SHARES = [175_000n, 325_000n] as const
+const OK = { context: { slot: 1 }, value: { err: null, logs: [] } }
+const BLOCK_HEIGHT = 360_000_100
+
+/** Each coin gets a quote just above its share, with its own blockhash. */
+function build(query: JupBuildQuery, overrides: Partial<JupBuildResponse> = {}): JupBuildResponse {
+  const first = query.inputMint === MOCK_MINTS.WIF
+  const share = first ? SHARES[0] : SHARES[1]
+  return {
+    addressesByLookupTableAddress: {},
+    blockhashWithMetadata: {
+      blockhash: Array.from({ length: 32 }, (_, i) => (i + (first ? 31 : 77)) % 256),
+      lastValidBlockHeight: BLOCK_HEIGHT,
+    },
+    cleanupInstruction: null,
+    computeBudgetInstructions: [{ accounts: [], data: 'A3gRAAAAAAAA', programId: COMPUTE_BUDGET_PROGRAM }],
+    inAmount: query.amount,
+    inputMint: query.inputMint,
+    otherAmountThreshold: (share + MIN_EXTRA).toString(),
+    otherInstructions: [],
+    outAmount: (share + 2n * MIN_EXTRA).toString(),
+    outputMint: query.outputMint,
+    priceImpactPct: '0.001',
+    routePlan: [],
+    setupInstructions: [],
+    slippageBps: 100,
+    swapInstruction: {
+      accounts: [{ isSigner: true, isWritable: false, pubkey: query.taker }],
+      data: 'AAAA',
+      programId: JUPITER_PROGRAM,
+    },
+    swapMode: 'ExactIn',
+    tipInstruction: null,
+    transactionVersion: 0,
+    ...overrides,
+  }
+}
+
+/** Instruction order in Tx 2: CU limit, CU price, swap, create ATA, transfer. */
+const TRANSFER_INDEX = 4
+const shortAt = (index: number) => ({
+  context: { slot: 2 },
+  value: { err: { InstructionError: [index, { Custom: 1 }] }, logs: ['Program log: Error: insufficient funds'] },
+})
+
+interface World {
+  signatures: string[]
+  sent: string[]
+  order: string[]
+  signTransactions: ReturnType<typeof vi.fn<(payloads: Uint8Array[]) => Promise<Uint8Array[]>>>
+  client: ProxyClient
+  payloads: Uint8Array[]
+}
+
+function world(
+  options: {
+    /** Simulation result of Tx 2 while Tx 1 is not on-chain. */
+    paySimulation?: unknown
+    status?: (index: number) => unknown
+    usdcBalance?: string
+    blockHeight?: () => number
+    send?: (index: number, signature: string) => unknown
+    buildSwap?: ProxyClient['buildSwap']
+  } = {},
+): World {
+  const w = { order: [], payloads: [], sent: [], signatures: [] } as unknown as World
+  let wires: string[] = []
+  const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64')
+  w.signTransactions = vi.fn(async (payloads: Uint8Array[]) => {
+    w.order.push('sign')
+    w.payloads = payloads
+    const signed = await Promise.all(payloads.map((p) => signWire(p)))
+    w.signatures = signed.map((s) => s.signature)
+    wires = signed.map((s) => base64(s.signedBytes))
+    return signed.map((s) => s.signedBytes)
+  })
+  let unsignedSimulations = 0
+  w.client = {
+    ...createProxyClient({ useMocks: true }),
+    buildSwap: options.buildSwap ?? (async (q) => build(q)),
+    rpc: (async (method: string, params: unknown[]) => {
+      w.order.push(method)
+      if (method === 'simulateTransaction') {
+        const signedIndex = wires.indexOf(params[0] as string)
+        const isPay = signedIndex === -1 ? unsignedSimulations++ % 2 === 1 : signedIndex === 1
+        return isPay && w.sent.length === 0 ? (options.paySimulation ?? shortAt(TRANSFER_INDEX)) : OK
+      }
+      if (method === 'sendTransaction') {
+        const index = wires.indexOf(params[0] as string)
+        w.sent.push(w.signatures[index])
+        return options.send ? options.send(index, w.signatures[index]) : w.signatures[index]
+      }
+      if (method === 'getSignatureStatuses') {
+        const index = w.signatures.indexOf((params[0] as string[])[0])
+        return { value: [options.status ? options.status(index) : { confirmationStatus: 'confirmed', err: null }] }
+      }
+      if (method === 'getTokenAccountsByOwner') {
+        const amount = options.usdcBalance ?? '185000'
+        return { value: [{ account: { data: { parsed: { info: { tokenAmount: { amount, decimals: 6 } } } } } }] }
+      }
+      if (method === 'getBlockHeight') return options.blockHeight?.() ?? BLOCK_HEIGHT - 50
+      if (method === 'getTransaction') return null
+      throw new Error(`Unexpected method ${method}`)
+    }) as ProxyClient['rpc'],
+  }
+  return w
+}
+
+function pay(w: World, overrides: Partial<ExecuteSplitPaymentParams> = {}) {
+  return executeSplitPayment({
+    client: w.client,
+    delayFn: noDelay,
+    legs: [
+      { mint: MOCK_MINTS.WIF, shareBaseUnits: SHARES[0], tokenMetadata: { decimals: 6, priceUsd: 2.45 } },
+      { mint: MOCK_MINTS.BONK, shareBaseUnits: SHARES[1], tokenMetadata: { decimals: 5, priceUsd: 0.000028 } },
+    ],
+    maxLiveUsdc: '1.00',
+    request: {
+      amount: '0.50',
+      recipient: RECIPIENT,
+      references: [testAddress(310)],
+      splToken: USDC_MAINNET_MINT,
+    },
+    simulateOnly: false,
+    wallet: {
+      account: { address: throwawayPayer, label: 'Throwaway' },
+      chain: REQUIRED_WALLET_CHAIN,
+      signTransactions: w.signTransactions,
+    },
+    ...overrides,
+  })
+}
+
+function transfersIn(wire: Uint8Array) {
+  const message = decompileTransactionMessage(
+    compiledMessageDecoder.decode(transactionDecoder.decode(wire).messageBytes) as Parameters<
+      typeof decompileTransactionMessage
+    >[0],
+  )
+  return message.instructions
+    .filter((ix) => ix.programAddress === TOKEN_PROGRAM_ADDRESS && ix.data?.[0] === 12)
+    .map((ix) => parseTransferCheckedInstruction(ix as Parameters<typeof parseTransferCheckedInstruction>[0]).data)
+}
+
+describe('executeSplitPayment', () => {
+  it('signs both transactions at once and pays the full amount only in the second', async () => {
+    const w = world()
+    const result = await pay(w)
+
+    expect(w.signTransactions).toHaveBeenCalledTimes(1)
+    expect(w.payloads).toHaveLength(2)
+    expect(transfersIn(w.payloads[0])).toEqual([])
+    expect(transfersIn(w.payloads[1]).map((t) => t.amount)).toEqual([TOTAL])
+
+    expect(w.sent).toEqual(w.signatures)
+    // The second one waits for the first to be confirmed.
+    const sends = w.order.flatMap((m, i) => (m === 'sendTransaction' ? [i] : []))
+    expect(w.order.slice(sends[0], sends[1])).toContain('getSignatureStatuses')
+
+    expect(result).toMatchObject({ signature: w.signatures[1], simulated: false, status: 'confirmed' })
+    expect(result.split?.legs.map((l) => l.mint)).toEqual([MOCK_MINTS.WIF, MOCK_MINTS.BONK])
+    expect(result.estimatedChangeUsdc).toBe('0.0200')
+    expect(result.twoTxFallback?.userKeepsUsdc).toBe(false)
+  })
+
+  it('simulates without sending, and accepts a shortfall only at the transfer', async () => {
+    const w = world()
+    const result = await pay(w, { simulateOnly: true })
+    expect(result).toMatchObject({ signature: null, simulated: true, status: 'confirmed' })
+    expect(result.twoTxFallback?.transferSimulationNote).toBe(SIMULATE_ONLY_SPLIT_NOTE)
+    expect(w.sent).toEqual([])
+  })
+
+  it('does not open the wallet when the second swap itself would fail', async () => {
+    const w = world({ paySimulation: shortAt(TRANSFER_INDEX - 2) })
+    await expect(pay(w)).rejects.toThrow(/second swap and payment simulation/)
+    expect(w.signTransactions).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['failed', { confirmationStatus: 'confirmed', err: 'SlippageExceeded' }],
+    ['unknown', null],
+  ] as const)('never sends the payment when the first swap is %s', async (status, entry) => {
+    let height = BLOCK_HEIGHT - 50
+    const w = world({ blockHeight: () => height, status: () => ((height = BLOCK_HEIGHT + 1), entry) })
+    const result = await pay(w)
+    expect(new Set(w.sent)).toEqual(new Set([w.signatures[0]]))
+    expect(result.status).toBe(status)
+    expect(result.twoTxFallback).toMatchObject({ transferStep: { status: 'skipped' }, userKeepsUsdc: false })
+  })
+
+  it('says the payer keeps the USDC when the second transaction fails on-chain', async () => {
+    const w = world({
+      status: (i) => ({ confirmationStatus: 'confirmed', err: i === 1 ? 'SlippageExceeded' : null }),
+    })
+    const result = await pay(w)
+    expect(result.status).toBe('failed')
+    expect(result.twoTxFallback?.userKeepsUsdc).toBe(true)
+    // Only the first coin was spent.
+    expect(result.split?.legs.map((l) => l.mint)).toEqual([MOCK_MINTS.WIF])
+  })
+
+  it('does not send the payment when the USDC is missing or the signed payment expired', async () => {
+    const short = world({ usdcBalance: '1000' })
+    expect((await pay(short)).twoTxFallback).toMatchObject({
+      transferStep: { status: 'skipped' },
+      userKeepsUsdc: true,
+    })
+    expect(short.sent).toHaveLength(1)
+
+    const expired = world({ blockHeight: () => BLOCK_HEIGHT + 1 })
+    expect((await pay(expired)).twoTxFallback).toMatchObject({
+      transferStep: { status: 'expired' },
+      userKeepsUsdc: true,
+    })
+    expect(expired.sent).toHaveLength(1)
+  })
+
+  it('reports unknown, not failed, when the payment may have been sent', async () => {
+    const w = world({ send: (i, signature) => (i === 1 ? 'something-else' : signature) })
+    const result = await pay(w)
+    expect(result).toMatchObject({ signature: w.signatures[1], status: 'unknown' })
+    expect(result.twoTxFallback?.userKeepsUsdc).toBe(false)
+  })
+
+  it('rejects bad shares, one coin twice, and payments over the live cap before quoting', async () => {
+    const buildSwap = vi.fn(async (q: JupBuildQuery) => build(q))
+    const w = world({ buildSwap })
+    const leg = (mint: string, shareBaseUnits: bigint) => ({
+      mint,
+      shareBaseUnits,
+      tokenMetadata: { decimals: 6, priceUsd: 1 },
+    })
+    await expect(pay(w, { legs: [leg(MOCK_MINTS.WIF, 175_000n), leg(MOCK_MINTS.BONK, 324_999n)] })).rejects.toThrow(
+      /do not add up/,
+    )
+    await expect(pay(w, { legs: [leg(MOCK_MINTS.WIF, 600_000n), leg(MOCK_MINTS.BONK, -100_000n)] })).rejects.toThrow(
+      /do not add up/,
+    )
+    await expect(pay(w, { legs: [leg(MOCK_MINTS.WIF, 175_000n), leg(MOCK_MINTS.WIF, 325_000n)] })).rejects.toThrow(
+      /two different coins/,
+    )
+    await expect(pay(w, { maxLiveUsdc: '0.25' })).rejects.toThrow(/live safety cap/)
+    expect(buildSwap).not.toHaveBeenCalled()
+  })
+
+  it('refuses a second swap whose guaranteed output does not cover the rest', async () => {
+    const w = world({
+      buildSwap: async (q) =>
+        build(q, q.inputMint === MOCK_MINTS.BONK ? { otherAmountThreshold: (SHARES[1] - 1n).toString() } : {}),
+    })
+    await expect(pay(w)).rejects.toThrow(/below required output/)
+    expect(w.signTransactions).not.toHaveBeenCalled()
+  })
+
+  it('stops before signing when quotes keep going stale', async () => {
+    let now = 0
+    const w = world()
+    await expect(pay(w, { nowFn: () => (now += 10_000) })).rejects.toThrow(/Quotes expired/)
+    expect(w.signTransactions).not.toHaveBeenCalled()
+  })
+})

@@ -29,7 +29,7 @@ import { formatBalance, formatFixed, formatUsd, formatUsdc, splitDecimalParts } 
 import { useBackToHome } from '../lib/useBackToHome'
 import type { ScreenProps } from '../navigation/types'
 import { failureText, liveCapUsdc } from '../services/livePayment'
-import { solscanTxUrl } from '../services/payments'
+import { solscanTxUrl, spentText } from '../services/payments'
 import { LIVE_WALLET } from '../services/useLiveWallet'
 import { coinOf, useAppState } from '../state/AppState'
 import { noCoinRows } from '../state/noCoin'
@@ -148,7 +148,11 @@ export function FailedScreen({ navigation }: ScreenProps<'Failed'>) {
         <HeroAmount whole={parts.whole} cents={parts.cents} unit="USDC" />
       </Hero>
       {selected ? (
-        <RestingCard coinId={selected.coinId} subline={keptUsdc ? 'Swapped to USDC' : 'Balance unchanged'} />
+        <RestingCard
+          // A split that stopped halfway swapped only its first coin.
+          coinId={keptUsdc && selected.split ? selected.split[0].coinId : selected.coinId}
+          subline={keptUsdc ? 'Swapped to USDC' : 'Balance unchanged'}
+        />
       ) : null}
       <View style={{ paddingTop: 4, paddingHorizontal: 20 }}>
         <SectionTitle>Payment didn{'’'}t go through</SectionTitle>
@@ -165,7 +169,9 @@ export function FailedScreen({ navigation }: ScreenProps<'Failed'>) {
         ) : (
           <>
             <PrimaryButton label="Try again" onPress={() => navigation.replace('Confirm')} />
-            <SecondaryButton label="Choose another coin" onPress={() => navigation.goBack()} />
+            {selected?.split ? null : (
+              <SecondaryButton label="Choose another coin" onPress={() => navigation.goBack()} />
+            )}
           </>
         )}
         {solscanUrl ? <QuietButton label="View on Solscan" onPress={() => Linking.openURL(solscanUrl)} /> : null}
@@ -205,7 +211,7 @@ export function UnknownScreen({ navigation }: ScreenProps<'Unknown'>) {
       </View>
       <Lines style={{ marginTop: 22 }}>
         <Line label="Shop" value={request.label} />
-        {selected ? <Line label="Coin" value={selected.payAmountStr + ' ' + selected.name} /> : null}
+        {selected ? <Line label={selected.split ? 'Coins' : 'Coin'} value={spentText(selected)} /> : null}
         <Line label="Recipient" value={request.recipientShort} />
       </Lines>
       <Footer style={{ paddingTop: 16 }}>
@@ -280,13 +286,15 @@ export function PracticeResultScreen({ navigation }: ScreenProps<'PracticeResult
         <Line label="Shop" value={request.label} />
         {selected ? (
           <Line
-            label="Coin"
+            label={selected.split ? 'Coins' : 'Coin'}
             value={
-              (spent && selected
-                ? formatBalance(coinOf(state, selected.coinId), Number(spent))
-                : selected.payAmountStr) +
-              ' ' +
-              selected.name
+              selected.split
+                ? spentText(selected)
+                : (spent && selected
+                    ? formatBalance(coinOf(state, selected.coinId), Number(spent))
+                    : selected.payAmountStr) +
+                  ' ' +
+                  selected.name
             }
           />
         ) : null}
@@ -294,7 +302,8 @@ export function PracticeResultScreen({ navigation }: ScreenProps<'PracticeResult
       </Lines>
       {note ? (
         <Txt size={14} muted lh={1.45} style={{ marginTop: 14, paddingHorizontal: 20 }}>
-          The second step can{'’'}t be fully checked in practice: it needs the USDC from the first step.
+          {selected?.split ? 'The payment' : 'The second step'} can{'’'}t be fully checked in practice: it needs the
+          USDC from the first swap.
         </Txt>
       ) : null}
       <Footer style={{ paddingTop: 16 }}>

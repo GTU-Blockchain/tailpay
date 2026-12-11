@@ -161,11 +161,11 @@ export const COST_OVERHEAD_RED_PCT = 10
 
 const RISK_ORDER: Record<RiskLabel, number> = { green: 0, red: 2, yellow: 1 }
 
-function worseRisk(a: RiskLabel, b: RiskLabel): RiskLabel {
+export function worseRisk(a: RiskLabel, b: RiskLabel): RiskLabel {
   return RISK_ORDER[a] >= RISK_ORDER[b] ? a : b
 }
 
-function formatTokenAmount(amount: number): string {
+export function formatTokenAmount(amount: number): string {
   if (amount >= 1_000) return Math.round(amount).toLocaleString('en-US')
   if (amount >= 1) return amount.toFixed(2)
   return amount.toPrecision(3)
@@ -176,7 +176,7 @@ function formatSignedPct(pct: number): string {
 }
 
 /** Factual holding-risk signals from CoinGecko market data (liquidity, volume, 24h move, listing). */
-function assessMarketRisk(market: TokenMarketSnapshot | undefined): { reasons: string[]; riskLabel: RiskLabel } {
+export function assessMarketRisk(market: TokenMarketSnapshot | undefined): { reasons: string[]; riskLabel: RiskLabel } {
   const liquidityUsd = market?.liquidityUsd ?? 0
   const volume24hUsd = market?.volume24hUsd ?? 0
   const change24h = market?.priceChange24hPct ?? 0
@@ -215,10 +215,20 @@ function assessMarketRisk(market: TokenMarketSnapshot | undefined): { reasons: s
   return { reasons, riskLabel }
 }
 
+/** Share of the amount a swap is expected to cost, guessed from pool liquidity. */
+export function swapCostRate(liquidityUsd: number): number {
+  return liquidityUsd >= 5_000_000 ? 0.004 : liquidityUsd >= 500_000 ? 0.012 : 0.035
+}
+
+/** Risk label for what a payment costs above its amount. */
+export function costRiskLabel(netCostUsd: number, targetAmountUsd: number): RiskLabel {
+  const overheadPct = ((netCostUsd - targetAmountUsd) / targetAmountUsd) * 100
+  return overheadPct > COST_OVERHEAD_RED_PCT ? 'red' : overheadPct > COST_OVERHEAD_YELLOW_PCT ? 'yellow' : 'green'
+}
+
 /** Liquidity-based cost guess for tokens that were not quoted on Jupiter. */
 function estimateCostFromLiquidity(targetAmountUsd: number, liquidityUsd: number): number {
-  const spreadRate = liquidityUsd >= 5_000_000 ? 0.004 : liquidityUsd >= 500_000 ? 0.012 : 0.035
-  return Number((targetAmountUsd * (1 + spreadRate)).toFixed(4))
+  return Number((targetAmountUsd * (1 + swapCostRate(liquidityUsd))).toFixed(4))
 }
 
 /**
@@ -312,8 +322,7 @@ export function rankTokens(input: RankTokensInput): TokenScore[] {
 
     if (jupiterCost && jupiterCost.ok) {
       const overheadPct = ((jupiterCost.netCostUsd - input.targetAmountUsd) / input.targetAmountUsd) * 100
-      const costRisk: RiskLabel =
-        overheadPct > COST_OVERHEAD_RED_PCT ? 'red' : overheadPct > COST_OVERHEAD_YELLOW_PCT ? 'yellow' : 'green'
+      const costRisk = costRiskLabel(jupiterCost.netCostUsd, input.targetAmountUsd)
       return {
         ...tokenData,
         costSource: 'jupiter',

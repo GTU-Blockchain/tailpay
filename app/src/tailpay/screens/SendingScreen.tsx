@@ -10,7 +10,7 @@ import { Txt } from '../components/Txt'
 import { formatUsdc, splitDecimalParts } from '../lib/format'
 import type { ScreenProps } from '../navigation/types'
 import { phaseForStage, routeForResult, runLivePayment, settleQuote } from '../services/livePayment'
-import { submitPayment, type SendPhase } from '../services/payments'
+import { spentText, submitPayment, type SendPhase } from '../services/payments'
 import { LIVE_WALLET } from '../services/useLiveWallet'
 import { coinOf, useAppState } from '../state/AppState'
 import { usePracticeMode } from '../state/practice'
@@ -72,9 +72,9 @@ export function SendingScreen({ navigation, route }: ScreenProps<'Sending'>) {
       if (next === 'Paid') {
         dispatch({
           type: 'completePayment',
-          quote: settleQuote(quote, result, coinOf(state, quote.coinId)),
+          quote: settleQuote(quote, result, coinOf(state, quote.coinId), (leg) => coinOf(state, leg.coinId)),
           signature: result.signature ?? undefined,
-          twoStep: Boolean(result.twoTxFallback),
+          twoStep: Boolean(result.twoTxFallback) && !quote.split,
         })
         navigation.replace('Paid', { animate: true })
       } else navigation.replace(next)
@@ -135,7 +135,7 @@ export function SendingScreen({ navigation, route }: ScreenProps<'Sending'>) {
     phase === 'preparing'
       ? `Quoting ${selected.name} again and checking the transaction before your wallet opens.`
       : phase === 'wallet'
-        ? `Confirm spending ${selected.payAmountStr} ${selected.name} in your wallet prompt.`
+        ? `Confirm spending ${spentText(selected)} in your wallet prompt${selected.split ? ', which shows two transactions' : ''}.`
         : live && practice
           ? 'Practice mode: the signed payment is simulated, nothing is sent.'
           : `Sending ${formatUsdc(request.amount)} to ${request.label}. This usually takes a few seconds.`
@@ -156,7 +156,7 @@ export function SendingScreen({ navigation, route }: ScreenProps<'Sending'>) {
               height={204}
               name={selected.name}
               fiat={selected.payUsdStr}
-              figure={selected.payAmountStr}
+              figure={selected.split ? undefined : selected.payAmountStr}
               unit={selected.name}
               figureSize={30}
               subline={selected.risk}

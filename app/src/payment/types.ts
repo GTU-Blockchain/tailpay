@@ -163,6 +163,11 @@ export interface BuildAtomicPayTxParams {
   quote: TokenPaymentQuote
   /** Exact payment amount in output token base units transferred to recipient. */
   transferAmountBaseUnits: bigint
+  /**
+   * Split payment only: USDC that an earlier confirmed swap is guaranteed to have delivered.
+   * The swap in this transaction then only has to cover the rest of the transfer.
+   */
+  usdcFromEarlierSwapBaseUnits?: bigint
   /** Compute unit limit to insert at position 1 when Jupiter omits one (default 400_000). */
   defaultComputeUnitLimit?: number
 }
@@ -188,6 +193,8 @@ export interface ShrinkIfTooLargeParams {
   transferAmountBaseUnits: bigint
   /** Optional payer override (defaults to `quoteParams.taker`). */
   payer?: string
+  /** See `BuildAtomicPayTxParams.usdcFromEarlierSwapBaseUnits`. */
+  usdcFromEarlierSwapBaseUnits?: bigint
   /** Optional compute unit limit override passed to `buildAtomicPayTx`. */
   defaultComputeUnitLimit?: number
   /** Delay in ms before each Jupiter re-quote call (defaults to `quoteParams.retryDelayMs` or 1100 ms). */
@@ -242,6 +249,14 @@ export interface SendAndConfirmParams {
   client?: ProxyClient
 }
 
+/** What one coin of a split payment spent, in the order the swaps run. */
+export interface SplitLegResult {
+  mint: string
+  /** Amount spent in UI units: on-chain when known, else the quote's. */
+  spentUi: string
+  spentIsEstimated: boolean
+}
+
 export interface PaymentExecutionResult {
   simulated: boolean
   /** On-chain execution status (`confirmed`, `failed`, or `unknown`). */
@@ -270,5 +285,7 @@ export interface PaymentExecutionResult {
   errorMessage?: string | null
   /** Populated when the payment ran via the non-atomic two-transaction fallback (Swap + Transfer). */
   twoTxFallback?: TwoTxFallbackSummary | null
+  /** Populated when the payment was split over two coins (see `executeSplitPayment`). */
+  split?: { legs: SplitLegResult[] } | null
   simulationResult?: unknown
 }
