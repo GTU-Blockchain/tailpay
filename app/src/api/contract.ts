@@ -1,7 +1,7 @@
 /**
  * Keep in sync with proxy/src/contract.ts and docs/proxy-api.md.
  *
- * Shared API contract between the Tap & Swap Pay mobile app and the proxy.
+ * Shared API contract between the tailpay mobile app and the proxy.
  * Any change here MUST be reflected in proxy/src/contract.ts and docs/proxy-api.md.
  */
 

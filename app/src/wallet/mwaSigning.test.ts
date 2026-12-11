@@ -17,7 +17,7 @@ import { signTransactionsWithMwa, type TransactFn } from '@/src/wallet/mwaSignin
 
 const PAYER = '9MiYisxWjScTp1x74Ahewf3mQ7tH55Fq2ExJTd5H1oZi'
 const OTHER = 'GkwFnmMDvn3HGMpJpWBg8tgJxr3NxNvg3AXxvXVPbRGJ'
-const IDENTITY = { name: 'Tap & Swap Pay', uri: 'https://example.com' }
+const IDENTITY = { name: 'tailpay', uri: 'https://example.com' }
 
 function toBase64(addr: string): string {
   const bytes = getAddressEncoder().encode(address(addr))

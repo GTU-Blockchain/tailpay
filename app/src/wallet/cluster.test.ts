@@ -63,9 +63,9 @@ describe('getConfiguredNetworks', () => {
 })
 
 describe('AppConfig.identity', () => {
-  it('uses Tap & Swap Pay MWA identity metadata', () => {
+  it('uses tailpay MWA identity metadata', () => {
     expect(AppConfig.identity).toEqual({
-      name: 'Tap & Swap Pay',
+      name: 'tailpay',
       uri: 'https://github.com/GTU-Blockchain/tap-swap-pay',
     })
   })

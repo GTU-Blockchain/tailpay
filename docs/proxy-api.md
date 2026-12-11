@@ -1,6 +1,6 @@
 # Proxy API Sözleşmesi
 
-Tap & Swap Pay mobil uygulaması ile proxy sunucusu arasındaki HTTP sözleşmesi.
+tailpay mobil uygulaması ile proxy sunucusu arasındaki HTTP sözleşmesi.
 Bu belgedeki tüm istek/yanıt tipleri [`proxy/src/contract.ts`](../proxy/src/contract.ts) ile bire bir aynıdır; birini değiştirirsen diğerini birlikte güncelle.
 
 ## Genel kurallar

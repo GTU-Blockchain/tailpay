@@ -206,5 +206,5 @@ jobs:
           gh release create "$RELEASE_TAG" "$ASSET_PATH" \
             --draft \
             --target "$GITHUB_SHA" \
-            --title "Tap & Swap Pay ${RELEASE_TAG}" \
+            --title "tailpay ${RELEASE_TAG}" \
             --notes "$NOTES"

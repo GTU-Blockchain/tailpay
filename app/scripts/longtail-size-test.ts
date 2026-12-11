@@ -462,7 +462,7 @@ async function main(): Promise<void> {
   const referenceExisting = generateRandomSolanaAddress()
   const referenceFresh = generateRandomSolanaAddress()
 
-  console.log('=== Tap & Swap Pay — Long-Tail Token Transaction Size Measurement ===')
+  console.log('=== tailpay — Long-Tail Token Transaction Size Measurement ===')
   console.log(`Date (UTC):         ${new Date().toISOString()}`)
   console.log(`Proxy:              ${baseUrl}`)
   console.log(`Payer (read-only):  ${PAYER_ADDRESS}`)

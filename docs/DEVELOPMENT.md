@@ -1,6 +1,6 @@
 # Local Development Guide
 
-Goal: clone the repository and run **Tap & Swap Pay** on an Android emulator (with either the deployed proxy or a local proxy) in ~15 minutes.
+Goal: clone the repository and run **tailpay** on an Android emulator (with either the deployed proxy or a local proxy) in ~15 minutes.
 
 > **Architecture overview:** `app/` is an Expo + React Native + TypeScript native Android app (`expo-kit-minimal` template). `proxy/` is a Hono + TypeScript backend deployed on Vercel at `https://proxy-murex-pi.vercel.app`. All API keys live strictly in `proxy/` — never in `app/`.
 

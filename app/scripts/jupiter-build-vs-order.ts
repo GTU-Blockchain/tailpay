@@ -1,5 +1,5 @@
 /**
- * Research benchmark: Jupiter Swap V2 `/build` (via Tap & Swap Pay proxy) vs `/order` (keyless public endpoint).
+ * Research benchmark: Jupiter Swap V2 `/build` (via tailpay proxy) vs `/order` (keyless public endpoint).
  *
  * Read-only measurement script — NEVER signs or sends any transaction and NEVER uses any API keys.
  *

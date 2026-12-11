@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Tap & Swap Pay",
+    "name": "tailpay",
     "slug": "tap-swap-pay",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -51,7 +51,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Tap & Swap Pay uses the camera to scan Solana Pay payment QR codes.",
+          "cameraPermission": "tailpay uses the camera to scan Solana Pay payment QR codes.",
           "microphonePermission": false,
           "recordAudioAndroid": false,
           "barcodeScannerEnabled": true

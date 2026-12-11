@@ -2,7 +2,7 @@
 
 **Teammates: you don't need anything in this file.** Daily development (`npm run android`) and CI use a debug signing key automatically. Releasing is done once, near submission, by the repo admin.
 
-The release key proves every version of Tap & Swap Pay comes from the same publisher. Whoever holds it can publish updates, and if it is lost the app can't be updated under the same identity. It never goes into the repo, chat, issues or the team.
+The release key proves every version of tailpay comes from the same publisher. Whoever holds it can publish updates, and if it is lost the app can't be updated under the same identity. It never goes into the repo, chat, issues or the team.
 
 ## 1. Create the signing key (one time, ~5 min)
 
