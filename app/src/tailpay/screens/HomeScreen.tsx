@@ -1,7 +1,14 @@
 import React, { useCallback, useState } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { useFocusEffect } from '@react-navigation/native'
-import { BackButton, PrimaryButton, QuietButton, SecondaryButton, TopBarAction } from '../components/Buttons'
+import {
+  BackButton,
+  PrimaryButton,
+  QuietButton,
+  SecondaryButton,
+  SettingsButton,
+  TextLink,
+} from '../components/Buttons'
 import { useTailpayExit } from '../state/exit'
 import { CoinRow } from '../components/Controls'
 import { RightChevron } from '../components/Icons'
@@ -14,6 +21,7 @@ import { lerp, useProgress } from '../lib/useProgress'
 import type { ScreenProps } from '../navigation/types'
 import { useLiveWallet } from '../services/useLiveWallet'
 import { coinOf, isWalletEmpty, totalUsd, useAppState, type HomeRoll } from '../state/AppState'
+import { homeLedger } from '../state/homeLedger'
 import { useTheme } from '../theme/ThemeProvider'
 import { EmptyWalletView } from './EmptyWalletScreen'
 
@@ -21,6 +29,7 @@ export function HomeScreen({ navigation }: ScreenProps<'Home'>) {
   const t = useTheme()
   const { state, dispatch } = useAppState()
   const [roll, setRoll] = useState<HomeRoll | null>(null)
+  const [expanded, setExpanded] = useState(false)
   const onExit = useTailpayExit()
   const { reload } = useLiveWallet()
 
@@ -42,7 +51,7 @@ export function HomeScreen({ navigation }: ScreenProps<'Home'>) {
       <Screen scroll>
         <TopBar>
           {onExit ? <BackButton label="Close" onPress={onExit} /> : null}
-          <TopBarAction label="Settings" onPress={() => navigation.navigate('Settings')} />
+          <SettingsButton onPress={() => navigation.navigate('Settings')} />
         </TopBar>
         <Hero label="Your balance">
           <HeroAmount prefix="$" whole="0" cents="00" />
@@ -81,55 +90,69 @@ export function HomeScreen({ navigation }: ScreenProps<'Home'>) {
   }
   const parts = splitDecimalParts(total)
   const order = state.ledgerOrder.filter((k) => state.balances[k] > 0 || k === 'sol' || k === roll?.coinId)
+  const ledger = homeLedger(order, state.coins, state.balances, expanded, roll?.coinId)
 
   const openCoin = (coinId: CoinId) => navigation.navigate('CoinDetail', { coinId })
+  const coinRow = (coinId: CoinId) => {
+    const def = coinOf(state, coinId)
+    const qty = formatBalance(def, balances[coinId])
+    const val = def.priceUsd === null && balances[coinId] > 0 ? 'No price' : formatUsd(usds[coinId])
+    return (
+      <CoinRow
+        key={coinId}
+        coinId={coinId}
+        title={def.name}
+        qty={qty}
+        note={def.note}
+        right={val}
+        muted={!def.spendable}
+        style={!def.spendable ? styles.solRow : null}
+        onPress={() => openCoin(coinId)}
+        accessibilityLabel={`${def.name}, ${qty}, ${val}`}
+      />
+    )
+  }
+  const canFold = expanded || ledger.hiddenCount > 0
 
+  // Only the balance and coins scroll: Scan to pay and Request stay on screen with any number of coins.
   return (
-    <Screen scroll>
+    <Screen>
       <TopBar>
         {onExit ? <BackButton label="Close" onPress={onExit} /> : null}
-        <TopBarAction label="Settings" onPress={() => navigation.navigate('Settings')} />
+        <SettingsButton onPress={() => navigation.navigate('Settings')} />
       </TopBar>
-      <Hero label="Your balance">
-        <HeroAmount prefix="$" whole={parts.whole} cents={parts.cents} />
-      </Hero>
+      <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false} bounces={false}>
+        <Hero label="Your balance">
+          <HeroAmount prefix="$" whole={parts.whole} cents={parts.cents} />
+        </Hero>
 
-      <View style={styles.ledger}>
-        {order.map((coinId) => {
-          const def = coinOf(state, coinId)
-          const qty = formatBalance(def, balances[coinId])
-          const val = def.priceUsd === null && balances[coinId] > 0 ? 'No price' : formatUsd(usds[coinId])
-          return (
-            <CoinRow
-              key={coinId}
-              coinId={coinId}
-              title={def.name}
-              qty={qty}
-              note={def.note}
-              right={val}
-              muted={!def.spendable}
-              style={!def.spendable ? styles.solRow : null}
-              onPress={() => openCoin(coinId)}
-              accessibilityLabel={`${def.name}, ${qty}, ${val}`}
+        <View style={styles.ledger}>
+          {ledger.shown.map(coinRow)}
+          {canFold && ledger.shown.length + ledger.hiddenCount > 0 ? (
+            <TextLink
+              label={expanded ? 'Show fewer' : `Show ${ledger.hiddenCount} more`}
+              onPress={() => setExpanded(!expanded)}
+              style={styles.more}
             />
-          )
-        })}
-      </View>
-
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => navigation.navigate('Activity')}
-        style={({ pressed }) => [styles.lastPay, { borderTopColor: t.hairline, opacity: pressed ? 0.6 : 1 }]}
-      >
-        <Txt size={14} muted lh={1.35} numberOfLines={1} style={{ flexShrink: 1 }}>
-          {state.lastPaymentText}
-        </Txt>
-        <View style={{ opacity: 0.65 }}>
-          <RightChevron color={t.muted} />
+          ) : null}
+          {ledger.locked.map(coinRow)}
         </View>
-      </Pressable>
 
-      <Footer style={{ marginTop: 'auto', paddingTop: 16 }}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => navigation.navigate('Activity')}
+          style={({ pressed }) => [styles.lastPay, { borderTopColor: t.hairline, opacity: pressed ? 0.6 : 1 }]}
+        >
+          <Txt size={14} muted lh={1.35} numberOfLines={1} style={{ flexShrink: 1 }}>
+            {state.lastPaymentText}
+          </Txt>
+          <View style={{ opacity: 0.65 }}>
+            <RightChevron color={t.muted} />
+          </View>
+        </Pressable>
+      </ScrollView>
+
+      <Footer style={{ paddingTop: 16 }}>
         <View style={styles.actions}>
           <PrimaryButton
             label="Scan to pay"
@@ -145,11 +168,14 @@ export function HomeScreen({ navigation }: ScreenProps<'Home'>) {
 }
 
 const styles = StyleSheet.create({
+  scroll: { flex: 1 },
   ledger: { marginTop: 28, paddingHorizontal: 20, gap: 4 },
+  more: { alignSelf: 'flex-start', marginTop: 6, marginBottom: 4, marginLeft: 52 },
   status: { marginTop: 32, marginHorizontal: 20, paddingTop: 24, borderTopWidth: 1 },
   solRow: { marginTop: 14, alignItems: 'flex-start', paddingTop: 8 },
   lastPay: {
     marginTop: 16,
+    marginBottom: 8,
     marginHorizontal: 20,
     paddingVertical: 12,
     minHeight: 44,
