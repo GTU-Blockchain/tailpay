@@ -4,6 +4,7 @@ import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated'
 import { useTheme } from '../theme/ThemeProvider'
 import { CoinIcon } from './CoinIcon'
 import { Txt } from './Txt'
+import type { RiskLabel } from '@/src/engine/types'
 import type { CoinId } from '../data/coins'
 
 /** Underlined text tab used for coin tabs, currency tabs and the appearance picker. */
@@ -66,6 +67,8 @@ export function CoinRow({
   qty,
   note,
   noteStrong,
+  riskLevel,
+  detail,
   right,
   rightSub,
   rightSubStrong,
@@ -80,6 +83,10 @@ export function CoinRow({
   qty?: string
   note?: string
   noteStrong?: boolean
+  /** Colors the note and puts a dot of the same color before it. */
+  riskLevel?: RiskLabel
+  /** Smaller text under the note (why a coin has its risk label). */
+  detail?: string
   right?: string
   rightSub?: string
   rightSubStrong?: boolean
@@ -107,15 +114,23 @@ export function CoinRow({
             ) : null}
           </View>
           {note ? (
-            <Txt
-              size={14}
-              weight={noteStrong ? 500 : 400}
-              color={noteStrong ? t.ink : t.muted}
-              lh={1.35}
-              numberOfLines={1}
-              style={{ marginTop: 2 }}
-            >
-              {note}
+            <View style={styles.noteRow}>
+              {riskLevel ? <View style={[styles.riskDot, { backgroundColor: t.risk[riskLevel] }]} /> : null}
+              <Txt
+                size={14}
+                weight={riskLevel ? 600 : noteStrong ? 500 : 400}
+                color={riskLevel ? t.risk[riskLevel] : noteStrong ? t.ink : t.muted}
+                lh={1.35}
+                numberOfLines={1}
+                style={{ flexShrink: 1 }}
+              >
+                {note}
+              </Txt>
+            </View>
+          ) : null}
+          {detail ? (
+            <Txt size={13} muted lh={1.35} numberOfLines={3} style={{ marginTop: 2 }}>
+              {detail}
             </Txt>
           ) : null}
         </View>
@@ -208,6 +223,8 @@ const styles = StyleSheet.create({
   },
   left: { flexDirection: 'row', alignItems: 'center', gap: 12, minWidth: 0, flex: 1 },
   meta: { flex: 1, minWidth: 0 },
+  noteRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2, minWidth: 0 },
+  riskDot: { width: 8, height: 8, borderRadius: 4 },
   titleRow: { flexDirection: 'row', alignItems: 'baseline', gap: 8, minWidth: 0 },
   right: { alignItems: 'flex-end', flexShrink: 0 },
 })

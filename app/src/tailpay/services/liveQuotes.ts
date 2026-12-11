@@ -8,18 +8,13 @@ import { fetchJupiterCosts, selectQuoteCandidates } from '@/src/engine/jupiterCo
 import { fetchLiveWalletData } from '@/src/engine/liveHoldings'
 import { rankTokens } from '@/src/engine/rankTokens'
 import { toSelectedToken } from '@/src/engine/selectedToken'
-import type { JupiterCostResult, RiskLabel, TokenScore } from '@/src/engine/types'
+import type { JupiterCostResult, TokenScore } from '@/src/engine/types'
 import { resolveUsdcPaymentRequest } from '@/src/payment/confirmFlow'
 import { KNOWN_COIN_IDS, type CoinDef, type CoinId } from '../data/coins'
 import { formatBalance, formatUsd, formatUsdc } from '../lib/format'
+import { RISK_TEXT } from '../lib/risk'
 import type { PaymentRequest } from '../lib/solanaPay'
 import type { Quote } from './payments'
-
-const RISK_TEXT: Record<RiskLabel, string> = {
-  green: 'Low risk',
-  yellow: 'Medium risk',
-  red: 'High risk',
-}
 
 /** tailpay's id for a mint: the short id for coins with bundled artwork, else the mint. */
 export function coinIdForMint(mint: string): CoinId {
@@ -68,6 +63,7 @@ export function quotesFromRanking(
       changeUsdcStr: formatUsdc(changeUsdc),
       risk,
       riskHigh: token.riskLabel !== 'green',
+      riskLevel: token.riskLabel,
       contextLine: quoted ? 'Swap to ' + formatUsdc(amountUsdc) : 'Estimated cost, quoted again before you pay',
       listRisk: quoted ? risk : risk + ', estimated',
       twoStep: false,

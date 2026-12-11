@@ -223,6 +223,7 @@ export function QuotingScreen({ navigation, route }: ScreenProps<'Quoting'>) {
                   unit={q.name}
                   figureSize={29}
                   subline={q.risk}
+                  riskLevel={q.riskLevel}
                   art={{ size: 128, right: -28, bottom: -30 }}
                   contentStyle={s.idx !== 0 ? { opacity: 0 } : null}
                 />

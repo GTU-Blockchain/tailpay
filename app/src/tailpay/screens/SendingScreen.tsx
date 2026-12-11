@@ -160,6 +160,7 @@ export function SendingScreen({ navigation, route }: ScreenProps<'Sending'>) {
               unit={selected.name}
               figureSize={30}
               subline={selected.risk}
+              riskLevel={selected.riskLevel}
             />
           </Animated.View>
         </View>
