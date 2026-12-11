@@ -13,6 +13,7 @@ import {
 import { parseTransferCheckedInstruction, TOKEN_PROGRAM_ADDRESS } from '@solana-program/token'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { createProxyClient, MOCK_MINTS, ProxyClient } from '@/src/api'
+import { ProxyApiError } from '@/src/api/proxyClient'
 import { JupBuildQuery, JupBuildResponse } from '@/src/api/contract'
 import {
   executeSplitPayment,
@@ -330,8 +331,41 @@ describe('executeSplitPayment', () => {
     await expect(pay(w, { legs: [leg(MOCK_MINTS.WIF, 175_000n), leg(MOCK_MINTS.WIF, 325_000n)] })).rejects.toThrow(
       /different coins/,
     )
-    await expect(pay(w, { maxLiveUsdc: '0.25' })).rejects.toThrow(/live safety cap/)
+    // Both shares (0.175, 0.325) are under 0.40 and the total (0.50) is over it: the cap is on the total.
+    await expect(pay(w, { maxLiveUsdc: '0.40' })).rejects.toThrow(/live safety cap/)
+    await expect(pay(w, { legs: [leg(MOCK_MINTS.SKR, 175_000n), leg(MOCK_MINTS.BONK, 325_000n)] })).rejects.toThrow(
+      /locked or already USDC/,
+    )
+    await expect(pay(w, { legs: [leg(USDC_MAINNET_MINT, 175_000n), leg(MOCK_MINTS.BONK, 325_000n)] })).rejects.toThrow(
+      /locked or already USDC/,
+    )
     expect(buildSwap).not.toHaveBeenCalled()
+  })
+
+  it('does not apply the live cap in practice', async () => {
+    const w = world()
+    const result = await pay(w, { maxLiveUsdc: '0.40', simulateOnly: true })
+    expect(result).toMatchObject({ simulated: true, status: 'confirmed' })
+    expect(w.sent).toEqual([])
+  })
+
+  it('reports unknown, not failed, when the first swap may have been sent', async () => {
+    const w = world({ send: (i, signature) => (i === 0 ? 'something-else' : signature) })
+    const result = await pay(w)
+    expect(result).toMatchObject({ signature: w.signatures[0], status: 'unknown' })
+    expect(result.solscanUrl).toContain(w.signatures[0])
+    expect(result.twoTxFallback).toMatchObject({ transferStep: { status: 'skipped' }, userKeepsUsdc: false })
+    // The payment itself was never sent.
+    expect(w.sent).toEqual([w.signatures[0]])
+  })
+
+  it('fails like any payment when the first swap is rejected before it is sent', async () => {
+    const w = world({
+      send: () => {
+        throw new ProxyApiError(400, 'RPC_ERROR', 'Transaction simulation failed')
+      },
+    })
+    await expect(pay(w)).rejects.toThrow(/simulation failed/)
   })
 
   it('refuses a second swap whose guaranteed output does not cover the rest', async () => {

@@ -7,7 +7,7 @@ import { COIN_DEFS } from '../data/coins'
 import { DEMO_PAY_URL } from '../data/mock'
 import { parseSolanaPayUrl } from '../lib/solanaPay'
 import { initialState, reducer } from '../state/AppState'
-import { failureText, settleQuote } from './livePayment'
+import { failureText, settleQuote, splitSpentText } from './livePayment'
 import { fetchLiveQuotes } from './liveQuotes'
 import { parsePayLink } from './payRequest'
 import { buildQuotes, spentText, type Quote } from './payments'
@@ -69,6 +69,17 @@ describe('after a split payment', () => {
     expect(settled.split?.[0].payAmount).toBe(10)
     expect(settled.split?.[1].payAmount).toBe(second.payAmount)
     expect(settled.changeUsdc).toBe(0.5)
+  })
+
+  it('names only the coins the payment reached, with the amounts it worked out', () => {
+    const quote = splitQuote()
+    const [first] = quote.split!
+    const result = {
+      split: { legs: [{ mint: first.token.mint, spentIsEstimated: true, spentUi: '10' }] },
+    } as unknown as PaymentExecutionResult
+    expect(splitSpentText(quote, result, (leg) => COIN_DEFS[leg.coinId])).toBe(`10 ${first.name}`)
+    // Without a result yet, the quote's amounts.
+    expect(splitSpentText(quote, null, (leg) => COIN_DEFS[leg.coinId])).toBe(quote.payAmountStr)
   })
 
   it('explains a split that stopped after the first swap', () => {

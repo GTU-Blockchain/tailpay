@@ -154,6 +154,25 @@ function parseUi(value: string | null | undefined): number | null {
   return Number.isFinite(n) ? n : null
 }
 
+/**
+ * The coins of a split that were (or, in practice, would be) spent, with the amounts the payment
+ * worked out, not the Choose screen's quote. A split that stopped early lists only what it reached.
+ */
+export function splitSpentText(
+  quote: Quote,
+  result: PaymentExecutionResult | null,
+  formatOf: (leg: SplitQuoteLeg) => BalanceFormat,
+): string {
+  if (!quote.split || !result?.split) return quote.payAmountStr
+  return result.split.legs
+    .flatMap((spent) => {
+      const leg = quote.split!.find((l) => l.token.mint === spent.mint)
+      const amount = parseUi(spent.spentUi)
+      return leg && amount !== null ? [formatBalance(formatOf(leg), amount) + ' ' + leg.name] : []
+    })
+    .join(' + ')
+}
+
 /** The quote with what the payment really spent and gave back, for the activity list and balances. */
 export function settleQuote(
   quote: Quote,

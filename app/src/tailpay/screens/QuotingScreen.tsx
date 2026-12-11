@@ -57,6 +57,8 @@ export function QuotingScreen({ navigation, route }: ScreenProps<'Quoting'>) {
     fetchLiveQuotes(proxyClient, owner, request, state.coins, {
       onCandidates: (list) => {
         if (cancelled) return
+        // A new set of coins (e.g. a split after the single coins) starts its count again.
+        setCount(0)
         setCandidates(
           list.map((c) => ({
             coinId: c.coinId,
@@ -219,7 +221,8 @@ export function QuotingScreen({ navigation, route }: ScreenProps<'Quoting'>) {
                   height={196}
                   name={q.name}
                   fiat={q.payUsdStr || undefined}
-                  figure={q.payAmountStr || undefined}
+                  // A split's amount already names each coin.
+                  figure={q.split ? undefined : q.payAmountStr || undefined}
                   unit={q.name}
                   figureSize={29}
                   subline={q.risk}

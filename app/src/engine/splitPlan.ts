@@ -233,6 +233,8 @@ export async function fetchSplitQuote(params: FetchSplitQuoteParams): Promise<Qu
           taker: params.taker,
         })
         const inputAmountUi = Number(quote.inputAmountBaseUnits) / 10 ** leg.holding.decimals
+        // Re-quotes sell a little more each time; a coin with a small balance may not have that much.
+        if (inputAmountUi > leg.holding.uiBalance) throw new Error(`Quote needs more ${leg.holding.symbol} than held`)
         costs.push({
           changeUsd: Number(quote.estimatedChangeBaseUnits) / USDC_SCALE,
           inputAmountUi,

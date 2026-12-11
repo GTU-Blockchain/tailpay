@@ -156,6 +156,37 @@ describe('fetchSplitQuote', () => {
     expect(buildSwap.mock.calls.every(([q]) => q.outputMint === USDC_MAINNET_MINT)).toBe(true)
   })
 
+  it('drops a plan whose quote would sell more of a coin than the wallet holds', async () => {
+    // A coin with no decimals: a re-quote adds a whole coin, which a balance of 3 can't cover.
+    const wholeCoin = { decimals: 0, mint: WIF, name: 'WIF', symbol: 'WIF', uiBalance: 3 }
+    const firstTryShort = (shortFor: string) => {
+      const seen = new Set<string>()
+      return vi.fn(async (q: JupBuildQuery) => {
+        const out = BigInt(q.amount) * (q.inputMint === WIF ? 1_000_000n : 1n)
+        const short = q.inputMint === shortFor && !seen.has(q.inputMint)
+        seen.add(q.inputMint)
+        return {
+          inAmount: q.amount,
+          inputMint: q.inputMint,
+          otherAmountThreshold: (short ? 1n : (out * 99n) / 100n).toString(),
+          outAmount: out.toString(),
+          outputMint: q.outputMint,
+        } as JupBuildResponse
+      })
+    }
+    const quote = (buildSwap: ReturnType<typeof firstTryShort>) =>
+      fetchSplitQuote({
+        client: { ...createProxyClient({ useMocks: true }), buildSwap },
+        delayFn: async () => {},
+        holdings: [wholeCoin, coin(BONK, 3, 'BONK')],
+        marketByMint: { [BONK]: market(DEEP), [WIF]: market(DEEP) },
+        requiredOutputBaseUnits: usdc(5),
+        taker: TAKER,
+      })
+    expect(await quote(firstTryShort('none'))).not.toBeNull()
+    expect(await quote(firstTryShort(WIF))).toBeNull()
+  })
+
   it('tries the next pair when a coin has no route, and gives up after two pairs', async () => {
     const ok = client([POPCAT])
     expect((await run(ok.proxy))?.legs.map((l) => l.holding.symbol)).toEqual(['WIF', 'BONK'])
