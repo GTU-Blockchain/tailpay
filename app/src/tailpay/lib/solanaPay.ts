@@ -1,3 +1,4 @@
+import type { SolanaPayTransferRequest } from '@/src/solanaPay/types'
 import { USDC_MINT } from '../data/mock'
 import { shortAddress } from './format'
 
@@ -7,6 +8,10 @@ export interface PaymentRequest {
   amount: number
   label: string
   splToken?: string
+  /** The request exactly as parsed from the QR or link; the live payment is built from this. */
+  transfer?: SolanaPayTransferRequest
+  /** The link had no amount, so the default amount is used. */
+  isDefaultAmount?: boolean
 }
 
 /**

@@ -3,6 +3,8 @@ import { COIN_DEFS, LEDGER_ORDER, NOLOGO_LEDGER_ORDER, type CoinDef, type CoinId
 import { DEFAULT_ACTIVITY, WALLET_ADDR_FULL, type ActivityItem, type FiatCode } from '../data/mock'
 import { formatUsdc } from '../lib/format'
 import type { PaymentRequest } from '../lib/solanaPay'
+import type { PaymentExecutionResult, TokenPaymentQuote } from '@/src/payment/types'
+import { mergeActivity } from '../services/activityLog'
 import type { LiveWallet } from '../services/liveWallet'
 import type { Quote } from '../services/payments'
 
@@ -27,6 +29,19 @@ export interface Receipt {
   fromUsd: number
   toUsd: number
 }
+
+/** The live payment in progress or just finished. */
+export interface PaymentRun {
+  signature: string | null
+  solscanUrl: string | null
+  result: PaymentExecutionResult | null
+  /** Why the payment stopped before it could finish (shown on Failed). */
+  error: string | null
+  /** The coin's swap can't fit in one transaction with the payment: offer the two-step fallback. */
+  twoTx: { coinId: CoinId; reason: string; lastQuote?: TokenPaymentQuote } | null
+}
+
+export const NO_PAYMENT: PaymentRun = { signature: null, solscanUrl: null, result: null, error: null, twoTx: null }
 
 export interface HomeRoll {
   coinId: CoinId | null
@@ -61,6 +76,7 @@ export interface AppState {
   quotes: Quote[]
   selectedCoin: CoinId
   lastReceipt: Receipt | null
+  payment: PaymentRun
   pendingHomeRoll: HomeRoll | null
   fiatCurrency: FiatCode
   fiatInput: string
@@ -152,7 +168,7 @@ export function coinOf(state: Pick<AppState, 'coins'>, id: CoinId): CoinDef {
   return state.coins[id] ?? COIN_DEFS[id] ?? unknownCoin(id)
 }
 
-const initialState: AppState = {
+export const initialState: AppState = {
   connected: false,
   walletVariant: 'standard',
   ...walletFor('standard'),
@@ -163,6 +179,7 @@ const initialState: AppState = {
   quotes: [],
   selectedCoin: 'bonk',
   lastReceipt: null,
+  payment: NO_PAYMENT,
   pendingHomeRoll: null,
   fiatCurrency: 'TRY',
   fiatInput: '250.00',
@@ -178,13 +195,19 @@ type Action =
   | { type: 'setRequest'; request: PaymentRequest }
   | { type: 'setQuotes'; quotes: Quote[] }
   | { type: 'selectCoin'; coinId: CoinId }
-  | { type: 'completePayment'; quote: Quote }
+  | { type: 'completePayment'; quote: Quote; signature?: string; twoStep?: boolean }
+  | { type: 'restoreActivity'; address: string; activity: ActivityItem[] }
+  | { type: 'paymentStarted' }
+  | { type: 'paymentSubmitted'; signature: string; solscanUrl: string }
+  | { type: 'paymentFinished'; result: PaymentExecutionResult }
+  | { type: 'paymentFailed'; message: string }
+  | { type: 'twoTxRequired'; coinId: CoinId; reason: string; lastQuote?: TokenPaymentQuote }
   | { type: 'receivePayment'; usdc: number; from: string }
   | { type: 'clearHomeRoll' }
   | { type: 'setFiat'; currency?: FiatCode; input?: string }
   | { type: 'loadWalletVariant'; variant: WalletVariant }
 
-function reducer(state: AppState, action: Action): AppState {
+export function reducer(state: AppState, action: Action): AppState {
   switch (action.type) {
     case 'connect':
       return { ...state, connected: true }
@@ -212,10 +235,10 @@ function reducer(state: AppState, action: Action): AppState {
     case 'walletError':
       return { ...state, walletStatus: 'error', walletError: action.message }
     case 'setRequest':
-      return { ...state, request: action.request, quotes: [] }
+      return { ...state, request: action.request, quotes: [], payment: NO_PAYMENT }
     case 'setQuotes': {
       const keep = action.quotes.some((q) => q.coinId === state.selectedCoin)
-      const preferred = action.quotes.find((q) => q.coinId === 'bonk') ?? action.quotes[0]
+      const preferred = action.quotes.find((q) => q.recommended) ?? action.quotes[0]
       return {
         ...state,
         quotes: action.quotes,
@@ -223,7 +246,45 @@ function reducer(state: AppState, action: Action): AppState {
       }
     }
     case 'selectCoin':
-      return { ...state, selectedCoin: action.coinId }
+      return action.coinId === state.selectedCoin
+        ? state
+        : { ...state, selectedCoin: action.coinId, payment: NO_PAYMENT }
+    case 'restoreActivity': {
+      if (action.address !== state.walletAddress) return state
+      const activity = mergeActivity(state.activity, action.activity)
+      const last = activity.find((a) => a.type === 'paid')
+      return {
+        ...state,
+        activity,
+        lastPaymentText: last
+          ? last.title + ', ' + last.timeShort + ', ' + last.amountDisplay.replace(/^-/, '')
+          : 'No payments yet',
+      }
+    }
+    case 'paymentStarted':
+      return { ...state, payment: { ...NO_PAYMENT, twoTx: state.payment.twoTx } }
+    case 'paymentSubmitted':
+      return { ...state, payment: { ...state.payment, signature: action.signature, solscanUrl: action.solscanUrl } }
+    case 'paymentFinished':
+      return {
+        ...state,
+        payment: {
+          ...state.payment,
+          result: action.result,
+          signature: action.result.signature ?? state.payment.signature,
+          solscanUrl: action.result.solscanUrl ?? state.payment.solscanUrl,
+        },
+      }
+    case 'paymentFailed':
+      return { ...state, payment: { ...state.payment, error: action.message } }
+    case 'twoTxRequired':
+      return {
+        ...state,
+        payment: {
+          ...NO_PAYMENT,
+          twoTx: { coinId: action.coinId, reason: action.reason, lastQuote: action.lastQuote },
+        },
+      }
     case 'completePayment': {
       const q = action.quote
       const req = state.request
@@ -249,6 +310,8 @@ function reducer(state: AppState, action: Action): AppState {
       const amountStr = formatUsdc(req.amount)
       const item: ActivityItem = {
         id: 'p-' + Date.now(),
+        at: Date.now(),
+        signature: action.signature,
         day: 'Today',
         type: 'paid',
         title: req.label,
@@ -287,7 +350,7 @@ function reducer(state: AppState, action: Action): AppState {
           paidAmountStr: q.payAmountStr + ' ' + q.name,
           changeUsdcStr: q.changeUsdcStr,
           hasChange: q.changeUsdc > 0,
-          twoStep: q.twoStep,
+          twoStep: action.twoStep ?? q.twoStep,
           fromBalance: oldBal,
           toBalance: newBal,
           fromUsd: oldUsd,

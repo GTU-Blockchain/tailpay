@@ -14,7 +14,7 @@ export function formatFixed(n: number, decimals: number): string {
   return sign + groupInt(Number(intPart)) + (frac ? '.' + frac : '')
 }
 
-type BalanceFormat = Pick<CoinDef, 'decimals' | 'trimInt' | 'trimTrailing'>
+export type BalanceFormat = Pick<CoinDef, 'decimals' | 'trimInt' | 'trimTrailing'>
 
 export function formatBalance(def: BalanceFormat, amount: number): string {
   if (def.decimals === 0) return groupInt(Math.round(amount))

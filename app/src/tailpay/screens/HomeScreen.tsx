@@ -5,7 +5,8 @@ import { BackButton, PrimaryButton, QuietButton, SecondaryButton, TopBarAction }
 import { useTailpayExit } from '../state/exit'
 import { CoinRow } from '../components/Controls'
 import { RightChevron } from '../components/Icons'
-import { BodyCopy, Credit, Footer, Hero, HeroAmount, Screen, SectionTitle, TopBar } from '../components/Layout'
+import { BodyCopy, Footer, Hero, HeroAmount, Screen, SectionTitle, TopBar } from '../components/Layout'
+import { CoinGeckoCredit } from '../components/CoinGeckoCredit'
 import { Txt } from '../components/Txt'
 import type { CoinId } from '../data/coins'
 import { formatBalance, formatUsd, splitDecimalParts } from '../lib/format'
@@ -137,7 +138,7 @@ export function HomeScreen({ navigation }: ScreenProps<'Home'>) {
           />
           <QuietButton label="Request" onPress={() => navigation.navigate('RequestAmount')} />
         </View>
-        <Credit>Data by CoinGecko</Credit>
+        <CoinGeckoCredit />
       </Footer>
     </Screen>
   )

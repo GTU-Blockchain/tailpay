@@ -5,7 +5,7 @@ import { BackButton, PrimaryButton, SecondaryButton } from '../components/Button
 import { ErrorCircleIcon } from '../components/Icons'
 import { Footer, PageTitle, Screen, TopBar } from '../components/Layout'
 import { Txt, txtStyle } from '../components/Txt'
-import { parseSolanaPayUrl } from '../lib/solanaPay'
+import { parsePayLink } from '../services/payRequest'
 import type { ScreenProps } from '../navigation/types'
 import { useAppState } from '../state/AppState'
 import { useTheme } from '../theme/ThemeProvider'
@@ -14,16 +14,16 @@ export function PasteScreen({ navigation, route }: ScreenProps<'Paste'>) {
   const t = useTheme()
   const { dispatch } = useAppState()
   const [value, setValue] = useState(route.params?.variant === 'error' ? 'https://kronotrop.coffee/pay/4.50' : '')
-  const [forceError, setForceError] = useState(false)
+  const [linkError, setLinkError] = useState<string | null>(null)
   const [focused, setFocused] = useState(false)
 
   const trimmed = value.trim()
   const notSolana = trimmed.length > 0 && !trimmed.toLowerCase().startsWith('solana:')
-  const showError = notSolana || forceError
+  const showError = notSolana || linkError !== null
 
   const onChange = (v: string) => {
     setValue(v)
-    setForceError(false)
+    setLinkError(null)
   }
 
   const paste = async () => {
@@ -32,12 +32,12 @@ export function PasteScreen({ navigation, route }: ScreenProps<'Paste'>) {
   }
 
   const submit = () => {
-    const request = parseSolanaPayUrl(trimmed)
-    if (!request) {
-      setForceError(true)
+    const result = parsePayLink(trimmed)
+    if (!result.ok) {
+      setLinkError(result.message)
       return
     }
-    dispatch({ type: 'setRequest', request })
+    dispatch({ type: 'setRequest', request: result.request })
     navigation.replace('Quoting')
   }
 
@@ -78,9 +78,7 @@ export function PasteScreen({ navigation, route }: ScreenProps<'Paste'>) {
                 <ErrorCircleIcon color={t.ink} />
               </View>
               <Txt size={14} weight={600} lh={1.4} style={{ flex: 1 }}>
-                {notSolana
-                  ? 'This isn’t a payment link. It should start with solana:'
-                  : 'This link is missing an address or amount.'}
+                {notSolana ? 'This isn’t a payment link. It should start with solana:' : linkError}
               </Txt>
             </View>
           ) : null}

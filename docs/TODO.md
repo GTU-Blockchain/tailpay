@@ -39,20 +39,20 @@ Görevi alan yanına adını yazar, bitince kutuyu işaretler. Teslim: **15 Aral
 ## Değerlendirme motoru
 - [x] **ÖNCE BU (Uğur'un ödeme işi buna bağlı):** seçilen token'ın gerçek `decimals` ve `priceUsd` değerlerini `app/src/state/pay-flow-context.tsx`'e ekle — **Nazan**
 - [x] Ödeme maliyeti: Jupiter teklifi × CoinGecko referans fiyatı — **Nazan**
-- [ ] Referansa güven + risk etiketi (yeşil/sarı/kırmızı), kilitli token'lar — **Nazan**
-- [ ] Öneri: "en ucuz yol" + görünür gerekçe — **Nazan**
+- [ ] Referansa güven + risk etiketi (yeşil/sarı/kırmızı), kilitli token'lar (risk etiketi ve gerekçeler ödeme ekranında görünüyor, kilitli token'lar teklif listesine girmiyor; güven değeri ekranda ayrıca gösterilmiyor) — **Nazan**
+- [x] Öneri: "en ucuz yol" + görünür gerekçe (tailpay'de en ucuz gerçek Jupiter teklifi öneriliyor, seçili token'ın gerekçeleri ekranda) — **Nazan**
 - [x] Yalnızca simülasyon yapan mod — **Uğur**
 - [ ] Bölünmüş öneri, en fazla 3 token (olmalı) — **Nazan**
 - [x] Gerekirse iki işlemli yedek — **Uğur**
 
 ## Arayüz ve Para iste
-- [ ] Ekran akışı taslağı ve tasarım sistemi (tailpay arayüzü `app/src/tailpay` altına eklendi (#29) ve bağlı cüzdanın verisini gösteriyor (#30); ödeme akışı, Para iste ve eski iskelet ekranların kaldırılması kaldı) — **Nazan**
-- [ ] Token kartları (kartlar canlı bakiye, CoinGecko logosu ve mint'e göre renkle çalışıyor (#30); ödeme ekranındaki kart dizisi gerçek tekliflere bağlanacak) — **Nazan**
-- [ ] Öde ekranı ve onay ekranı — **Uğur + Nazan**
+- [ ] Ekran akışı taslağı ve tasarım sistemi (tailpay arayüzü `app/src/tailpay` altına eklendi (#29), bağlı cüzdanın verisini gösteriyor (#30) ve ödeme akışına bağlandı; Para iste ve eski iskelet ekranların kaldırılması kaldı) — **Nazan**
+- [x] Token kartları (kartlar canlı bakiye, CoinGecko logosu ve mint'e göre renkle çalışıyor (#30); ödeme ekranındaki kart dizisi gerçek Jupiter tekliflerinden geliyor) — **Nazan**
+- [ ] Öde ekranı ve onay ekranı (tailpay'in Confirm ve Sending ekranları `executeConfirmPayment` akışına bağlandı; cihazda deneme kaldı) — **Uğur + Nazan**
 - [ ] Para iste: tutar → CoinGecko kuru → Solana Pay QR — **Nazan**
 - [ ] `findReference` ile "Ödendi" ekranı — **Nazan**
 - [ ] Genesis Token ve SKR (olmalı) — **Nazan**
-- [ ] Cila: ikon, boş/yükleniyor/hata durumları, CoinGecko atfı (ana ekranın yükleniyor/hata durumu eklendi (#30); Paid, Sending, Failed ve "No coin" ekranlarına atıf eklenecek) — **Nazan**
+- [ ] Cila: ikon, boş/yükleniyor/hata durumları, CoinGecko atfı (ana ekranın yükleniyor/hata durumu eklendi (#30); CoinGecko verisi gösteren bütün ekranlarda dokunulabilir atıf var; ikon kaldı) — **Nazan**
 
 ## README, video ve teslim
 - [ ] README zorunlu bölümleri: kurulum, `.env.example`, "How CoinGecko API is used", "How Solana Mobile is used", test ortamı — **Nazan**

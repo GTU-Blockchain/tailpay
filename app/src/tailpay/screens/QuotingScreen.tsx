@@ -1,14 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View, useWindowDimensions } from 'react-native'
 import Animated, { Easing, useAnimatedStyle, withTiming } from 'react-native-reanimated'
-import { BackButton, PrimaryButton } from '../components/Buttons'
+import { proxyClient } from '@/src/api/proxyClient'
+import { useWallet } from '@/src/wallet'
+import { BackButton, PrimaryButton, SecondaryButton } from '../components/Buttons'
 import { CoinCard } from '../components/CoinCard'
 import { Tab } from '../components/Controls'
-import { Credit, Footer, Hero, HeroAmount, Screen, TopBar } from '../components/Layout'
+import { BodyCopy, Footer, Hero, HeroAmount, Screen, TopBar } from '../components/Layout'
+import { CoinGeckoCredit } from '../components/CoinGeckoCredit'
 import { Txt } from '../components/Txt'
 import { splitDecimalParts } from '../lib/format'
 import type { ScreenProps } from '../navigation/types'
+import { fetchLiveQuotes } from '../services/liveQuotes'
 import { buildQuotes, streamQuotes, type Quote } from '../services/payments'
+import { LIVE_WALLET } from '../services/useLiveWallet'
 import { useAppState } from '../state/AppState'
 import { DEMO_REQUEST } from '../state/usePayment'
 import { useTheme } from '../theme/ThemeProvider'
@@ -20,14 +25,24 @@ export function QuotingScreen({ navigation, route }: ScreenProps<'Quoting'>) {
   const { state, dispatch } = useAppState()
   const request = state.request ?? DEMO_REQUEST
   const preview = route.params?.previewCount
+  const { account } = useWallet()
+  const owner = account?.address
+  const live = LIVE_WALLET && preview == null
 
-  // Final order is cheapest first; cards *arrive* with the default pick in front.
-  const quotes = useMemo(
-    () => buildQuotes(request, state.balances, state.coins),
-    [request, state.balances, state.coins],
+  // Live: the coins being quoted, known before their quotes arrive.
+  const [candidates, setCandidates] = useState<Quote[] | null>(null)
+  const [fetchError, setFetchError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const liveError = live && !owner ? 'Connect your wallet to pay.' : fetchError
+
+  // Demo: final order is cheapest first; cards *arrive* with the default pick in front.
+  const demoQuotes = useMemo(
+    () => (live ? [] : buildQuotes(request, state.balances, state.coins)),
+    [live, request, state.balances, state.coins],
   )
+  const quotes = useMemo(() => (live ? (candidates ?? []) : demoQuotes), [live, candidates, demoQuotes])
   const arrival = useMemo(() => {
-    const front = quotes.find((q) => q.coinId !== 'usdc' && !q.twoStep) ?? quotes[0]
+    const front = quotes.find((q) => q.recommended) ?? quotes[0]
     return front ? [front, ...quotes.filter((q) => q !== front)] : []
   }, [quotes])
   const total = Math.max(1, quotes.length)
@@ -35,7 +50,54 @@ export function QuotingScreen({ navigation, route }: ScreenProps<'Quoting'>) {
   const leaving = useRef(false)
 
   useEffect(() => {
-    if (preview != null) return
+    if (!live || !owner) return
+    let cancelled = false
+    fetchLiveQuotes(proxyClient, owner, request, state.coins, {
+      onCandidates: (list) => {
+        if (cancelled) return
+        setCandidates(
+          list.map((c) => ({
+            coinId: c.coinId,
+            name: c.name,
+            payAmount: 0,
+            payAmountStr: '',
+            payUsd: 0,
+            payUsdStr: '',
+            swapCost: '',
+            changeUsdc: 0,
+            changeUsdcStr: '',
+            risk: 'Quote ready',
+            riskHigh: false,
+            contextLine: '',
+            listRisk: '',
+            twoStep: false,
+          })),
+        )
+      },
+      onProgress: (arrived) => !cancelled && setCount(arrived),
+    })
+      .then((final) => {
+        if (cancelled || leaving.current) return
+        leaving.current = true
+        if (!final.length) {
+          navigation.replace('NoCoin')
+          return
+        }
+        dispatch({ type: 'setQuotes', quotes: final })
+        navigation.replace('Choose')
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setFetchError(error instanceof Error ? error.message : 'Could not get prices.')
+      })
+    return () => {
+      cancelled = true
+    }
+    // One run per request and per "Try again"; the wallet's coins are read inside.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live, owner, attempt])
+
+  useEffect(() => {
+    if (preview != null || live) return
     return streamQuotes(
       request,
       state.balances,
@@ -57,8 +119,15 @@ export function QuotingScreen({ navigation, route }: ScreenProps<'Quoting'>) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preview])
 
+  const retry = () => {
+    setFetchError(null)
+    setCandidates(null)
+    setCount(0)
+    setAttempt((n) => n + 1)
+  }
+
   const continueNow = () => {
-    if (leaving.current || !arrival[0]) return
+    if (live || leaving.current || !arrival[0]) return
     leaving.current = true
     dispatch({ type: 'setQuotes', quotes })
     dispatch({ type: 'selectCoin', coinId: arrival[0].coinId })
@@ -92,11 +161,25 @@ export function QuotingScreen({ navigation, route }: ScreenProps<'Quoting'>) {
       </Hero>
       <View style={styles.context} accessibilityLiveRegion="polite">
         <Txt size={16} weight={600} ls={-0.01} lh={1.3}>
-          {done ? `All ${total} prices ready` : `Checking prices, ${count} of ${total}`}
+          {liveError
+            ? 'Could not get prices'
+            : live && !candidates
+              ? 'Reading your wallet'
+              : done
+                ? `All ${total} prices ready`
+                : `Checking prices, ${count} of ${total}`}
         </Txt>
-        <Txt size={14} muted lh={1.3} style={{ marginTop: 2 }}>
-          {done ? 'Cheapest coin to swap is first' : 'Cards appear as quotes arrive'}
-        </Txt>
+        {liveError ? (
+          <BodyCopy style={{ marginTop: 2 }}>{liveError}</BodyCopy>
+        ) : (
+          <Txt size={14} muted lh={1.3} style={{ marginTop: 2 }}>
+            {live && !candidates
+              ? 'Finding coins that can cover this payment'
+              : done
+                ? 'Cheapest coin to swap is first'
+                : 'Cards appear as quotes arrive'}
+          </Txt>
+        )}
       </View>
       <View style={[styles.progress, { backgroundColor: t.hairline }]}>
         <Animated.View style={[{ height: '100%', backgroundColor: t.ink, borderRadius: 1 }, barStyle]} />
@@ -129,8 +212,8 @@ export function QuotingScreen({ navigation, route }: ScreenProps<'Quoting'>) {
                   width={cardW}
                   height={196}
                   name={q.name}
-                  fiat={q.payUsdStr}
-                  figure={q.payAmountStr}
+                  fiat={q.payUsdStr || undefined}
+                  figure={q.payAmountStr || undefined}
                   unit={q.name}
                   figureSize={29}
                   subline={q.risk}
@@ -178,12 +261,16 @@ export function QuotingScreen({ navigation, route }: ScreenProps<'Quoting'>) {
       </View>
 
       <Footer centered>
-        <PrimaryButton
-          label={count === 0 || !arrival[0] ? 'Checking prices…' : 'Continue with ' + arrival[0].name}
-          disabled={count === 0}
-          onPress={continueNow}
-        />
-        <Credit>Data by CoinGecko</Credit>
+        {liveError ? (
+          <SecondaryButton label="Try again" onPress={retry} />
+        ) : (
+          <PrimaryButton
+            label={live || count === 0 || !arrival[0] ? 'Checking prices…' : 'Continue with ' + arrival[0].name}
+            disabled={live || count === 0}
+            onPress={continueNow}
+          />
+        )}
+        <CoinGeckoCredit />
       </Footer>
     </Screen>
   )

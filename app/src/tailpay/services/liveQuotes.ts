@@ -1,0 +1,137 @@
+/**
+ * Real quotes for tailpay's Choose screen, from the app's own engine:
+ * fresh wallet data → top candidates → Jupiter `/build` quotes → `rankTokens`.
+ * See docs/TECHNICAL.md "Ödeme maliyeti hesabı".
+ */
+import type { ProxyClient } from '@/src/api/proxyClient'
+import { fetchJupiterCosts, selectQuoteCandidates } from '@/src/engine/jupiterCosts'
+import { fetchLiveWalletData } from '@/src/engine/liveHoldings'
+import { rankTokens } from '@/src/engine/rankTokens'
+import { toSelectedToken } from '@/src/engine/selectedToken'
+import type { JupiterCostResult, RiskLabel, TokenScore } from '@/src/engine/types'
+import { resolveUsdcPaymentRequest } from '@/src/payment/confirmFlow'
+import { KNOWN_COIN_IDS, type CoinDef, type CoinId } from '../data/coins'
+import { formatBalance, formatUsd, formatUsdc } from '../lib/format'
+import type { PaymentRequest } from '../lib/solanaPay'
+import type { Quote } from './payments'
+
+const RISK_TEXT: Record<RiskLabel, string> = {
+  green: 'Low risk',
+  yellow: 'Medium risk',
+  red: 'High risk',
+}
+
+/** tailpay's id for a mint: the short id for coins with bundled artwork, else the mint. */
+export function coinIdForMint(mint: string): CoinId {
+  return KNOWN_COIN_IDS[mint] ?? mint
+}
+
+function round(n: number, decimals: number): number {
+  const f = Math.pow(10, decimals)
+  return Math.round(n * f) / f
+}
+
+/**
+ * Turns ranked tokens into tailpay quotes. Locked tokens and tokens with no cost are left out:
+ * they can't pay. Order stays the engine's: real quotes by net cost first, then estimates.
+ */
+export function quotesFromRanking(
+  ranked: TokenScore[],
+  costs: Record<string, JupiterCostResult>,
+  coins: Record<CoinId, CoinDef>,
+  amountUsdc: number,
+): Quote[] {
+  const quotes: Quote[] = []
+  for (const token of ranked) {
+    if (token.locked || token.paymentCost === null) continue
+    const coinId = coinIdForMint(token.mint)
+    const coin = coins[coinId]
+    const name = coin?.name ?? token.symbol
+    const display = coin ?? { decimals: Math.min(token.decimals, 4), trimInt: true, trimTrailing: true }
+    const cost = costs[token.mint]
+    const quoted = token.costSource === 'jupiter' && cost?.ok === true
+
+    const payUsd = quoted ? cost.inputValueUsd : token.paymentCost
+    const payAmount = quoted ? cost.inputAmountUi : token.priceUsd ? token.paymentCost / token.priceUsd : 0
+    const changeUsdc = quoted ? round(cost.changeUsd, 2) : 0
+    const risk = RISK_TEXT[token.riskLabel]
+
+    quotes.push({
+      coinId,
+      name,
+      payAmount,
+      payAmountStr: (quoted ? '' : '~') + formatBalance(display, payAmount),
+      payUsd,
+      payUsdStr: (quoted ? '' : '~') + formatUsd(payUsd),
+      swapCost: formatUsd(Math.max(0, token.paymentCost - amountUsdc)),
+      changeUsdc,
+      changeUsdcStr: formatUsdc(changeUsdc),
+      risk,
+      riskHigh: token.riskLabel !== 'green',
+      contextLine: quoted ? 'Swap to ' + formatUsdc(amountUsdc) : 'Estimated cost, quoted again before you pay',
+      listRisk: quoted ? risk : risk + ', estimated',
+      twoStep: false,
+      estimated: !quoted,
+      reasons: token.reasons,
+      token: toSelectedToken(token, 'live'),
+    })
+  }
+
+  const recommended = quotes.find((q) => !q.estimated)
+  if (recommended) {
+    recommended.recommended = true
+    recommended.contextLine = 'Cheapest coin to swap'
+    recommended.listRisk = recommended.risk + ', cheapest to swap'
+  }
+  return quotes
+}
+
+export interface LiveQuoteCallbacks {
+  /** The coins that will be quoted, in order, before the first quote is asked for. */
+  onCandidates?: (candidates: { coinId: CoinId; name: string }[]) => void
+  /** How many quotes have come back so far, out of how many. */
+  onProgress?: (arrived: number, total: number) => void
+}
+
+/** Reads the wallet fresh, quotes the best candidates on Jupiter and ranks every coin. */
+export async function fetchLiveQuotes(
+  client: ProxyClient,
+  owner: string,
+  request: PaymentRequest,
+  coins: Record<CoinId, CoinDef>,
+  callbacks: LiveQuoteCallbacks = {},
+): Promise<Quote[]> {
+  if (!request.transfer) throw new Error('This payment request did not come from a Solana Pay code.')
+  const resolved = resolveUsdcPaymentRequest(request.transfer)
+  const target = Number(resolved.amountUsdc)
+
+  // Balances are never cached (CLAUDE.md): read them again for this payment.
+  const data = await fetchLiveWalletData(client, owner)
+  const candidates = selectQuoteCandidates(data.holdings, data.marketByMint, target)
+  callbacks.onCandidates?.(
+    candidates.map((h) => ({ coinId: coinIdForMint(h.mint), name: coins[coinIdForMint(h.mint)]?.name ?? h.symbol })),
+  )
+
+  const costs =
+    candidates.length > 0
+      ? await fetchJupiterCosts({
+          client,
+          holdings: data.holdings,
+          marketByMint: data.marketByMint,
+          // Called before each quote, so the quotes before it have arrived.
+          onProgress: (done, total) => callbacks.onProgress?.(done - 1, total),
+          requiredOutputBaseUnits: resolved.transferAmountBaseUnits,
+          targetAmountUsd: target,
+          taker: owner,
+        })
+      : {}
+  callbacks.onProgress?.(candidates.length, candidates.length)
+
+  const ranked = rankTokens({
+    holdings: data.holdings,
+    jupiterCostByMint: costs,
+    marketByMint: data.marketByMint,
+    targetAmountUsd: target,
+  })
+  return quotesFromRanking(ranked, costs, coins, target)
+}

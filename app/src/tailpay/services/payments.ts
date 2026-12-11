@@ -6,6 +6,7 @@
  * transaction confirmation, and fiat rates (CoinGecko). The UI only depends on
  * these signatures.
  */
+import type { SelectedToken } from '@/src/engine/types'
 import { REFERENCE_AMOUNT_USDC, type CoinDef, type CoinId } from '../data/coins'
 import { RATES, type FiatCode } from '../data/mock'
 import { formatBalance, formatFixed, formatUsd, formatUsdc } from '../lib/format'
@@ -28,6 +29,14 @@ export interface Quote {
   /** Risk line in the All coins list. */
   listRisk: string
   twoStep: boolean
+  /** The suggested coin: the cheapest one with a real quote. */
+  recommended?: boolean
+  /** Why this coin is rated the way it is. Always shown on screen (CLAUDE.md). */
+  reasons?: string[]
+  /** Cost is an estimate (the coin was not quoted); the payment quotes it fresh before signing. */
+  estimated?: boolean
+  /** The ranked token behind a live quote; this is what the payment flow pays with. */
+  token?: SelectedToken
 }
 
 const PRIORITY: CoinId[] = ['usdc', 'bonk', 'drift', 'jup', 'popcat', 'samo']
@@ -81,6 +90,7 @@ export function buildQuotes(
     if (q.coinId === 'usdc') q.contextLine = 'Direct payment, no swap'
     else if (q.twoStep) q.contextLine = 'This coin needs two steps'
     else if (q === cheapestSwap) {
+      q.recommended = true
       q.contextLine = 'Cheapest coin to swap'
       q.listRisk = q.risk + ', cheapest to swap'
     } else q.contextLine = 'Swap to ' + formatUsdc(request.amount)
@@ -108,7 +118,8 @@ export function streamQuotes(
 }
 
 export type PaymentOutcome = 'paid' | 'failed' | 'unknown'
-export type SendPhase = 'wallet' | 'confirming'
+/** `preparing`: quoting and checking the transaction before the wallet opens (live only). */
+export type SendPhase = 'preparing' | 'wallet' | 'confirming'
 
 /** Simulates "approve in wallet" then on-chain confirmation. */
 export function submitPayment(

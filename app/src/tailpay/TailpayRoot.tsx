@@ -12,6 +12,7 @@ import { useFonts } from 'expo-font'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { ToastProvider } from './components/Toast'
 import { TailpayStack } from './navigation/RootNavigator'
+import { ActivityLog } from './services/useActivityLog'
 import { LIVE_WALLET } from './services/useLiveWallet'
 import { AppStateProvider, liveInitialState, type Appearance } from './state/AppState'
 import { ExitContext } from './state/exit'
@@ -39,6 +40,7 @@ export function TailpayRoot({ startConnected = true, onExit, appearance = 'syste
         <AppStateProvider
           initial={{ connected: startConnected, appearance, ...(LIVE_WALLET ? liveInitialState() : {}) }}
         >
+          {LIVE_WALLET ? <ActivityLog /> : null}
           <ThemeProvider>
             <ToastProvider>
               <TailpayStack />

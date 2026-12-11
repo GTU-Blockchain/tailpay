@@ -1,8 +1,9 @@
 import React, { useEffect } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { Linking, StyleSheet, View } from 'react-native'
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated'
-import { PrimaryButton } from '../components/Buttons'
+import { PrimaryButton, QuietButton } from '../components/Buttons'
 import { CoinCard } from '../components/CoinCard'
+import { CoinGeckoCredit } from '../components/CoinGeckoCredit'
 import { Footer, Hero, HeroAmount, Line, Lines, Screen, TopBar } from '../components/Layout'
 import { SlotHousing, SlotThroatShadow, SlotUpperLip } from '../components/Slot'
 import { formatBalance, formatUsd, formatUsdc, splitDecimalParts } from '../lib/format'
@@ -22,6 +23,7 @@ function easeOutBackSoft(t: number) {
 export function PaidScreen({ navigation, route }: ScreenProps<'Paid'>) {
   const { state } = useAppState()
   const r = state.lastReceipt
+  const solscanUrl = state.payment.solscanUrl
   const reduceMotion = useReducedMotion()
   const animate = route.params.animate && !reduceMotion
 
@@ -74,6 +76,8 @@ export function PaidScreen({ navigation, route }: ScreenProps<'Paid'>) {
 
       <Footer style={{ paddingTop: 16 }}>
         <PrimaryButton label="Done" onPress={() => navigation.popToTop()} />
+        {solscanUrl ? <QuietButton label="View on Solscan" onPress={() => Linking.openURL(solscanUrl)} /> : null}
+        <CoinGeckoCredit />
       </Footer>
     </Screen>
   )

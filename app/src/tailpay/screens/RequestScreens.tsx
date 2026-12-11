@@ -8,7 +8,6 @@ import { Tab } from '../components/Controls'
 import { BackspaceIcon } from '../components/Icons'
 import {
   BodyCopy,
-  Credit,
   Divider,
   Footer,
   Hero,
@@ -19,6 +18,7 @@ import {
   SectionTitle,
   TopBar,
 } from '../components/Layout'
+import { CoinGeckoCredit } from '../components/CoinGeckoCredit'
 import { QrCode } from '../components/QrCode'
 import { Txt } from '../components/Txt'
 import { useToast } from '../components/Toast'
@@ -101,9 +101,7 @@ export function RequestAmountScreen({ navigation }: ScreenProps<'RequestAmount'>
           <Txt size={14} muted>
             {rate.rateText}
           </Txt>
-          <Txt size={14} muted>
-            Rate by CoinGecko
-          </Txt>
+          <CoinGeckoCredit prefix="Rate by" />
         </View>
       </View>
 
@@ -291,7 +289,7 @@ export function RateUnavailableScreen({ navigation }: ScreenProps<'RateUnavailab
       </View>
       <Footer centered style={{ paddingTop: 16 }}>
         <PrimaryButton label="Retry" onPress={() => retry(state.fiatCurrency)} />
-        <Credit>Rate by CoinGecko</Credit>
+        <CoinGeckoCredit prefix="Rate by" />
       </Footer>
     </Screen>
   )

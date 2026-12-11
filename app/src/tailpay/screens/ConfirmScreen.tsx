@@ -17,13 +17,16 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { BackButton, PrimaryButton, SecondaryButton } from '../components/Buttons'
 import { CoinCard } from '../components/CoinCard'
 import { UpCue } from '../components/Icons'
-import { Credit, Footer, Hero, HeroAmount, Screen, TopBar } from '../components/Layout'
+import { Footer, Hero, HeroAmount, Screen, TopBar } from '../components/Layout'
+import { CoinGeckoCredit } from '../components/CoinGeckoCredit'
 import { SlotHousing, SlotThroatShadow, SlotUpperLip } from '../components/Slot'
 import { Txt } from '../components/Txt'
 import { CONFIG } from '../data/mock'
 import { formatBalance, formatUsdc, splitDecimalParts } from '../lib/format'
 import type { ScreenProps } from '../navigation/types'
+import { exceedsLiveCap } from '../services/livePayment'
 import type { Quote } from '../services/payments'
+import { LIVE_WALLET } from '../services/useLiveWallet'
 import { coinOf, useAppState } from '../state/AppState'
 import { usePracticeMode } from '../state/practice'
 import { usePayment } from '../state/usePayment'
@@ -55,16 +58,20 @@ export function PracticeMark() {
 
 export function ConfirmScreen({ navigation }: ScreenProps<'Confirm'>) {
   const [practice] = usePracticeMode()
+  const { state } = useAppState()
   const { request, selected } = usePayment()
+  const overLimit = LIVE_WALLET
+    ? !practice && exceedsLiveCap(request)
+    : CONFIG.enforcePaymentLimit && request.amount > CONFIG.paymentLimitUsdc
 
   useEffect(() => {
-    if (CONFIG.enforcePaymentLimit && request.amount > CONFIG.paymentLimitUsdc) {
-      navigation.replace('OverLimit')
-    }
-  }, [request.amount, navigation])
+    if (overLimit) navigation.replace('OverLimit')
+  }, [overLimit, navigation])
 
   if (!selected) return null
   const parts = splitDecimalParts(request.amount)
+  // Live: only after the payment flow found the coin's swap too large for one transaction.
+  const twoStep = LIVE_WALLET ? state.payment.twoTx?.coinId === selected.coinId : selected.twoStep
 
   return (
     <Screen>
@@ -72,10 +79,15 @@ export function ConfirmScreen({ navigation }: ScreenProps<'Confirm'>) {
         <BackButton onPress={() => navigation.goBack()} />
         {practice ? <PracticeMark /> : null}
       </TopBar>
-      <Hero label={request.label} tone="strong" sub={request.recipientShort}>
+      <Hero label={request.label} tone="strong" sub={request.recipientShort} subFull={request.recipient}>
         <HeroAmount whole={parts.whole} cents={parts.cents} unit="USDC" />
       </Hero>
-      {selected.twoStep ? (
+      {request.isDefaultAmount ? (
+        <Txt size={13} muted lh={1.4} style={styles.defaultNote} testID="confirm-default-amount">
+          The code has no amount, so this pays the default {formatUsdc(request.amount)}.
+        </Txt>
+      ) : null}
+      {twoStep ? (
         <TwoStepBody quote={selected} navigation={navigation} />
       ) : (
         <SlotBody key={selected.coinId} quote={selected} navigation={navigation} />
@@ -104,7 +116,9 @@ function SlotBody({ quote, navigation }: { quote: Quote; navigation: Nav }) {
   // Once the card is swallowed, move on after a short beat (cleared on unmount).
   useEffect(() => {
     if (!swallowed) return
-    const id = setTimeout(() => navigation.replace(practice ? 'PracticeResult' : 'Sending'), reduceMotion ? 80 : 160)
+    // Live practice still goes through Sending: the wallet signs and the payment is simulated.
+    const next = practice && !LIVE_WALLET ? 'PracticeResult' : 'Sending'
+    const id = setTimeout(() => navigation.replace(next), reduceMotion ? 80 : 160)
     return () => clearTimeout(id)
   }, [swallowed, practice, navigation, reduceMotion])
 
@@ -284,7 +298,7 @@ function SlotBody({ quote, navigation }: { quote: Quote; navigation: Nav }) {
 
       <Footer centered>
         <PrimaryButton label={payLabel} disabled={committing} onPress={commit} />
-        <Credit>Data by CoinGecko</Credit>
+        <CoinGeckoCredit />
       </Footer>
     </>
   )
@@ -313,7 +327,7 @@ function TwoStepBody({ quote, navigation }: { quote: Quote; navigation: Nav }) {
   const nudgeStyle = useAnimatedStyle(() => ({ transform: [{ translateY: nudge.value }] }))
 
   const chooseOther = () => {
-    const alt = quotes.find((q) => !q.twoStep)
+    const alt = quotes.find((q) => !q.twoStep && q.coinId !== quote.coinId)
     if (alt) dispatch({ type: 'selectCoin', coinId: alt.coinId })
     navigation.goBack()
   }
@@ -321,6 +335,10 @@ function TwoStepBody({ quote, navigation }: { quote: Quote; navigation: Nav }) {
   const payTwoSteps = () => {
     if (busy) return
     setBusy(true)
+    if (LIVE_WALLET) {
+      navigation.replace('Sending', { twoStep: true })
+      return
+    }
     const stepMs = reduceMotion ? 100 : 700
     setStatus(`Step 1 of 2: Swapping ${quote.payAmountStr} ${quote.name} to USDC…`)
     timers.current.push(
@@ -374,6 +392,11 @@ function TwoStepBody({ quote, navigation }: { quote: Quote; navigation: Nav }) {
             First we swap your {quote.name} to USDC, then we pay {request.label}. If the second step fails, the shop isn
             {'’'}t paid, but you keep the USDC.
           </Txt>
+          {LIVE_WALLET ? (
+            <Txt size={14} muted lh={1.48} style={{ marginTop: 8 }} testID="two-step-reason">
+              Why: this coin{'’'}s swap route is too large to fit in one transaction with the payment.
+            </Txt>
+          ) : null}
           <Txt size={14} weight={600} style={{ marginTop: 10, minHeight: 20 }} accessibilityLiveRegion="polite">
             {status}
           </Txt>
@@ -383,7 +406,7 @@ function TwoStepBody({ quote, navigation }: { quote: Quote; navigation: Nav }) {
           </View>
         </View>
         <View style={{ marginTop: 12, alignItems: 'center' }}>
-          <Credit>Data by CoinGecko</Credit>
+          <CoinGeckoCredit />
         </View>
       </View>
     </View>
@@ -392,6 +415,7 @@ function TwoStepBody({ quote, navigation }: { quote: Quote; navigation: Nav }) {
 
 const styles = StyleSheet.create({
   assembly: { marginTop: 22, flex: 1, minHeight: 0 },
+  defaultNote: { marginTop: 8, marginHorizontal: 20 },
   runway: { marginTop: -6, flex: 1, overflow: 'hidden', zIndex: 8, paddingHorizontal: 20 },
   pushCue: {
     position: 'absolute',
