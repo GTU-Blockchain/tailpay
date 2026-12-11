@@ -474,9 +474,10 @@ function errorText(error: unknown): string {
 }
 
 /**
- * `sendAndConfirm` throws in two cases. Before sending (the signed simulation failed, or the RPC
- * rejected the transaction in preflight): it never reached the chain. After sending, when the RPC
- * answered with a signature other than ours: it may have landed, so its status is unknown.
+ * `sendAndConfirm` throws only before a transaction reaches the chain (the signed simulation failed,
+ * or the RPC rejected it in preflight); an odd RPC answer after sending is tracked by our own
+ * signature instead. This stays as a safety net: should a send ever throw after broadcasting with
+ * this message, the payment is reported as unknown, never as "nothing was spent".
  */
 export function mayHaveLanded(error: unknown): boolean {
   return errorText(error).includes('unexpected signature')

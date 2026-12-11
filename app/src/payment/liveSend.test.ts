@@ -271,26 +271,45 @@ describe('live sendAndConfirm and executeConfirmPayment', () => {
     expect(getLastSubmittedLiveTx()?.signature).toBe(expectedSig)
   })
 
-  it('rejects when RPC sendTransaction returns a signature different from the verified payer signature', async () => {
-    const rpc = vi.fn(async <T = unknown>(method: string) => {
-      if (method === 'simulateTransaction') {
-        return { context: { slot: 1 }, value: { err: null, logs: [] } } as T
+  it('tracks its own signature when RPC sendTransaction answers with a different one, never calling it failed', async () => {
+    const expected = 'ExpectedSig111111111111111111111111111111111111111111111111111111111111111'
+    const send = (landed: boolean) => {
+      const asked: string[] = []
+      const rpc = vi.fn(async <T = unknown>(method: string, params?: unknown) => {
+        if (method === 'simulateTransaction') return { context: { slot: 1 }, value: { err: null, logs: [] } } as T
+        if (method === 'sendTransaction') {
+          return 'WrongSignature11111111111111111111111111111111111111111111111111111111111111' as T
+        }
+        if (method === 'getSignatureStatuses') {
+          asked.push(...((params as [string[]])[0] ?? []))
+          return { value: [landed ? { confirmationStatus: 'confirmed', err: null } : null] } as T
+        }
+        if (method === 'getTransaction') return null as T
+        throw new Error(`Unexpected method ${method}`)
+      })
+      let now = 0
+      return {
+        asked,
+        result: sendAndConfirm({
+          client: makeClient(rpc),
+          confirmTimeoutMs: 10_000,
+          delayFn: noDelay,
+          expectedSignature: expected,
+          nowFn: () => (now += 3_000),
+          payer: 'Payer1111111111111111111111111111111111111111',
+          signedTransactionBase64: 'AAAA',
+          simulateOnly: false,
+        }),
       }
-      if (method === 'sendTransaction') {
-        return 'WrongSignature11111111111111111111111111111111111111111111111111111111111111' as T
-      }
-      throw new Error(`Unexpected method ${method}`)
-    })
+    }
 
-    await expect(
-      sendAndConfirm({
-        client: makeClient(rpc),
-        delayFn: noDelay,
-        expectedSignature: 'ExpectedSig111111111111111111111111111111111111111111111111111111111111111',
-        signedTransactionBase64: 'AAAA',
-        simulateOnly: false,
-      }),
-    ).rejects.toThrow(/unexpected signature/)
+    // It did land: the payment is confirmed, under our signature.
+    const landed = send(true)
+    expect(await landed.result).toMatchObject({ signature: expected, status: 'confirmed' })
+    expect(new Set(landed.asked)).toEqual(new Set([expected]))
+
+    // It never shows up: unknown, so the screen sends the user to Solscan instead of offering a retry.
+    expect(await send(false).result).toMatchObject({ signature: expected, status: 'unknown' })
   })
 
   it('returns status failed with chain error reason when getSignatureStatuses reports err', async () => {

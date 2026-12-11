@@ -953,20 +953,14 @@ export async function sendAndConfirm(params: SendAndConfirmParams): Promise<Paym
     skipPreflight: false,
   }
 
-  // Initial sendTransaction call.
+  // Initial sendTransaction call. Our signature is fixed by the signed bytes, so whatever the RPC
+  // answers, the chain is asked about that signature: it is never "failed" just because the answer
+  // looked wrong, since the transaction may still have been broadcast (a retry could then pay twice).
   try {
-    const rpcSignature = await client.rpc<unknown>('sendTransaction', [params.signedTransactionBase64, sendOptions])
-    if (typeof rpcSignature !== 'string' || rpcSignature !== expectedSignature) {
-      throw new Error(
-        `RPC sendTransaction returned unexpected signature (${String(rpcSignature)}); expected payer signature (${expectedSignature}).`,
-      )
-    }
+    await client.rpc<unknown>('sendTransaction', [params.signedTransactionBase64, sendOptions])
   } catch (error) {
-    // Re-throw signature mismatch or explicit RPC preflight/validation rejection before broadcast.
-    if (
-      isDefinitivePreSendRpcRejection(error) ||
-      (error instanceof Error && error.message.includes('unexpected signature'))
-    ) {
+    // Only an explicit preflight/validation rejection proves the transaction was not broadcast.
+    if (isDefinitivePreSendRpcRejection(error)) {
       throw error
     }
     // Network/timeout errors during sendTransaction may mean the tx already reached the cluster;

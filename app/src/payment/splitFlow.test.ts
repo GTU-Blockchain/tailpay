@@ -307,11 +307,23 @@ describe('executeSplitPayment', () => {
     expect(expired.sent).toHaveLength(1)
   })
 
-  it('reports unknown, not failed, when the payment may have been sent', async () => {
-    const w = world({ send: (i, signature) => (i === 1 ? 'something-else' : signature) })
+  it('reports unknown, not failed, when the RPC answers oddly and the payment never shows up', async () => {
+    let height = BLOCK_HEIGHT - 50
+    const w = world({
+      blockHeight: () => height,
+      // The RPC answers with someone else's signature, and ours is never seen on-chain.
+      send: (i) => ((height = i === 1 ? BLOCK_HEIGHT + 1 : height), 'something-else'),
+      status: (i) => (i === 1 ? null : { confirmationStatus: 'confirmed', err: null }),
+    })
     const result = await pay(w)
     expect(result).toMatchObject({ signature: w.signatures[1], status: 'unknown' })
     expect(result.twoTxFallback?.userKeepsUsdc).toBe(false)
+  })
+
+  it('confirms the payment when the RPC answers oddly but the chain has it', async () => {
+    const w = world({ send: () => 'something-else' })
+    expect(await pay(w)).toMatchObject({ signature: w.signatures[1], status: 'confirmed' })
+    expect(w.sent).toEqual(w.signatures)
   })
 
   it('rejects bad shares, one coin twice, and payments over the live cap before quoting', async () => {
@@ -350,7 +362,12 @@ describe('executeSplitPayment', () => {
   })
 
   it('reports unknown, not failed, when the first swap may have been sent', async () => {
-    const w = world({ send: (i, signature) => (i === 0 ? 'something-else' : signature) })
+    let height = BLOCK_HEIGHT - 50
+    const w = world({
+      blockHeight: () => height,
+      send: () => ((height = BLOCK_HEIGHT + 1), 'something-else'),
+      status: () => null,
+    })
     const result = await pay(w)
     expect(result).toMatchObject({ signature: w.signatures[0], status: 'unknown' })
     expect(result.solscanUrl).toContain(w.signatures[0])
@@ -505,7 +522,14 @@ describe('executeUsdcPayment', () => {
   })
 
   it('reports unknown, not failed, when the payment may have been sent', async () => {
-    const w = world({ paySimulation: OK, send: () => 'something-else', usdcBalance: '600000' })
+    let height = BLOCK_HEIGHT - 50
+    const w = world({
+      blockHeight: () => height,
+      paySimulation: OK,
+      send: () => ((height = BLOCK_HEIGHT + 1), 'something-else'),
+      status: () => null,
+      usdcBalance: '600000',
+    })
     const result = await payUsdc(w)
     expect(result).toMatchObject({ signature: w.signatures[0], status: 'unknown' })
     expect(result.solscanUrl).toContain(w.signatures[0])
