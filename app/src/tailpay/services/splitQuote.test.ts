@@ -5,6 +5,7 @@ import type { PaymentExecutionResult } from '@/src/payment/types'
 import { USDC_MAINNET_MINT } from '@/src/solanaPay/types'
 import { COIN_DEFS } from '../data/coins'
 import { DEMO_PAY_URL } from '../data/mock'
+import { formatBalance } from '../lib/format'
 import { parseSolanaPayUrl } from '../lib/solanaPay'
 import { initialState, reducer } from '../state/AppState'
 import { failureText, settleQuote, splitSpentText } from './livePayment'
@@ -77,7 +78,9 @@ describe('after a split payment', () => {
     const result = {
       split: { legs: [{ mint: first.token.mint, spentIsEstimated: true, spentUi: '10' }] },
     } as unknown as PaymentExecutionResult
-    expect(splitSpentText(quote, result, (leg) => COIN_DEFS[leg.coinId])).toBe(`10 ${first.name}`)
+    expect(splitSpentText(quote, result, (leg) => COIN_DEFS[leg.coinId])).toBe(
+      `${formatBalance(COIN_DEFS[first.coinId], 10)} ${first.name}`,
+    )
     // Without a result yet, the quote's amounts.
     expect(splitSpentText(quote, null, (leg) => COIN_DEFS[leg.coinId])).toBe(quote.payAmountStr)
   })

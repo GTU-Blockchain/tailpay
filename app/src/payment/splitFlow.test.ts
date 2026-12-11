@@ -504,6 +504,21 @@ describe('executeUsdcPayment', () => {
     expect(w.signTransactions).not.toHaveBeenCalled()
   })
 
+  it('reports unknown, not failed, when the payment may have been sent', async () => {
+    const w = world({ paySimulation: OK, send: () => 'something-else', usdcBalance: '600000' })
+    const result = await payUsdc(w)
+    expect(result).toMatchObject({ signature: w.signatures[0], status: 'unknown' })
+    expect(result.solscanUrl).toContain(w.signatures[0])
+  })
+
+  it('refuses a locked coin or USDC as the top-up coin', async () => {
+    const w = world({ paySimulation: OK, usdcBalance: '600000' })
+    for (const mint of [MOCK_MINTS.SKR, USDC_MAINNET_MINT]) {
+      await expect(payUsdc(w, { topUp: { ...topUp, mint } })).rejects.toThrow(/locked or already USDC/)
+    }
+    expect(w.signTransactions).not.toHaveBeenCalled()
+  })
+
   it('rejects a share that is the whole payment or nothing', async () => {
     const w = world({ paySimulation: OK, usdcBalance: '600000' })
     await expect(payUsdc(w, { topUp: { ...topUp, shareBaseUnits: TOTAL } })).rejects.toThrow(/below the payment/)

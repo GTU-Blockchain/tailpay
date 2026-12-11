@@ -354,6 +354,8 @@ export async function fetchUsdcTopUpQuote(
       taker: params.taker,
     })
     const inputAmountUi = Number(quote.inputAmountBaseUnits) / 10 ** coin.holding.decimals
+    // Re-quotes sell a little more each time; a coin with a small balance may not have that much.
+    if (inputAmountUi > coin.holding.uiBalance) return null
     params.onProgress?.(1, 1)
     return rateUsdcTopUp(
       plan,

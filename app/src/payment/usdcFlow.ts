@@ -22,6 +22,7 @@ import {
   type Address,
 } from '@solana/kit'
 import { proxyClient } from '@/src/api/proxyClient'
+import { isLockedToken } from '@/src/engine/constants'
 import { formatBaseUnitsDecimal } from '@/src/payment/balanceMath'
 import {
   DEFAULT_MAX_FRESHNESS_ATTEMPTS,
@@ -36,6 +37,7 @@ import {
   assertWithinLiveUsdcCap,
   buildRecipientTransferInstructions,
   getDefaultSimulateOnly,
+  getSolscanTxUrl,
   quoteForToken,
   sendAndConfirm,
   shrinkIfTooLarge,
@@ -43,6 +45,7 @@ import {
 import {
   DEFAULT_JUPITER_RETRY_DELAY_MS,
   DEFAULT_TRANSFER_COMPUTE_UNIT_LIMIT,
+  UNKNOWN_PAYMENT_STATUS_MESSAGE,
   USDC_DECIMALS,
   type CompiledAtomicPayTx,
   type MaxAccountsStep,
@@ -56,6 +59,7 @@ import {
   verifySignedAtomicPayTx,
   type VerifiedCompiledAtomicPayTx,
 } from '@/src/payment/verifyTx'
+import { mayHaveLanded } from '@/src/payment/splitFlow'
 import { USDC_MAINNET_MINT } from '@/src/solanaPay/types'
 import { assertMainnetWalletReady, formatWalletError, type WalletReadinessSnapshot } from '@/src/wallet'
 
@@ -122,6 +126,9 @@ export async function executeUsdcPayment(params: ExecuteUsdcPaymentParams): Prom
   }
 
   const { topUp } = params
+  if (topUp && (isLockedToken(topUp.mint) || topUp.mint === USDC_MAINNET_MINT)) {
+    throw new Error(`${topUp.mint} can't top up a payment: it is locked or already USDC.`)
+  }
   if (topUp && (topUp.shareBaseUnits <= 0n || topUp.shareBaseUnits >= total)) {
     throw new Error(`The coin's share (${topUp.shareBaseUnits}) must be above 0 and below the payment (${total}).`)
   }
@@ -259,28 +266,46 @@ export async function executeUsdcPayment(params: ExecuteUsdcPaymentParams): Prom
 
   params.onProgress?.(simulateOnly ? 'simulating' : 'sending')
   const quote = ready.tx?.quote
-  const result = await sendAndConfirm({
-    client,
-    confirmTimeoutMs: params.confirmTimeoutMs,
-    delayFn,
-    estimatedChangeBaseUnits: quote?.estimatedChangeBaseUnits ?? '0',
-    // Direct: what leaves the wallet is the USDC itself. Top-up: the coin that was swapped.
-    estimatedInputAmountBaseUnits: quote?.inputAmountBaseUnits ?? total.toString(),
-    expectedSignature: signed.signatureBase58,
-    inputDecimals: meta?.decimals ?? USDC_DECIMALS,
-    inputMint: topUp?.mint ?? USDC_MAINNET_MINT,
-    lastValidBlockHeight: ready.lastValidBlockHeight,
-    nowFn,
-    onSubmitted: (info) => {
-      params.onSubmitted?.(info)
-      params.onProgress?.('confirming')
-    },
-    payer,
-    pollIntervalMs: params.pollIntervalMs,
-    shouldStopResending: () => Boolean(params.isAborted?.()),
-    signedTransactionBase64: signed.signedTransactionBase64,
-    simulateOnly,
-  })
+  const { lastValidBlockHeight } = ready
+  let result: PaymentExecutionResult
+  try {
+    result = await sendAndConfirm({
+      client,
+      confirmTimeoutMs: params.confirmTimeoutMs,
+      delayFn,
+      estimatedChangeBaseUnits: quote?.estimatedChangeBaseUnits ?? '0',
+      // Direct: what leaves the wallet is the USDC itself. Top-up: the coin that was swapped.
+      estimatedInputAmountBaseUnits: quote?.inputAmountBaseUnits ?? total.toString(),
+      expectedSignature: signed.signatureBase58,
+      inputDecimals: meta?.decimals ?? USDC_DECIMALS,
+      inputMint: topUp?.mint ?? USDC_MAINNET_MINT,
+      lastValidBlockHeight,
+      nowFn,
+      onSubmitted: (info) => {
+        params.onSubmitted?.(info)
+        params.onProgress?.('confirming')
+      },
+      payer,
+      pollIntervalMs: params.pollIntervalMs,
+      shouldStopResending: () => Boolean(params.isAborted?.()),
+      signedTransactionBase64: signed.signedTransactionBase64,
+      simulateOnly,
+    })
+  } catch (error) {
+    // Rejected before sending: nothing left the wallet, so it fails like any payment.
+    if (!mayHaveLanded(error)) throw error
+    // It may be on-chain: never report "nothing was spent" and offer a retry that could pay twice.
+    return {
+      errorMessage: UNKNOWN_PAYMENT_STATUS_MESSAGE,
+      estimatedChangeUsdc: formatBaseUnitsDecimal(BigInt(quote?.estimatedChangeBaseUnits ?? '0'), USDC_DECIMALS, {
+        minFractionDigits: 2,
+      }),
+      signature: signed.signatureBase58,
+      simulated: false,
+      solscanUrl: getSolscanTxUrl(signed.signatureBase58),
+      status: 'unknown',
+    }
+  }
   // The on-chain USDC change also includes the USDC this payment used, so for a top-up it can't show
   // the swap's change: keep the quote's estimate instead. A direct payment has no change.
   return topUp ? { ...result, actualChangeBaseUnits: null, actualChangeUsdc: null, changeIsEstimated: true } : result
