@@ -28,7 +28,7 @@ import { CONFIG } from '../data/mock'
 import { formatBalance, formatFixed, formatUsd, formatUsdc, splitDecimalParts } from '../lib/format'
 import { useBackToHome } from '../lib/useBackToHome'
 import type { ScreenProps } from '../navigation/types'
-import { failureText, liveCapUsdc } from '../services/livePayment'
+import { failureText, liveCapUsdc, splitSpentText } from '../services/livePayment'
 import { solscanTxUrl, spentText } from '../services/payments'
 import { LIVE_WALLET } from '../services/useLiveWallet'
 import { coinOf, useAppState } from '../state/AppState'
@@ -211,7 +211,16 @@ export function UnknownScreen({ navigation }: ScreenProps<'Unknown'>) {
       </View>
       <Lines style={{ marginTop: 22 }}>
         <Line label="Shop" value={request.label} />
-        {selected ? <Line label={selected.split ? 'Coins' : 'Coin'} value={spentText(selected)} /> : null}
+        {selected ? (
+          <Line
+            label={selected.split ? 'Coins' : 'Coin'}
+            value={
+              selected.split
+                ? splitSpentText(selected, state.payment.result, (leg) => coinOf(state, leg.coinId))
+                : spentText(selected)
+            }
+          />
+        ) : null}
         <Line label="Recipient" value={request.recipientShort} />
       </Lines>
       <Footer style={{ paddingTop: 16 }}>
@@ -289,7 +298,7 @@ export function PracticeResultScreen({ navigation }: ScreenProps<'PracticeResult
             label={selected.split ? 'Coins' : 'Coin'}
             value={
               selected.split
-                ? spentText(selected)
+                ? splitSpentText(selected, result, (leg) => coinOf(state, leg.coinId))
                 : (spent && selected
                     ? formatBalance(coinOf(state, selected.coinId), Number(spent))
                     : selected.payAmountStr) +

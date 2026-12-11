@@ -12,6 +12,7 @@
 import { getCompiledTransactionMessageDecoder, type Address } from '@solana/kit'
 import { TOKEN_PROGRAM_ADDRESS, TRANSFER_CHECKED_DISCRIMINATOR } from '@solana-program/token'
 import { proxyClient } from '@/src/api/proxyClient'
+import { isLockedToken } from '@/src/engine/constants'
 import { formatBaseUnitsDecimal } from '@/src/payment/balanceMath'
 import {
   DEFAULT_MAX_FRESHNESS_ATTEMPTS,
@@ -52,6 +53,7 @@ import {
   verifySignedTransactions,
   type VerifiedCompiledAtomicPayTx,
 } from '@/src/payment/verifyTx'
+import { USDC_MAINNET_MINT } from '@/src/solanaPay/types'
 import { assertMainnetWalletReady, formatWalletError, type WalletReadinessSnapshot } from '@/src/wallet'
 
 /** Coins one payment can be split over: each one is a transaction. */
@@ -125,6 +127,11 @@ export async function executeSplitPayment(params: ExecuteSplitPaymentParams): Pr
   const { legs } = params
   if (legs.length < 2 || legs.length > MAX_SPLIT_LEGS) {
     throw new Error(`A split payment needs 2 to ${MAX_SPLIT_LEGS} coins, got ${legs.length}.`)
+  }
+  // The screens never offer these, but this function must not spend them whoever calls it.
+  const notSwappable = legs.find((l) => isLockedToken(l.mint) || l.mint === USDC_MAINNET_MINT)
+  if (notSwappable) {
+    throw new Error(`${notSwappable.mint} can't be part of a split payment: it is locked or already USDC.`)
   }
   if (new Set(legs.map((l) => l.mint)).size !== legs.length) {
     throw new Error('A split payment needs different coins.')
@@ -358,7 +365,27 @@ export async function executeSplitPayment(params: ExecuteSplitPaymentParams): Pr
   for (let i = 0; i < last; i++) {
     assertActive(payer)
     if (i > 0 && params.isAborted?.()) return keptUsdc('the screen was closed before the payment was sent.', 'skipped')
-    const result = await send(i)
+    let result: PaymentExecutionResult
+    try {
+      result = await send(i)
+    } catch (error) {
+      if (mayHaveLanded(error)) {
+        // Never report "nothing was spent" (and so offer a retry) for a swap that may be on-chain.
+        const sent = { signature: signed[i].signatureBase58, solscanUrl: getSolscanTxUrl(signed[i].signatureBase58) }
+        return finish(
+          { ...sent, errorMessage: UNKNOWN_PAYMENT_STATUS_MESSAGE, simulated: false, status: 'unknown' },
+          [...spentSoFar(), legResult(i)],
+          {
+            swapStep: { ...sent, errorMessage: UNKNOWN_PAYMENT_STATUS_MESSAGE, status: 'unknown' },
+            transferStep: step('skipped', undefined, `Not sent because swap ${i + 1} could not be confirmed.`),
+            userKeepsUsdc: false,
+          },
+        )
+      }
+      // Rejected before it was sent. The first swap: nothing was spent, so the payment simply failed.
+      if (i === 0) throw error
+      return keptUsdc(`swap ${i + 1} was rejected before it was sent (${errorText(error)}).`, 'skipped')
+    }
     if (result.status === 'confirmed') {
       swapped.push(result)
       continue
@@ -408,8 +435,7 @@ export async function executeSplitPayment(params: ExecuteSplitPaymentParams): Pr
   try {
     paid = await send(last)
   } catch (error) {
-    if (errorText(error).includes('unexpected signature')) {
-      // The RPC took the transaction but answered oddly: it may have landed, so don't call it failed.
+    if (mayHaveLanded(error)) {
       return finish(
         {
           errorMessage: UNKNOWN_PAYMENT_STATUS_MESSAGE,
@@ -445,4 +471,13 @@ export async function executeSplitPayment(params: ExecuteSplitPaymentParams): Pr
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+/**
+ * `sendAndConfirm` throws in two cases. Before sending (the signed simulation failed, or the RPC
+ * rejected the transaction in preflight): it never reached the chain. After sending, when the RPC
+ * answered with a signature other than ours: it may have landed, so its status is unknown.
+ */
+export function mayHaveLanded(error: unknown): boolean {
+  return errorText(error).includes('unexpected signature')
 }
