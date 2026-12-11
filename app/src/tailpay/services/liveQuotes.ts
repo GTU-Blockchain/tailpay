@@ -1,14 +1,17 @@
 /**
  * Real quotes for tailpay's Choose screen, from the app's own engine:
- * fresh wallet data → top candidates → Jupiter `/build` quotes → `rankTokens`, and a two-coin split
- * (`fetchSplitQuote`) when no single coin can pay.
+ * fresh wallet data → top candidates → Jupiter `/build` quotes → `rankTokens`. Paying from the wallet's
+ * USDC when it has enough; when no single coin can pay, the USDC plus one coin (`fetchUsdcTopUpQuote`),
+ * else two or three coins (`fetchSplitQuote`).
  * See docs/TECHNICAL.md "Ödeme maliyeti hesabı".
  */
 import type { ProxyClient } from '@/src/api/proxyClient'
+import { USDC_MINT } from '@/src/engine/constants'
 import { fetchJupiterCosts, selectQuoteCandidates } from '@/src/engine/jupiterCosts'
 import { fetchLiveWalletData } from '@/src/engine/liveHoldings'
 import { rankTokens } from '@/src/engine/rankTokens'
-import { fetchSplitQuote } from '@/src/engine/splitPlan'
+import { fetchSplitQuote, fetchUsdcTopUpQuote, type SplitPlan } from '@/src/engine/splitPlan'
+import { USDC_DECIMALS } from '@/src/payment/types'
 import { toSelectedToken } from '@/src/engine/selectedToken'
 import type { JupiterCostResult, TokenScore } from '@/src/engine/types'
 import { resolveUsdcPaymentRequest } from '@/src/payment/confirmFlow'
@@ -133,23 +136,69 @@ export async function fetchLiveQuotes(
     targetAmountUsd: target,
   })
   const quotes = quotesFromRanking(ranked, costs, coins, target)
+  const usdcBaseUnits = BigInt(Math.floor((data.usdcBalance ?? 0) * 10 ** USDC_DECIMALS))
+
+  // Enough USDC: paying with it directly is always on offer. It's only suggested when no coin can pay,
+  // since spending the long tail is what the app is for.
+  if (usdcBaseUnits >= resolved.transferAmountBaseUnits) {
+    const direct = directUsdcQuote(target, coins)
+    if (!quotes.some((q) => !q.estimated)) direct.recommended = true
+    return [...quotes, direct]
+  }
   if (quotes.some((q) => !q.estimated)) return quotes
 
-  // No single coin has a real quote for the whole payment: try two coins together.
-  const split = await fetchSplitQuote({
+  // No single coin has a real quote for the whole payment: first the wallet's USDC with one coin (one
+  // atomic transaction), then two or three coins together.
+  const splitParams = {
     client,
     holdings: data.holdings,
     marketByMint: data.marketByMint,
-    onPlan: (plan) =>
+    onPlan: (plan: SplitPlan) =>
       callbacks.onCandidates?.(
         plan.map((leg) => ({
           coinId: coinIdForMint(leg.holding.mint),
           name: coins[coinIdForMint(leg.holding.mint)]?.name ?? leg.holding.symbol,
         })),
       ),
-    onProgress: (arrived, total) => callbacks.onProgress?.(arrived, total),
+    onProgress: (arrived: number, total: number) => callbacks.onProgress?.(arrived, total),
     requiredOutputBaseUnits: resolved.transferAmountBaseUnits,
     taker: owner,
-  })
+  }
+  const split = (await fetchUsdcTopUpQuote({ ...splitParams, usdcBaseUnits })) ?? (await fetchSplitQuote(splitParams))
   return split ? [quoteFromSplit(split, coins, target, 'live')] : quotes
+}
+
+/** Paying straight from USDC: no swap, no cost above the payment. */
+export function directUsdcQuote(amountUsdc: number, coins: Record<CoinId, CoinDef>): Quote {
+  const usdc = coins.usdc
+  return {
+    changeUsdc: 0,
+    changeUsdcStr: formatUsdc(0),
+    coinId: 'usdc',
+    contextLine: 'Direct payment, no swap',
+    listRisk: 'No swap',
+    name: 'USDC',
+    payAmount: amountUsdc,
+    payAmountStr: formatBalance(usdc ?? { decimals: 2 }, amountUsdc),
+    payUsd: amountUsdc,
+    payUsdStr: formatUsd(amountUsdc),
+    reasons: ['Already USDC: sent as is, with no swap and no swap cost'],
+    risk: 'No swap',
+    riskHigh: false,
+    swapCost: formatUsd(0),
+    token: {
+      costSource: null,
+      dataSource: 'live',
+      decimals: USDC_DECIMALS,
+      locked: false,
+      mint: USDC_MINT,
+      paymentCost: amountUsdc,
+      priceUsd: 1,
+      reasons: [],
+      referenceConfidence: 1,
+      riskLabel: 'green',
+      symbol: 'USDC',
+    },
+    twoStep: false,
+  }
 }

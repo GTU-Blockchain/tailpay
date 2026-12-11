@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createProxyClient } from '@/src/api'
 import type { JupBuildQuery, JupBuildResponse } from '@/src/api/contract'
 import { SKR_MINT } from '@/src/engine/constants'
-import { fetchSplitQuote, planSplits, SPLIT_BALANCE_MARGIN } from '@/src/engine/splitPlan'
+import { fetchSplitQuote, planSplits, planUsdcTopUp, SPLIT_BALANCE_MARGIN } from '@/src/engine/splitPlan'
 import type { TokenMarketSnapshot, WalletTokenHolding } from '@/src/engine/types'
 import { USDC_MAINNET_MINT } from '@/src/solanaPay/types'
 
@@ -191,5 +191,29 @@ describe('fetchSplitQuote', () => {
     const ok = client([POPCAT])
     expect((await run(ok.proxy))?.legs.map((l) => l.holding.symbol)).toEqual(['WIF', 'BONK'])
     expect(await run(client([POPCAT, WIF]).proxy)).toBeNull()
+  })
+})
+
+describe('planUsdcTopUp', () => {
+  const markets = { [BONK]: market(DEEP), [POPCAT]: market(MODERATE) }
+
+  it('lets the USDC pay what it can and the cheapest coin that can cover it pay the rest', () => {
+    const plan = planUsdcTopUp([coin(BONK, 3), coin(POPCAT, 3)], markets, usdc(5), usdc(2.5))!
+    expect(plan.map((l) => l.holding.mint)).toEqual([USDC_MAINNET_MINT, BONK])
+    expect(plan.map((l) => l.shareBaseUnits)).toEqual([usdc(2.5), usdc(2.5)])
+    expect(plan.map((l) => l.percent)).toEqual([50, 50])
+  })
+
+  it('leaves the coin a small share when the USDC almost covers it', () => {
+    const plan = planUsdcTopUp([coin(BONK, 3)], markets, usdc(5), usdc(4.99))!
+    expect(plan[1].shareBaseUnits).toBe(usdc(0.25))
+    expect(plan[0].shareBaseUnits + plan[1].shareBaseUnits).toBe(usdc(5))
+  })
+
+  it('finds nothing without USDC, with enough USDC, or when no coin covers the rest', () => {
+    const holdings = [coin(BONK, 3)]
+    expect(planUsdcTopUp(holdings, markets, usdc(5), 0n)).toBeNull()
+    expect(planUsdcTopUp(holdings, markets, usdc(5), usdc(5))).toBeNull()
+    expect(planUsdcTopUp(holdings, markets, usdc(5), usdc(1))).toBeNull()
   })
 })

@@ -56,8 +56,9 @@ export function SplitCards({ legs, height = 124 }: { legs: SplitQuoteLeg[]; heig
           figure={l.payAmountStr}
           unit={l.name}
           figureSize={24}
-          riskLevel={l.riskLevel}
-          subline=" "
+          // USDC is spent as is: there is no swap to rate.
+          riskLevel={l.coinId === 'usdc' ? undefined : l.riskLevel}
+          subline={l.coinId === 'usdc' ? 'No swap' : ' '}
           art={height < 110 ? { size: 72, right: -12, bottom: -18 } : { size: 96, right: -18, bottom: -22 }}
           padding={{ top: 12, h: 16, bottom: 12 }}
         />

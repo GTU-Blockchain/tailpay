@@ -15,7 +15,13 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { createProxyClient, MOCK_MINTS, ProxyClient } from '@/src/api'
 import { ProxyApiError } from '@/src/api/proxyClient'
 import { JupBuildQuery, JupBuildResponse } from '@/src/api/contract'
-import { executeSplitPayment, ExecuteSplitPaymentParams, SIMULATE_ONLY_SPLIT_NOTE } from '@/src/payment'
+import {
+  executeSplitPayment,
+  ExecuteSplitPaymentParams,
+  executeUsdcPayment,
+  ExecuteUsdcPaymentParams,
+  SIMULATE_ONLY_SPLIT_NOTE,
+} from '@/src/payment'
 import { USDC_MAINNET_MINT } from '@/src/solanaPay/types'
 import { REQUIRED_WALLET_CHAIN } from '@/src/wallet'
 
@@ -181,6 +187,9 @@ function world(
         return { value: [{ account: { data: { parsed: { info: { tokenAmount: { amount, decimals: 6 } } } } } }] }
       }
       if (method === 'getBlockHeight') return options.blockHeight?.() ?? BLOCK_HEIGHT - 50
+      if (method === 'getLatestBlockhash') {
+        return { value: { blockhash: testAddress(777), lastValidBlockHeight: BLOCK_HEIGHT } }
+      }
       if (method === 'getTransaction') return null
       throw new Error(`Unexpected method ${method}`)
     }) as ProxyClient['rpc'],
@@ -427,5 +436,92 @@ describe('executeSplitPayment with three coins', () => {
     const w = world()
     const four = [...legs, { mint: testAddress(901), shareBaseUnits: 1n, tokenMetadata: legs[0].tokenMetadata }]
     await expect(pay(w, { legs: four })).rejects.toThrow(/2 to 3 coins/)
+  })
+})
+
+describe('executeUsdcPayment', () => {
+  function payUsdc(w: World, overrides: Partial<ExecuteUsdcPaymentParams> = {}) {
+    return executeUsdcPayment({
+      client: w.client,
+      delayFn: noDelay,
+      maxLiveUsdc: '1.00',
+      request: { amount: '0.50', recipient: RECIPIENT, references: [testAddress(310)], splToken: USDC_MAINNET_MINT },
+      simulateOnly: false,
+      wallet: {
+        account: { address: throwawayPayer, label: 'Throwaway' },
+        chain: REQUIRED_WALLET_CHAIN,
+        signTransactions: w.signTransactions,
+      },
+      ...overrides,
+    })
+  }
+  // BONK pays 325k; the wallet's USDC pays the other 175k.
+  const topUp = { mint: MOCK_MINTS.BONK, shareBaseUnits: SHARES[1], tokenMetadata: { decimals: 5, priceUsd: 0.000028 } }
+
+  it('pays straight from USDC: one transaction with the exact transfer, no swap', async () => {
+    const buildSwap = vi.fn(async (q: JupBuildQuery) => build(q))
+    const w = world({ buildSwap, paySimulation: OK, usdcBalance: '600000' })
+    const result = await payUsdc(w)
+    expect(buildSwap).not.toHaveBeenCalled()
+    expect(w.payloads).toHaveLength(1)
+    expect(transfersIn(w.payloads[0]).map((t) => t.amount)).toEqual([TOTAL])
+    expect(w.sent).toEqual(w.signatures)
+    expect(result).toMatchObject({ signature: w.signatures[0], status: 'confirmed' })
+  })
+
+  it('does not open the wallet when the USDC is not enough', async () => {
+    const w = world({ paySimulation: OK, usdcBalance: '499999' })
+    await expect(payUsdc(w)).rejects.toThrow(/needs 0.50 USDC from it/)
+    expect(w.signTransactions).not.toHaveBeenCalled()
+  })
+
+  it('tops up with one coin in the same transaction as the payment', async () => {
+    const buildSwap = vi.fn(async (q: JupBuildQuery) => build(q))
+    const w = world({ buildSwap, paySimulation: OK, usdcBalance: '175000' })
+    const result = await payUsdc(w, { topUp })
+    expect(buildSwap.mock.calls.map(([q]) => q.inputMint)).toEqual([MOCK_MINTS.BONK])
+    expect(w.payloads).toHaveLength(1)
+    expect(transfersIn(w.payloads[0]).map((t) => t.amount)).toEqual([TOTAL])
+    expect(result.status).toBe('confirmed')
+    // The USDC change on-chain also counts the USDC used, so the quote's estimate is reported instead.
+    expect(result).toMatchObject({ actualChangeUsdc: null, changeIsEstimated: true })
+  })
+
+  it('refuses a top-up whose transaction would not go through as a whole', async () => {
+    // A top-up has its USDC already, so even a shortfall at the transfer stops it before signing.
+    const w = world({ paySimulation: shortAt(TRANSFER_INDEX), usdcBalance: '175000' })
+    await expect(payUsdc(w, { topUp })).rejects.toThrow(/swap and payment simulation/)
+    expect(w.signTransactions).not.toHaveBeenCalled()
+  })
+
+  it('refuses a top-up whose swap does not cover the rest', async () => {
+    const w = world({
+      buildSwap: async (q) => build(q, { otherAmountThreshold: (SHARES[1] - 1n).toString() }),
+      paySimulation: OK,
+      usdcBalance: '175000',
+    })
+    await expect(payUsdc(w, { topUp })).rejects.toThrow(/below required output/)
+    expect(w.signTransactions).not.toHaveBeenCalled()
+  })
+
+  it('reports unknown, not failed, when the payment may have been sent', async () => {
+    const w = world({ paySimulation: OK, send: () => 'something-else', usdcBalance: '600000' })
+    const result = await payUsdc(w)
+    expect(result).toMatchObject({ signature: w.signatures[0], status: 'unknown' })
+    expect(result.solscanUrl).toContain(w.signatures[0])
+  })
+
+  it('refuses a locked coin or USDC as the top-up coin', async () => {
+    const w = world({ paySimulation: OK, usdcBalance: '600000' })
+    for (const mint of [MOCK_MINTS.SKR, USDC_MAINNET_MINT]) {
+      await expect(payUsdc(w, { topUp: { ...topUp, mint } })).rejects.toThrow(/locked or already USDC/)
+    }
+    expect(w.signTransactions).not.toHaveBeenCalled()
+  })
+
+  it('rejects a share that is the whole payment or nothing', async () => {
+    const w = world({ paySimulation: OK, usdcBalance: '600000' })
+    await expect(payUsdc(w, { topUp: { ...topUp, shareBaseUnits: TOTAL } })).rejects.toThrow(/below the payment/)
+    await expect(payUsdc(w, { topUp: { ...topUp, shareBaseUnits: 0n } })).rejects.toThrow(/above 0/)
   })
 })

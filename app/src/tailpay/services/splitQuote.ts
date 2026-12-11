@@ -1,5 +1,13 @@
 /** Turns the engine's split into a tailpay quote, for live and demo wallets. */
-import { planSplits, rateSplit, type QuotedLegCost, type QuotedSplit } from '@/src/engine/splitPlan'
+import {
+  planSplits,
+  planUsdcTopUp,
+  rateSplit,
+  rateUsdcTopUp,
+  type QuotedLegCost,
+  type QuotedSplit,
+  type SplitLeg,
+} from '@/src/engine/splitPlan'
 import { swapCostRate } from '@/src/engine/rankTokens'
 import { NATIVE_SOL_MINT } from '@/src/engine/constants'
 import type { RiskLabel, SelectedToken, TokenMarketSnapshot, WalletTokenHolding } from '@/src/engine/types'
@@ -47,14 +55,15 @@ export function quoteFromSplit(
     }
   })
 
-  // Screens that show one card use the coin that pays more.
-  const main = legs.reduce((best, l) => (l.percent > best.percent ? l : best))
+  // Screens that show one card use the coin that pays more; for a top-up, the coin that is swapped.
+  const main = split.topUp ? legs[1] : legs.reduce((best, l) => (l.percent > best.percent ? l : best))
   const payUsd = legs.reduce((sum, l) => sum + l.payUsd, 0)
   return {
     changeUsdc: split.changeUsd,
     changeUsdcStr: formatUsdc(split.changeUsd),
     coinId: main.coinId,
-    contextLine: `Pay with ${legs.length} coins`,
+    contextLine: split.topUp ? 'Your USDC and one coin' : `Pay with ${legs.length} coins`,
+    topUp: split.topUp,
     listRisk: RISK_TEXT[split.riskLabel],
     name: legs.map((l) => l.name).join(' + '),
     payAmount: main.payAmount,
@@ -96,9 +105,7 @@ export function demoSplitQuote(
       volume24hUsd: null,
     }
   }
-  const [plan] = planSplits(holdings, marketByMint, BigInt(Math.round(amountUsdc * 1e6)))
-  if (!plan) return null
-  const costs = plan.map((leg): QuotedLegCost => {
+  const cost = (leg: SplitLeg): QuotedLegCost => {
     const share = Number(leg.shareBaseUnits) / 1e6
     const rate = swapCostRate(marketByMint[leg.holding.mint].liquidityUsd ?? 0)
     const inputValueUsd = share * 1.02
@@ -107,6 +114,15 @@ export function demoSplitQuote(
       inputAmountUi: inputValueUsd / leg.priceUsd,
       inputValueUsd,
     }
-  })
-  return quoteFromSplit(rateSplit(plan, costs, marketByMint), coins, amountUsdc, 'mock')
+  }
+  const target = BigInt(Math.round(amountUsdc * 1e6))
+
+  // Like live: the wallet's USDC plus one coin first, then two or three coins.
+  const usdc = BigInt(Math.round((balances.usdc ?? 0) * 1e6))
+  const topUp = planUsdcTopUp(holdings, marketByMint, target, usdc)
+  if (topUp) return quoteFromSplit(rateUsdcTopUp(topUp, cost(topUp[1]), marketByMint), coins, amountUsdc, 'mock')
+
+  const [plan] = planSplits(holdings, marketByMint, target)
+  if (!plan) return null
+  return quoteFromSplit(rateSplit(plan, plan.map(cost), marketByMint), coins, amountUsdc, 'mock')
 }

@@ -307,7 +307,7 @@ export function reducer(state: AppState, action: Action): AppState {
       const newBal = balances[q.coinId]
       const newUsd = usds[q.coinId]
       let usdcChanged = false
-      if (q.changeUsdc > 0 && q.coinId !== 'usdc') {
+      if (q.changeUsdc > 0 && (q.coinId !== 'usdc' || q.split)) {
         balances.usdc = Number(((balances.usdc ?? 0) + q.changeUsdc).toFixed(2))
         usds.usdc = balances.usdc
         usdcChanged = true
