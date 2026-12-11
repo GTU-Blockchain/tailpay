@@ -36,6 +36,8 @@ export function AllCoinsScreen({ navigation }: ScreenProps<'AllCoins'>) {
               qty={q.payAmountStr}
               note={q.listRisk}
               noteStrong={q.riskHigh}
+              riskLevel={q.riskLevel}
+              detail={q.reasons?.join(' · ')}
               right={q.payUsdStr}
               rightSub={
                 isSel ? 'Selected' : 'Have ' + formatBalance(coinOf(state, q.coinId), state.balances[q.coinId] ?? 0)

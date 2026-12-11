@@ -15,6 +15,7 @@ import { CoinCard } from '../components/CoinCard'
 import { Tab } from '../components/Controls'
 import { Footer, Hero, HeroAmount, Screen, TopBar } from '../components/Layout'
 import { CoinGeckoCredit } from '../components/CoinGeckoCredit'
+import { RiskBadge } from '../components/RiskBadge'
 import { Txt } from '../components/Txt'
 import { formatBalance, splitDecimalParts } from '../lib/format'
 import type { ScreenProps } from '../navigation/types'
@@ -175,8 +176,14 @@ export function ChooseScreen({ navigation }: ScreenProps<'Choose'>) {
       {/* Why this coin is rated the way it is: always on screen; the choice stays with the user. */}
       {selected.reasons?.length ? (
         <View style={styles.reasons} testID="choose-reasons">
+          <View style={styles.reasonsTitle}>
+            <Txt size={16} weight={700} ls={-0.01} lh={1.3}>
+              Why this rating
+            </Txt>
+            {selected.riskLevel ? <RiskBadge level={selected.riskLevel} /> : null}
+          </View>
           {selected.reasons.map((reason, i) => (
-            <Txt key={i} size={14} muted lh={1.4}>
+            <Txt key={i} size={15} lh={1.4}>
               {'· ' + reason}
             </Txt>
           ))}
@@ -235,6 +242,7 @@ function FanCard({
           figureSize={29}
           subline={quote.risk}
           sublineStrong={quote.riskHigh}
+          riskLevel={quote.riskLevel}
           art={{ size: 128, right: -28, bottom: -30 }}
           contentStyle={textStyle}
         />
@@ -245,7 +253,8 @@ function FanCard({
 
 const styles = StyleSheet.create({
   tabsScroll: { gap: 18, justifyContent: 'flex-start' },
-  reasons: { marginTop: 14, paddingHorizontal: 20, gap: 2 },
+  reasons: { marginTop: 14, paddingHorizontal: 20, gap: 3 },
+  reasonsTitle: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 4 },
   context: {
     marginTop: 28,
     paddingHorizontal: 20,

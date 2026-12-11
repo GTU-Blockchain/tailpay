@@ -260,6 +260,7 @@ function SlotBody({ quote, navigation }: { quote: Quote; navigation: Nav }) {
                   figureSize={30}
                   subline={quote.risk}
                   sublineStrong={quote.riskHigh}
+                  riskLevel={quote.riskLevel}
                   flatShadow={phase >= 1}
                 />
               </Animated.View>
@@ -378,6 +379,7 @@ function TwoStepBody({ quote, navigation }: { quote: Quote; navigation: Nav }) {
               figureSize={28}
               subline={quote.risk}
               sublineStrong
+              riskLevel={quote.riskLevel}
               art={{ size: 108, right: -18, bottom: -22 }}
               padding={{ top: 14, h: 18, bottom: 16 }}
             />
@@ -392,11 +394,10 @@ function TwoStepBody({ quote, navigation }: { quote: Quote; navigation: Nav }) {
             First we swap your {quote.name} to USDC, then we pay {request.label}. If the second step fails, the shop isn
             {'’'}t paid, but you keep the USDC.
           </Txt>
-          {LIVE_WALLET ? (
-            <Txt size={14} muted lh={1.48} style={{ marginTop: 8 }} testID="two-step-reason">
-              Why: this coin{'’'}s swap route is too large to fit in one transaction with the payment.
-            </Txt>
-          ) : null}
+          <Txt size={14} muted lh={1.48} style={{ marginTop: 8 }} testID="two-step-reason">
+            Why: this coin{'’'}s swap route is too large to fit in one transaction with the payment. Its risk rating is
+            not the reason.
+          </Txt>
           <Txt size={14} weight={600} style={{ marginTop: 10, minHeight: 20 }} accessibilityLiveRegion="polite">
             {status}
           </Txt>

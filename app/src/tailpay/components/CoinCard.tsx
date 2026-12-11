@@ -1,11 +1,13 @@
 import React from 'react'
 import { Image, StyleSheet, View, type DimensionValue, type StyleProp, type ViewStyle } from 'react-native'
 import Animated from 'react-native-reanimated'
+import type { RiskLabel } from '@/src/engine/types'
 import type { CoinId } from '../data/coins'
 import { figureLengthClass } from '../lib/format'
 import { coinOf, useAppState } from '../state/AppState'
 import { useTheme } from '../theme/ThemeProvider'
 import { paletteFor } from '../theme/tokens'
+import { RiskBadge } from './RiskBadge'
 import { Txt } from './Txt'
 
 export interface ArtGeometry {
@@ -27,6 +29,8 @@ export interface CoinCardProps {
   figureSize?: number
   subline?: string
   sublineStrong?: boolean
+  /** Risk badge shown in place of the subline. */
+  riskLevel?: RiskLabel
   art?: ArtGeometry
   padding?: { top: number; h: number; bottom: number }
   /** Outer style; may be a Reanimated animated style. */
@@ -52,6 +56,7 @@ export function CoinCard({
   figureSize = 32,
   subline,
   sublineStrong,
+  riskLevel,
   art,
   padding = { top: 16, h: 18, bottom: 18 },
   style,
@@ -119,7 +124,11 @@ export function CoinCard({
                 </Txt>
               ) : null}
             </Txt>
-            {subline ? (
+            {riskLevel ? (
+              <View style={{ marginTop: 7 }}>
+                <RiskBadge level={riskLevel} />
+              </View>
+            ) : subline ? (
               <Txt
                 size={14}
                 weight={sublineStrong ? 600 : 500}

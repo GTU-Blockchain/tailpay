@@ -1,3 +1,5 @@
+import type { RiskLabel } from '@/src/engine/types'
+
 export type ThemeName = 'light' | 'dark'
 
 export interface Theme {
@@ -23,6 +25,8 @@ export interface Theme {
   slotLipShadow: string
   /** Single restrained accent, used only for "Status unknown". */
   warn: string
+  /** Risk label text on the screen background (4.5:1 or better). */
+  risk: Record<RiskLabel, string>
   cardShadowOpacity: number
 }
 
@@ -48,6 +52,7 @@ export const lightTheme: Theme = {
   slotOuterRing: 'rgba(17, 19, 22, 0.06)',
   slotLipShadow: 'rgba(0, 0, 0, 0.52)',
   warn: '#9A5B00',
+  risk: { green: '#1B6B34', yellow: '#855000', red: '#A3261D' },
   cardShadowOpacity: 0.16,
 }
 
@@ -73,7 +78,15 @@ export const darkTheme: Theme = {
   slotOuterRing: 'rgba(255, 255, 255, 0.09)',
   slotLipShadow: 'rgba(0, 0, 0, 0.88)',
   warn: '#E5A446',
+  risk: { green: '#6FCF8E', yellow: '#E5A446', red: '#FF8A80' },
   cardShadowOpacity: 0.42,
+}
+
+/** Risk badge colors, the same in both themes because the badge sits on colored coin cards. */
+export const riskBadgeColors: Record<RiskLabel, { bg: string; fg: string }> = {
+  green: { bg: '#1B6B34', fg: '#FFFFFF' },
+  yellow: { bg: '#F2B82E', fg: '#151210' },
+  red: { bg: '#B3261E', fg: '#FFFFFF' },
 }
 
 /** Fixed scanner palette (always dark, independent of theme). */

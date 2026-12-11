@@ -1,4 +1,5 @@
 import type { ImageSourcePropType } from 'react-native'
+import type { RiskLabel } from '@/src/engine/types'
 import { NATIVE_SOL_MINT, USDC_MINT } from '@/src/engine/constants'
 
 /**
@@ -37,8 +38,11 @@ export interface CoinDef {
     swapCostUsd: number
     changeUsdc: number
   }
+  /** Text in place of a risk label when there is no swap to rate (USDC). */
   risk?: string
-  riskHigh?: boolean
+  /** Demo risk label and the reasons behind it; live coins get theirs from the engine. */
+  riskLevel?: RiskLabel
+  riskReasons?: string[]
   contextLine?: string
   twoStep?: boolean
   /** Visual zoom for the card artwork image. */
@@ -71,7 +75,6 @@ export const COIN_DEFS: Record<string, CoinDef> = {
     spendable: true,
     quote: { payAmount: 4.5, payUsd: 4.5, swapCostUsd: 0, changeUsdc: 0 },
     risk: 'No swap',
-    riskHigh: false,
     contextLine: 'Direct payment, no swap',
     twoStep: false,
     imgScale: 1.0,
@@ -90,8 +93,8 @@ export const COIN_DEFS: Record<string, CoinDef> = {
     decimals: 0,
     spendable: true,
     quote: { payAmount: 205773, payUsd: 4.53, swapCostUsd: 0.03, changeUsdc: 0.04 },
-    risk: 'Low risk',
-    riskHigh: false,
+    riskLevel: 'green',
+    riskReasons: ['Deep liquidity ($12.4M)', '24h volume $24.0M', '24h change +4.2%', 'Listed on CoinGecko'],
     contextLine: 'Cheapest coin to swap',
     twoStep: false,
     imgScale: 1.16,
@@ -111,8 +114,8 @@ export const COIN_DEFS: Record<string, CoinDef> = {
     trimInt: true,
     spendable: true,
     quote: { payAmount: 5.39, payUsd: 4.53, swapCostUsd: 0.03, changeUsdc: 0.02 },
-    risk: 'Low risk',
-    riskHigh: false,
+    riskLevel: 'green',
+    riskReasons: ['Deep liquidity ($6.8M)', '24h volume $18.0M', '24h change +1.9%', 'Listed on CoinGecko'],
     contextLine: 'Swap to {amount} USDC',
     twoStep: false,
     imgScale: 1.06,
@@ -132,8 +135,8 @@ export const COIN_DEFS: Record<string, CoinDef> = {
     trimTrailing: true,
     spendable: true,
     quote: { payAmount: 11.12, payUsd: 4.67, swapCostUsd: 0.17, changeUsdc: 0.02 },
-    risk: 'Medium risk, less trading',
-    riskHigh: true,
+    riskLevel: 'yellow',
+    riskReasons: ['Moderate liquidity ($950k)', '24h volume $3.2M', '24h change -1.8%', 'Listed on CoinGecko'],
     contextLine: 'Swap to {amount} USDC',
     twoStep: false,
     imgScale: 1.14,
@@ -152,8 +155,8 @@ export const COIN_DEFS: Record<string, CoinDef> = {
     decimals: 0,
     spendable: true,
     quote: { payAmount: 3581, payUsd: 5.01, swapCostUsd: 0.51, changeUsdc: 0.05 },
-    risk: 'High risk, few buyers',
-    riskHigh: true,
+    riskLevel: 'red',
+    riskReasons: ['Low liquidity ($310k)', '24h volume $0.1M', '24h change -5.4%', 'Listed on CoinGecko'],
     contextLine: 'This coin needs two steps',
     twoStep: true,
     imgScale: 1.0,
@@ -173,8 +176,8 @@ export const COIN_DEFS: Record<string, CoinDef> = {
     noLogo: true,
     fallbackColor: '#25346B',
     quote: { payAmount: 8.72, payUsd: 4.54, swapCostUsd: 0.04, changeUsdc: 0.02 },
-    risk: 'Low risk',
-    riskHigh: false,
+    riskLevel: 'green',
+    riskReasons: ['Deep liquidity ($6.8M)', '24h volume $18.0M', '24h change +1.9%', 'Listed on CoinGecko'],
     contextLine: 'Swap to {amount} USDC',
     twoStep: false,
     imgScale: 1.0,

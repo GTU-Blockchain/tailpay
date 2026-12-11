@@ -6,10 +6,11 @@
  * transaction confirmation, and fiat rates (CoinGecko). The UI only depends on
  * these signatures.
  */
-import type { SelectedToken } from '@/src/engine/types'
+import type { RiskLabel, SelectedToken } from '@/src/engine/types'
 import { REFERENCE_AMOUNT_USDC, type CoinDef, type CoinId } from '../data/coins'
 import { RATES, type FiatCode } from '../data/mock'
 import { formatBalance, formatFixed, formatUsd, formatUsdc } from '../lib/format'
+import { RISK_TEXT } from '../lib/risk'
 import type { PaymentRequest } from '../lib/solanaPay'
 
 export interface Quote {
@@ -24,6 +25,8 @@ export interface Quote {
   changeUsdcStr: string
   risk: string
   riskHigh: boolean
+  /** The engine's green / yellow / red label. Unset when there is no swap to rate. */
+  riskLevel?: RiskLabel
   /** Line shown above the fan on Choose coin. */
   contextLine: string
   /** Risk line in the All coins list. */
@@ -75,11 +78,16 @@ export function buildQuotes(
       swapCost: formatUsd(roundTo(def.quote.swapCostUsd * ratio, 2)),
       changeUsdc,
       changeUsdcStr: formatUsdc(changeUsdc),
-      risk: def.risk ?? '',
-      riskHigh: def.riskHigh === true,
+      risk: def.riskLevel ? RISK_TEXT[def.riskLevel] : (def.risk ?? ''),
+      riskHigh: def.riskLevel !== undefined && def.riskLevel !== 'green',
+      riskLevel: def.riskLevel,
       contextLine: '',
-      listRisk: def.risk ?? '',
+      listRisk: def.riskLevel ? RISK_TEXT[def.riskLevel] : (def.risk ?? ''),
       twoStep: def.twoStep === true,
+      reasons: def.riskReasons && [
+        `Swap costs ${formatUsd(roundTo(def.quote.swapCostUsd * ratio, 2))} for this payment`,
+        ...def.riskReasons,
+      ],
     })
   }
 

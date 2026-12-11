@@ -100,7 +100,8 @@ function coinFromHolding(holding: WalletTokenHolding, market: TokenMarketSnapsho
     // Demo-only fields must not leak into a live coin.
     quote: undefined,
     risk: undefined,
-    riskHigh: undefined,
+    riskLevel: undefined,
+    riskReasons: undefined,
     contextLine: undefined,
     twoStep: undefined,
     balance: holding.uiBalance,
