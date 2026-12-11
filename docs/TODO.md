@@ -46,7 +46,7 @@ Görevi alan yanına adını yazar, bitince kutuyu işaretler. Teslim: **15 Aral
 - [x] Gerekirse iki işlemli yedek — **Uğur**
 
 ## Arayüz ve Para iste
-- [ ] Ekran akışı taslağı ve tasarım sistemi (tailpay arayüzü `app/src/tailpay` altına eklendi (#29), bağlı cüzdanın verisini gösteriyor (#30), ödeme akışına (#31) ve Para iste'ye bağlandı; eski iskelet ekranların kaldırılması kaldı) — **Nazan**
+- [x] Ekran akışı taslağı ve tasarım sistemi (tailpay arayüzü `app/src/tailpay` altında; bağlı cüzdan (#30), ödeme akışı (#31) ve Para iste (#32) bağlı, uygulama tailpay ile açılıyor; eski iskelet ekranlar tailpay cihazda denenene kadar Ayarlar → "Old screens" altında duruyor) — **Nazan**
 - [x] Token kartları (kartlar canlı bakiye, CoinGecko logosu ve mint'e göre renkle çalışıyor (#30); ödeme ekranındaki kart dizisi gerçek Jupiter tekliflerinden geliyor) — **Nazan**
 - [ ] Öde ekranı ve onay ekranı (tailpay'in Confirm ve Sending ekranları `executeConfirmPayment` akışına bağlandı; cihazda deneme kaldı) — **Uğur + Nazan**
 - [x] Para iste: tutar → CoinGecko kuru → Solana Pay QR (tailpay'de canlı kur, yedek kur yok; QR'da yeni `reference`) — **Nazan**

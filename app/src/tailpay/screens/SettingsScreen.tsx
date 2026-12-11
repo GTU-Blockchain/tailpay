@@ -15,6 +15,7 @@ import type { ScreenProps } from '../navigation/types'
 import { liveCapUsdc } from '../services/livePayment'
 import { LIVE_WALLET } from '../services/useLiveWallet'
 import { useAppState, type Appearance } from '../state/AppState'
+import { useOpenLegacy } from '../state/exit'
 import { usePracticeMode } from '../state/practice'
 import { useTheme } from '../theme/ThemeProvider'
 
@@ -34,6 +35,7 @@ export function SettingsScreen({ navigation }: ScreenProps<'Settings'>) {
   const insets = useSafeAreaInsets()
   const toast = useToast()
   const { state, dispatch } = useAppState()
+  const openLegacy = useOpenLegacy()
   const [practice, setPractice] = usePracticeMode()
   const wallet = useWallet()
 
@@ -125,6 +127,11 @@ export function SettingsScreen({ navigation }: ScreenProps<'Settings'>) {
           <View style={{ marginTop: 12 }}>
             <SecondaryButton label="Disconnect" onPress={disconnect} />
           </View>
+          {openLegacy ? (
+            <View style={{ marginTop: 16, alignItems: 'flex-start' }}>
+              <TextLink label="Old screens" onPress={openLegacy} />
+            </View>
+          ) : null}
           {__DEV__ ? (
             <View style={{ marginTop: 16, alignItems: 'flex-start' }}>
               <TextLink label="All screens (development)" onPress={() => navigation.navigate('DevGallery')} />

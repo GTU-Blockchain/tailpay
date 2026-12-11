@@ -15,7 +15,7 @@ import { TailpayStack } from './navigation/RootNavigator'
 import { ActivityLog } from './services/useActivityLog'
 import { LIVE_WALLET } from './services/useLiveWallet'
 import { AppStateProvider, liveInitialState, type Appearance } from './state/AppState'
-import { ExitContext } from './state/exit'
+import { ExitContext, LegacyContext } from './state/exit'
 import { fontAssets } from './theme/fonts'
 import { ThemeProvider } from './theme/ThemeProvider'
 
@@ -27,26 +27,30 @@ export interface TailpayRootProps {
   startConnected?: boolean
   /** Called by the back button on tailpay's Home screen to leave tailpay. */
   onExit?: () => void
+  /** Opens the host app's older screens; Settings shows an "Old screens" link when set. */
+  onOpenLegacy?: () => void
   appearance?: Appearance
 }
 
-export function TailpayRoot({ startConnected = true, onExit, appearance = 'system' }: TailpayRootProps) {
+export function TailpayRoot({ startConnected = true, onExit, onOpenLegacy, appearance = 'system' }: TailpayRootProps) {
   const [fontsLoaded, fontError] = useFonts(fontAssets)
   if (!fontsLoaded && !fontError) return null
 
   return (
     <GestureHandlerRootView style={styles.root}>
       <ExitContext.Provider value={onExit}>
-        <AppStateProvider
-          initial={{ connected: startConnected, appearance, ...(LIVE_WALLET ? liveInitialState() : {}) }}
-        >
-          {LIVE_WALLET ? <ActivityLog /> : null}
-          <ThemeProvider>
-            <ToastProvider>
-              <TailpayStack />
-            </ToastProvider>
-          </ThemeProvider>
-        </AppStateProvider>
+        <LegacyContext.Provider value={onOpenLegacy}>
+          <AppStateProvider
+            initial={{ connected: startConnected, appearance, ...(LIVE_WALLET ? liveInitialState() : {}) }}
+          >
+            {LIVE_WALLET ? <ActivityLog /> : null}
+            <ThemeProvider>
+              <ToastProvider>
+                <TailpayStack />
+              </ToastProvider>
+            </ThemeProvider>
+          </AppStateProvider>
+        </LegacyContext.Provider>
       </ExitContext.Provider>
     </GestureHandlerRootView>
   )
