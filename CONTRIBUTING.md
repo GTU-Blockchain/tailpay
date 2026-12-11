@@ -1,4 +1,4 @@
-# Contributing to Tap & Swap Pay
+# Contributing to tailpay
 
 Welcome! For local setup and emulator instructions, see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). For module ownership and rate limits, see [docs/TEAM.md](docs/TEAM.md).
 

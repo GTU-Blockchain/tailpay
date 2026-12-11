@@ -1,6 +1,6 @@
 import { StyleSheet } from 'react-native'
 
-/** Shared minimal clean styles for the Tap & Swap Pay skeleton screens. */
+/** Shared minimal clean styles for the tailpay skeleton screens. */
 export const skeletonStyles = StyleSheet.create({
   badge: {
     alignSelf: 'flex-start',

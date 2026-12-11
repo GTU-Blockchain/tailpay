@@ -1,4 +1,4 @@
-# CLAUDE.md: Tap & Swap Pay
+# CLAUDE.md: tailpay
 
 Bu dosyayı bu repoda çalışan her Claude Code oturumu okur. Kısa tut, karar değiştikçe güncelle.
 

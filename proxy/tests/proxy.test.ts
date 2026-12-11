@@ -25,7 +25,7 @@ function jsonResponse(body: unknown, status = 200): Response {
   })
 }
 
-describe('Tap & Swap Pay proxy', () => {
+describe('tailpay proxy', () => {
   describe('GET /health and missing key 503 behavior', () => {
     it('starts cleanly with no keys, reports readiness on /health, and returns 503 on unconfigured routes', async () => {
       const fetchFn = vi.fn<typeof fetch>()

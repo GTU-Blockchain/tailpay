@@ -73,7 +73,7 @@ export default function RequestMoneyScreen() {
     setErrorMessage(null)
     const built = buildSolanaPayUrl({
       amount: usdcAmount,
-      label: 'Tap & Swap Pay',
+      label: 'tailpay',
       message: `${fiatAmount} ${currency} request`,
       recipient: account.address,
       splToken: USDC_MAINNET_MINT,

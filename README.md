@@ -1,8 +1,8 @@
-# Tap & Swap Pay
+# tailpay
 
 Pay any Solana Pay request with **any token in your wallet**. The merchant always receives the **exact USDC amount**.
 
-Tap & Swap Pay is a native Android app for Solana Mobile (Seeker). You scan a payment QR code. The app looks at the tokens in your wallet, uses **CoinGecko data** to show what paying with each one would cost and how risky it is, and then does the swap and the payment in **one transaction with one signature**.
+tailpay is a native Android app for Solana Mobile (Seeker). You scan a payment QR code. The app looks at the tokens in your wallet, uses **CoinGecko data** to show what paying with each one would cost and how risky it is, and then does the swap and the payment in **one transaction with one signature**.
 
 > Built for the CoinGecko × Superteam **Long Tail** hackathon, _Seeker Mobile Apps with CoinGecko Data_ track.
 
@@ -43,7 +43,7 @@ CoinGecko data drives the recommendation. The app calls CoinGecko only through o
 - **Call budget (measured, see `docs/TECHNICAL.md`):** For a wallet with up to 30 tokens, Home costs 3 CoinGecko calls (pools, prices, SOL price) and the quotes for a payment cost 2 more. Signing and sending cost none. A full payment round, including the return to Home, is at most 8 calls; the proxy cache cuts this to about 5–6. Request Money costs 1 fiat call per 5 minutes.
 - **Payment cost:** `net cost = tokens sold (from the Jupiter quote) × CoinGecko price − USDC change returned`. The app sells 2% more than needed so the payment is always covered, and raises this in 1% steps (up to 5 times) if the quote still falls short; the extra comes back as USDC, so it is subtracted.
 - **Risk label:** Set by CoinGecko pool data (liquidity, 24h price change, and whether the token is listed on CoinGecko) and by the payment cost: more than 3% over the payment amount is yellow, more than 10% is red. 24h volume is shown as a reason but does not change the label.
-- **Attribution:** Every screen that shows CoinGecko data shows "Data by CoinGecko".
+- **Attribution:** Every screen that shows CoinGecko data credits CoinGecko with a link ("Data by CoinGecko", or "Rate by CoinGecko" on Request Money).
 
 ## How Solana Mobile is used
 
@@ -82,7 +82,7 @@ In `app/.env`:
 
 - `EXPO_PUBLIC_PROXY_URL` points to the deployed proxy (`https://proxy-murex-pi.vercel.app`) by default, so **no API keys are needed** to run the app.
 - Set `EXPO_PUBLIC_USE_MOCKS=false` to use your real wallet and live data (`true` uses built-in sample data).
-- `EXPO_PUBLIC_SIMULATE_ONLY=true` (default) signs and simulates but never sends. Set it to `false` for real payments.
+- `EXPO_PUBLIC_SIMULATE_ONLY=true` (default) signs and simulates but never sends. Set it to `false` for real payments. In the app, **Settings → Practice mode** is the same switch.
 - `EXPO_PUBLIC_MAX_LIVE_USDC=1.00` is the per-payment limit in live mode.
 
 Run on a connected device or emulator:
@@ -119,11 +119,15 @@ The default payment amount is about $0.10, and the app starts in simulate-only m
 | One-transaction swap + exact USDC payment, one signature | Done (tested on mainnet)                  |
 | Request Money QR with CoinGecko fiat rates               | Done                                      |
 | "Paid" detection with `findReference`                    | Done (not yet tested with a real payment) |
-| UI design (tailpay)                                      | Done                                      |
+| UI design                                                | Done                                      |
 | Split payment across up to 3 tokens                      | Planned                                   |
 | Genesis Token / SKR perks                                | Planned                                   |
 
-Out of scope: Token-2022 tokens (including xStocks), ExactOut swaps, NFC.
+## Known limitations
+
+- **Paying straight from USDC is not supported yet.** A payment always swaps another token into USDC.
+- **Seed Vault** on Seeker uses the same MWA protocol but has not been tested on a device yet. Tested wallets: Phantom and Fake Wallet.
+- **Out of scope:** Token-2022 tokens (including xStocks), ExactOut swaps, NFC.
 
 > Note: In many countries, spending a token can count as a taxable disposal.
 

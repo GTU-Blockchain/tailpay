@@ -30,7 +30,7 @@ export async function fetchLiveRate(client: ProxyClient, code: FiatCode): Promis
 export function buildRequestUrl(recipient: string, usdc: number, fiatText: string): BuiltSolanaPayUrl {
   return buildSolanaPayUrl({
     amount: usdc.toFixed(2),
-    label: 'Tap & Swap Pay',
+    label: 'tailpay',
     message: fiatText + ' request',
     recipient,
     splToken: USDC_MAINNET_MINT,

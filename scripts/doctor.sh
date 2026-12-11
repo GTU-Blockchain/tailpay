@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local environment doctor for Tap & Swap Pay (macOS and Linux).
+# Local environment doctor for tailpay (macOS and Linux).
 # Checks toolchain, env files (variable names only — never reads or prints values),
 # emulator/device status, and proxy /health reachability.
 
@@ -59,7 +59,7 @@ env_var_is_set() {
   grep -Eq "^[[:space:]]*${var_name}=[^[:space:]#]" "$env_file"
 }
 
-printf 'Tap & Swap Pay — Environment Doctor\n'
+printf 'tailpay — Environment Doctor\n'
 printf '===================================\n\n'
 
 # 1. Node.js vs .nvmrc
