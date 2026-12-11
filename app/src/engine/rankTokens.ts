@@ -262,7 +262,11 @@ export function rankTokens(input: RankTokensInput): TokenScore[] {
         locked: true,
         mint: holding.mint,
         paymentCost: null,
-        reasons: ['Locked token (reserved for gas / Seeker ecosystem; never recommended)'],
+        reasons: [
+          holding.mint === SKR_MINT
+            ? 'Locked: turn on "Pay with SKR" in Settings to spend it'
+            : 'Locked: kept for network fees, never spent',
+        ],
         referenceConfidence: 1,
         riskLabel: 'red',
         symbol: holding.symbol,
