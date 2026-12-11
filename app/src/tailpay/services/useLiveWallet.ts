@@ -7,6 +7,7 @@ import { useAppState } from '../state/AppState'
 import { loadLiveWallet } from './liveWallet'
 
 /** True when tailpay shows the connected wallet; false in mock mode (EXPO_PUBLIC_USE_MOCKS=true). */
+export const LIVE_WALLET_QUERY = 'tailpay-live-wallet'
 export const LIVE_WALLET = !proxyClient.useMocks
 
 /** Whether tailpay should show its wallet screens or the Connect screen. */
@@ -34,7 +35,7 @@ export function useLiveWallet(): { reload: () => void } {
     enabled: Boolean(owner),
     gcTime: 0,
     queryFn: () => loadLiveWallet(proxyClient, owner as string),
-    queryKey: ['tailpay-live-wallet', owner],
+    queryKey: [LIVE_WALLET_QUERY, owner],
     retry: 1,
     staleTime: 0,
   })

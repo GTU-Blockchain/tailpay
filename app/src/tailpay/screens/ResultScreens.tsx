@@ -26,11 +26,13 @@ import { Txt } from '../components/Txt'
 import type { CoinId } from '../data/coins'
 import { CONFIG } from '../data/mock'
 import { formatBalance, formatFixed, formatUsd, formatUsdc, splitDecimalParts } from '../lib/format'
+import { useBackToHome } from '../lib/useBackToHome'
 import type { ScreenProps } from '../navigation/types'
 import { failureText, liveCapUsdc } from '../services/livePayment'
 import { solscanTxUrl } from '../services/payments'
 import { LIVE_WALLET } from '../services/useLiveWallet'
 import { coinOf, useAppState } from '../state/AppState'
+import { noCoinRows } from '../state/noCoin'
 import { usePayment } from '../state/usePayment'
 import { useTheme } from '../theme/ThemeProvider'
 import { PracticeMark } from './ConfirmScreen'
@@ -68,11 +70,9 @@ export function NoCoinScreen({ navigation }: ScreenProps<'NoCoin'>) {
   const t = useTheme()
   const { state } = useAppState()
   const { request, parts } = useHeroParts()
-  const held = state.ledgerOrder
-    .filter((k) => coinOf(state, k).spendable && state.balances[k] > 0)
-    .sort((a, b) => state.usds[b] - state.usds[a])
-    .slice(0, 2)
-  const largest = held[0] ? state.usds[held[0]] : 0
+  const held = noCoinRows(state, LIVE_WALLET)
+  const largest = held[0] ? (state.usds[held[0]] ?? 0) : 0
+  const usdc = state.balances.usdc ?? 0
 
   return (
     <Screen scroll>
@@ -85,17 +85,24 @@ export function NoCoinScreen({ navigation }: ScreenProps<'NoCoin'>) {
       <View style={{ marginTop: 26, paddingHorizontal: 20 }}>
         <SectionTitle>No coin can cover this payment</SectionTitle>
         <BodyCopy>
-          Your largest coin covers {formatUsd(largest)} of {formatUsd(request.amount)}.
+          {held.length
+            ? `Your largest coin covers ${formatUsd(largest)} of ${formatUsd(request.amount)}.`
+            : 'You have no coin that can be swapped for this payment.'}
         </BodyCopy>
+        {LIVE_WALLET && usdc > 0 ? (
+          <BodyCopy style={{ marginTop: 8 }}>
+            You have {formatUsdc(usdc)}. Paying straight from USDC isn{'’'}t supported yet.
+          </BodyCopy>
+        ) : null}
         <View style={[styles.nocoinList, { borderTopColor: t.hairline }]}>
           {held.map((k) => (
             <CoinRow
               key={k}
               coinId={k}
               title={coinOf(state, k).name}
-              qty={formatBalance(coinOf(state, k), state.balances[k])}
-              note={'Short by ' + formatUsd(Math.max(0, request.amount - state.usds[k]))}
-              right={formatUsd(state.usds[k])}
+              qty={formatBalance(coinOf(state, k), state.balances[k] ?? 0)}
+              note={'Short by ' + formatUsd(Math.max(0, request.amount - (state.usds[k] ?? 0)))}
+              right={formatUsd(state.usds[k] ?? 0)}
               style={{ minHeight: 60 }}
             />
           ))}
@@ -129,7 +136,9 @@ export function FailedScreen({ navigation }: ScreenProps<'Failed'>) {
   const { selected } = usePayment()
   const { result, error, solscanUrl } = state.payment
   const why = failureText(result, error)
+  // The swap already landed: trying again would swap a second time. Only Home and Solscan.
   const keptUsdc = Boolean(result?.twoTxFallback?.userKeepsUsdc)
+  useBackToHome(navigation, keptUsdc)
   return (
     <Screen scroll>
       <TopBar>
@@ -151,8 +160,14 @@ export function FailedScreen({ navigation }: ScreenProps<'Failed'>) {
         ) : null}
       </View>
       <Footer style={{ paddingTop: 16 }}>
-        <PrimaryButton label="Try again" onPress={() => navigation.replace('Confirm')} />
-        <SecondaryButton label="Choose another coin" onPress={() => navigation.goBack()} />
+        {keptUsdc ? (
+          <PrimaryButton label="Back to home" onPress={() => navigation.popToTop()} />
+        ) : (
+          <>
+            <PrimaryButton label="Try again" onPress={() => navigation.replace('Confirm')} />
+            <SecondaryButton label="Choose another coin" onPress={() => navigation.goBack()} />
+          </>
+        )}
         {solscanUrl ? <QuietButton label="View on Solscan" onPress={() => Linking.openURL(solscanUrl)} /> : null}
         <CoinGeckoCredit />
       </Footer>
@@ -166,6 +181,7 @@ export function UnknownScreen({ navigation }: ScreenProps<'Unknown'>) {
   const t = useTheme()
   const { state } = useAppState()
   const txUrl = state.payment.solscanUrl ?? solscanTxUrl(state.payment.signature ?? undefined)
+  useBackToHome(navigation)
   const { request, parts } = useHeroParts()
   const { selected } = usePayment()
   return (

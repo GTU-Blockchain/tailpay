@@ -41,6 +41,7 @@ export function SendingScreen({ navigation, route }: ScreenProps<'Sending'>) {
     if (preview || !selected || !LIVE_WALLET) return
     let alive = true
     const quote = selected
+    dispatch({ type: 'paymentStarted' })
     runLivePayment({
       request,
       quote,

@@ -1,16 +1,18 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import { useEffect, useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useAppState } from '../state/AppState'
 import { activityKey, parseActivity, serializeActivity } from './activityLog'
 
-/** Loads the connected wallet's activity from the phone and saves it back when it changes (live mode). */
-export function useActivityLog(): void {
+/**
+ * Loads one wallet's activity from the phone and saves it back when it changes (live mode).
+ * Mounted once per address (see `ActivityLog`), so a reconnect starts unloaded again and
+ * never saves the empty list it starts with over the stored one.
+ */
+function useActivityLog(address: string): void {
   const { state, dispatch } = useAppState()
-  const address = state.walletSource === 'live' ? state.walletAddress : null
   const [loadedFor, setLoadedFor] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!address) return
     let alive = true
     AsyncStorage.getItem(activityKey(address))
       .catch(() => null)
@@ -26,12 +28,18 @@ export function useActivityLog(): void {
 
   useEffect(() => {
     // Never save before this wallet's list was read, or it would be overwritten with an empty one.
-    if (!address || loadedFor !== address) return
+    if (loadedFor !== address) return
     AsyncStorage.setItem(activityKey(address), serializeActivity(state.activity)).catch(() => {})
   }, [address, loadedFor, state.activity])
 }
 
-export function ActivityLog(): null {
-  useActivityLog()
+function ActivitySync({ address }: { address: string }): null {
+  useActivityLog(address)
   return null
+}
+
+export function ActivityLog(): React.JSX.Element | null {
+  const { state } = useAppState()
+  const address = state.walletSource === 'live' ? state.walletAddress : ''
+  return address ? <ActivitySync key={address} address={address} /> : null
 }

@@ -5,7 +5,10 @@ import { TailpayRoot } from '@/src/tailpay/TailpayRoot'
 
 // expo-router ships its own copy of React Navigation, so tailpay's stack
 // (built on @react-navigation/native) needs its own container here.
-/** The app opens on tailpay. The first app's screens stay reachable from tailpay's Settings. */
+/**
+ * The app opens on tailpay. In development builds the first app's screens stay reachable from
+ * tailpay's Settings ("Old screens"); release builds don't show the link.
+ */
 export default function TailpayRoute() {
   const router = useRouter()
 
@@ -14,7 +17,7 @@ export default function TailpayRoute() {
       <Stack.Screen options={{ headerShown: false }} />
       <NavigationIndependentTree>
         <NavigationContainer>
-          <TailpayRoot onOpenLegacy={() => router.push('/legacy')} />
+          <TailpayRoot onOpenLegacy={__DEV__ ? () => router.push('/legacy') : undefined} />
         </NavigationContainer>
       </NavigationIndependentTree>
     </>

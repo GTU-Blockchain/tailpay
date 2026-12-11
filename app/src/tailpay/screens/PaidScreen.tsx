@@ -7,6 +7,7 @@ import { CoinGeckoCredit } from '../components/CoinGeckoCredit'
 import { Footer, Hero, HeroAmount, Line, Lines, Screen, TopBar } from '../components/Layout'
 import { SlotHousing, SlotThroatShadow, SlotUpperLip } from '../components/Slot'
 import { formatBalance, formatUsd, formatUsdc, splitDecimalParts } from '../lib/format'
+import { useBackToHome } from '../lib/useBackToHome'
 import { lerp, useProgress } from '../lib/useProgress'
 import type { ScreenProps } from '../navigation/types'
 import { coinOf, useAppState } from '../state/AppState'
@@ -24,6 +25,7 @@ export function PaidScreen({ navigation, route }: ScreenProps<'Paid'>) {
   const { state } = useAppState()
   const r = state.lastReceipt
   const solscanUrl = state.payment.solscanUrl
+  useBackToHome(navigation)
   const reduceMotion = useReducedMotion()
   const animate = route.params.animate && !reduceMotion
 

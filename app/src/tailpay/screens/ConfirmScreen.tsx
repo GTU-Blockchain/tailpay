@@ -205,7 +205,7 @@ function SlotBody({ quote, navigation }: { quote: Quote; navigation: Nav }) {
   }))
 
   const def = coinOf(state, quote.coinId)
-  const remaining = Math.max(0, Number((state.balances[quote.coinId] - quote.payAmount).toFixed(def.decimals)))
+  const remaining = Math.max(0, Number(((state.balances[quote.coinId] ?? 0) - quote.payAmount).toFixed(def.decimals)))
   const releaseText =
     phase === 3
       ? practice
