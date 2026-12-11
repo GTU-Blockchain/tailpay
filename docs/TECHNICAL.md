@@ -32,6 +32,8 @@ Arayüz `app/src/tailpay` altındaki tailpay tasarımıdır. Şimdilik `/tailpay
 
 tailpay'de ödeme şöyle ilerler: QR okunur ya da bağlantı yapıştırılır (uygulamanın Solana Pay ayrıştırıcısı; yalnızca USDC istekleri) → cüzdan taze okunur, en fazla 5 token Jupiter'den fiyatlanır ve motor sıralar → seçim ekranında en ucuz gerçek teklif önerilir, seçili token'ın gerekçeleri görünür → onay ekranında alıcı (dokununca tam adres) ve tutar QR'daki değerlerle gösterilir; tutarsız QR'da varsayılan tutar notu çıkar, canlı modda `EXPO_PUBLIC_MAX_LIVE_USDC` sınırı aşılırsa ödeme açılmaz → gönderim ekranı `executeConfirmPayment` akışını çalıştırır (teklif tazeleme, cüzdan, onay aşamaları). Practice mode'da da cüzdan imzalar, işlem yalnızca simüle edilir. İki işlemli yedek yalnızca `TwoTxFallbackRequiredError` gelince, atomik olmadığı uyarısı ve ikinci bir onayla açılır. Canlı modda doğrudan USDC ödemesi henüz yok; USDC kartı gösterilmez.
 
+Para iste'de kur proxy üzerinden CoinGecko'dan gelir; kur yoksa yedek değer kullanılmaz, "Rate unavailable" ekranı açılır. QR, tutar ekranında gösterilen USDC'yi (2 ondalık) bağlı cüzdana ister ve her kod için yeni bir `reference` taşır. Kod ekranı açıkken `src/solanaPay/findReference.ts` ~3 sn'de bir `getSignaturesForAddress(reference)` çağırır; bulunan işlem `getTransaction` ile doğrulanır (işlem başarılı, USDC mint'i doğru, alıcının USDC bakiyesi en az istenen tutar kadar artmış). Eksik ödeme ekranda belirtilir ve beklemeye devam edilir. Gelen ödeme imzasıyla etkinlik listesine eklenir.
+
 Etkinlik listesi telefonda, cüzdan adresine göre saklanır (AsyncStorage, `tailpay.activity.<adres>`, son 50 kayıt). Practice ödemeleri kaydedilmez. Kayıtta işlem imzası tutulur, makbuz Solscan'e bağlanır.
 
 ## Ödeme akışı

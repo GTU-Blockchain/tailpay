@@ -4,7 +4,7 @@ import { DEFAULT_ACTIVITY, WALLET_ADDR_FULL, type ActivityItem, type FiatCode } 
 import { formatUsdc } from '../lib/format'
 import type { PaymentRequest } from '../lib/solanaPay'
 import type { PaymentExecutionResult, TokenPaymentQuote } from '@/src/payment/types'
-import { mergeActivity } from '../services/activityLog'
+import { activityLabels, mergeActivity } from '../services/activityLog'
 import type { LiveWallet } from '../services/liveWallet'
 import type { Quote } from '../services/payments'
 
@@ -202,7 +202,7 @@ type Action =
   | { type: 'paymentFinished'; result: PaymentExecutionResult }
   | { type: 'paymentFailed'; message: string }
   | { type: 'twoTxRequired'; coinId: CoinId; reason: string; lastQuote?: TokenPaymentQuote }
-  | { type: 'receivePayment'; usdc: number; from: string }
+  | { type: 'receivePayment'; usdc: number; from: string; signature?: string; at?: number }
   | { type: 'clearHomeRoll' }
   | { type: 'setFiat'; currency?: FiatCode; input?: string }
   | { type: 'loadWalletVariant'; variant: WalletVariant }
@@ -359,6 +359,9 @@ export function reducer(state: AppState, action: Action): AppState {
       }
     }
     case 'receivePayment': {
+      // The same incoming payment is recorded once.
+      if (action.signature && state.activity.some((a) => a.signature === action.signature)) return state
+      const at = action.at ?? Date.now()
       const balances = { ...state.balances }
       const usds = { ...state.usds }
       const oldTotal = totalUsd(state)
@@ -372,8 +375,10 @@ export function reducer(state: AppState, action: Action): AppState {
         lastPaymentText: 'Received ' + amt + ' USDC, just now',
         activity: [
           {
-            id: 'r-' + Date.now(),
-            day: 'Today',
+            id: 'r-' + (action.signature ?? Date.now()),
+            at,
+            signature: action.signature,
+            ...activityLabels(at, Date.now()),
             type: 'received',
             title: 'Payment received',
             address: action.from,
@@ -384,8 +389,6 @@ export function reducer(state: AppState, action: Action): AppState {
             coinSpent: amt + ' USDC',
             swapCost: '$0.00',
             changeBack: 'None',
-            timeShort: 'Just now',
-            timeFull: 'Today, just now',
           },
           ...state.activity,
         ],

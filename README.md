@@ -17,7 +17,7 @@ To pay with Solana Pay, you need enough of the exact token the merchant asks for
 - **All or nothing:** The swap and the USDC transfer are in the same transaction. If the swap does not produce enough USDC, the whole transaction fails and nothing is paid. If a swap cannot fit into one transaction even with the simplest route, the app offers a two-transaction fallback. It is not atomic, so the app explains the risk and asks for an extra confirmation first.
 - **Safety:** SOL (needed for fees) and SKR are locked and never recommended. Before you sign, the recipient and amount from the QR code are shown for you to check.
 - **Activity:** Each payment is listed with a Solscan link. The list is stored only on the phone, per wallet address.
-- **Request money:** Enter an amount in USD, EUR or TRY. The app converts it to USDC with the CoinGecko rate and shows a Solana Pay QR code.
+- **Request money:** Enter an amount in USD, EUR or TRY. The app converts it to USDC with the CoinGecko rate and shows a Solana Pay QR code. The app watches for the payment by its `reference` and shows it when it arrives.
 
 ## Screenshots
 
@@ -110,17 +110,17 @@ The default payment amount is about $0.10, and the app starts in simulate-only m
 
 ## Status
 
-| Feature                                                  | Status                     |
-| -------------------------------------------------------- | -------------------------- |
-| Scan or paste a Solana Pay QR                            | Done                       |
-| Live wallet balances + CoinGecko prices and pools        | Done                       |
-| Ranking by real Jupiter cost + risk label + reasons      | Done                       |
-| One-transaction swap + exact USDC payment, one signature | Done (tested on mainnet)   |
-| Request Money QR with CoinGecko fiat rates               | In progress                |
-| "Paid" detection with `findReference`                    | In progress (mock for now) |
-| UI design                                                | In progress                |
-| Split payment across up to 3 tokens                      | Planned                    |
-| Genesis Token / SKR perks                                | Planned                    |
+| Feature                                                  | Status                                    |
+| -------------------------------------------------------- | ----------------------------------------- |
+| Scan or paste a Solana Pay QR                            | Done                                      |
+| Live wallet balances + CoinGecko prices and pools        | Done                                      |
+| Ranking by real Jupiter cost + risk label + reasons      | Done                                      |
+| One-transaction swap + exact USDC payment, one signature | Done (tested on mainnet)                  |
+| Request Money QR with CoinGecko fiat rates               | Done                                      |
+| "Paid" detection with `findReference`                    | Done (not yet tested with a real payment) |
+| UI design                                                | In progress                               |
+| Split payment across up to 3 tokens                      | Planned                                   |
+| Genesis Token / SKR perks                                | Planned                                   |
 
 Out of scope: Token-2022 tokens (including xStocks), ExactOut swaps, NFC.
 

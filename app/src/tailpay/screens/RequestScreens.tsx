@@ -1,8 +1,9 @@
 /** Request payment flow: amount keypad, QR code, received, and rate error. */
 import React, { useEffect, useState } from 'react'
-import { Pressable, Share, StyleSheet, View } from 'react-native'
+import { Linking, Pressable, Share, StyleSheet, View } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
-import { BackButton, ButtonRow, PrimaryButton, SecondaryButton } from '../components/Buttons'
+import { proxyClient } from '@/src/api/proxyClient'
+import { BackButton, ButtonRow, PrimaryButton, QuietButton, SecondaryButton } from '../components/Buttons'
 import { CoinCard } from '../components/CoinCard'
 import { Tab } from '../components/Controls'
 import { BackspaceIcon } from '../components/Icons'
@@ -23,10 +24,12 @@ import { QrCode } from '../components/QrCode'
 import { Txt } from '../components/Txt'
 import { useToast } from '../components/Toast'
 import { RATES, type FiatCode } from '../data/mock'
-import { formatFixed, formatUsd, splitDecimalParts } from '../lib/format'
+import { formatFixed, formatUsd, shortAddress, splitDecimalParts } from '../lib/format'
 import { buildSolanaPayUrl } from '../lib/solanaPay'
 import type { ScreenProps } from '../navigation/types'
-import { fetchRate } from '../services/payments'
+import { buildRequestUrl, fetchLiveRate, useRequestWatch, type Rate } from '../services/liveRequest'
+import { fetchRate, solscanTxUrl } from '../services/payments'
+import { LIVE_WALLET } from '../services/useLiveWallet'
 import { requestUsdc, useAppState } from '../state/AppState'
 import { useTheme } from '../theme/ThemeProvider'
 
@@ -44,19 +47,22 @@ export function applyKey(input: string, key: string, pristine: boolean): string 
   return input + key
 }
 
-function useRate(currency: FiatCode, onError: () => void) {
-  const [rate, setRate] = useState(RATES[currency])
+/** The rate for `currency`; null in live mode until CoinGecko's rate has loaded. */
+function useRate(currency: FiatCode, onError: () => void, enabled = true): Rate | null {
+  const [loaded, setLoaded] = useState<{ code: FiatCode; rate: Rate } | null>(null)
   useEffect(() => {
+    if (!enabled) return
     let alive = true
-    fetchRate(currency)
-      .then((r) => alive && setRate(r))
-      .catch(() => alive && onError())
+    const load = LIVE_WALLET ? fetchLiveRate(proxyClient, currency) : fetchRate(currency)
+    load.then((rate) => alive && setLoaded({ code: currency, rate })).catch(() => alive && onError())
     return () => {
       alive = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currency])
-  return rate
+  }, [currency, enabled])
+  if (loaded?.code === currency) return loaded.rate
+  // Demo rates are fixed; a live rate is never guessed.
+  return LIVE_WALLET ? null : RATES[currency]
 }
 
 /* ---------- Amount ---------- */
@@ -72,7 +78,7 @@ export function RequestAmountScreen({ navigation }: ScreenProps<'RequestAmount'>
   const raw = input.split('.')
   const dispWhole = formatFixed(Number(raw[0] || '0'), 0)
   const dispCents = raw.length > 1 ? (raw[1] + '00').slice(0, 2) : '00'
-  const usdc = requestUsdc(input, rate.perUsdc)
+  const usdc = rate ? requestUsdc(input, rate.perUsdc) : 0
   const typed = splitDecimalParts(parseFloat(input) || 0)
 
   const press = (key: string) => {
@@ -95,11 +101,11 @@ export function RequestAmountScreen({ navigation }: ScreenProps<'RequestAmount'>
       </View>
       <View style={styles.rateBlock}>
         <Txt size={15} weight={600} lh={1.35}>
-          {typed.whole}.{typed.cents} {cur} is about {usdc.toFixed(2)} USDC
+          {rate ? `${typed.whole}.${typed.cents} ${cur} is about ${usdc.toFixed(2)} USDC` : 'Loading the rate…'}
         </Txt>
         <View style={styles.rateMeta}>
           <Txt size={14} muted>
-            {rate.rateText}
+            {rate?.rateText ?? ' '}
           </Txt>
           <CoinGeckoCredit prefix="Rate by" />
         </View>
@@ -129,7 +135,11 @@ export function RequestAmountScreen({ navigation }: ScreenProps<'RequestAmount'>
       </View>
 
       <Footer style={{ marginTop: 0 }}>
-        <PrimaryButton label="Show code" disabled={usdc <= 0} onPress={() => navigation.navigate('RequestCode')} />
+        <PrimaryButton
+          label="Show code"
+          disabled={usdc <= 0}
+          onPress={() => navigation.navigate('RequestCode', { usdc })}
+        />
       </Footer>
     </Screen>
   )
@@ -137,16 +147,40 @@ export function RequestAmountScreen({ navigation }: ScreenProps<'RequestAmount'>
 
 /* ---------- Code ---------- */
 
-export function RequestCodeScreen({ navigation }: ScreenProps<'RequestCode'>) {
+export function RequestCodeScreen({ navigation, route }: ScreenProps<'RequestCode'>) {
   const t = useTheme()
   const toast = useToast()
   const { state, dispatch } = useAppState()
-  const rate = useRate(state.fiatCurrency, () => navigation.replace('RateUnavailable'))
-  const usdc = requestUsdc(state.fiatInput, rate.perUsdc) || 4.9
+  const fixed = route.params?.usdc
+  const rate = useRate(state.fiatCurrency, () => navigation.replace('RateUnavailable'), fixed == null)
+  const usdc = fixed ?? ((rate ? requestUsdc(state.fiatInput, rate.perUsdc) : 0) || 4.9)
   const parts = splitDecimalParts(usdc)
   const fiat = splitDecimalParts(parseFloat(state.fiatInput) || 0)
-  const url = buildSolanaPayUrl(state.walletAddress, usdc)
+  const fiatText = `${fiat.whole}.${fiat.cents} ${state.fiatCurrency}`
+  // Live: one code with one fresh reference for as long as this screen is open.
+  const [built] = useState(() => {
+    if (!LIVE_WALLET || fixed == null) return null
+    try {
+      return buildRequestUrl(state.walletAddress, fixed, fiatText)
+    } catch {
+      return null
+    }
+  })
+  const url = LIVE_WALLET ? (built?.url ?? '') : buildSolanaPayUrl(state.walletAddress, usdc)
   const [copied, setCopied] = useState(false)
+
+  const watch = useRequestWatch(built, (paid) => {
+    const got = Number(paid.receivedUsdc)
+    const from = paid.sender ? shortAddress(paid.sender) : 'Unknown sender'
+    const at = paid.blockTime ? paid.blockTime * 1000 : Date.now()
+    dispatch({ type: 'receivePayment', usdc: got, from, signature: paid.signature, at })
+    navigation.replace('RequestReceived', { usdc: got, from, signature: paid.signature })
+  })
+  const waitText = watch.short
+    ? `${watch.short.receivedUsdc} USDC arrived, less than requested. Still waiting.`
+    : watch.offline
+      ? 'Can’t reach the network. Still checking…'
+      : 'Waiting for payment'
 
   const copy = async () => {
     await Clipboard.setStringAsync(url)
@@ -174,24 +208,30 @@ export function RequestCodeScreen({ navigation }: ScreenProps<'RequestCode'>) {
       <TopBar>
         <BackButton onPress={() => navigation.goBack()} />
       </TopBar>
-      <Hero label="Requesting" tone="strong" sub={`${fiat.whole}.${fiat.cents} ${state.fiatCurrency}`}>
+      <Hero label="Requesting" tone="strong" sub={fiatText}>
         <HeroAmount whole={parts.whole} cents={parts.cents} unit="USDC" />
       </Hero>
       <View style={styles.qrStage}>
         <View style={[styles.qrPlate, { shadowOpacity: t.name === 'dark' ? 0 : 0.08 }]}>
-          <QrCode value={url} size={212} />
+          {url ? (
+            <QrCode value={url} size={212} />
+          ) : (
+            <Txt size={14} muted align="center" style={{ width: 212 }}>
+              Couldn{'’'}t make a code for this wallet. Go back and try again.
+            </Txt>
+          )}
         </View>
         <Txt size={14} weight={500} lh={1.4} align="center" style={{ marginTop: 18 }}>
           The payer can use any coin. You get USDC.
         </Txt>
         <Pressable
           accessibilityRole="button"
-          accessibilityHint={__DEV__ ? 'Development build: simulates an incoming payment' : undefined}
-          onPress={__DEV__ ? simulateReceived : undefined}
+          accessibilityHint={__DEV__ && !LIVE_WALLET ? 'Development build: simulates an incoming payment' : undefined}
+          onPress={__DEV__ && !LIVE_WALLET ? simulateReceived : undefined}
           style={({ pressed }) => [styles.wait, pressed ? { backgroundColor: t.hairline } : null]}
         >
-          <Txt size={14} weight={500} muted>
-            Waiting for payment
+          <Txt size={14} weight={500} muted align="center" accessibilityLiveRegion="polite" testID="request-wait">
+            {waitText}
           </Txt>
         </Pressable>
       </View>
@@ -199,10 +239,16 @@ export function RequestCodeScreen({ navigation }: ScreenProps<'RequestCode'>) {
         <ButtonRow>
           <PrimaryButton
             label={copied ? 'Link copied' : 'Copy link'}
+            disabled={!url}
             onPress={copy}
             style={{ flex: 1, width: 'auto' }}
           />
-          <SecondaryButton label="Share" onPress={share} style={{ flex: 1, width: 'auto', height: 52 }} />
+          <SecondaryButton
+            label="Share"
+            disabled={!url}
+            onPress={share}
+            style={{ flex: 1, width: 'auto', height: 52 }}
+          />
         </ButtonRow>
       </Footer>
     </Screen>
@@ -220,7 +266,7 @@ function nowLabel() {
 
 export function RequestReceivedScreen({ navigation, route }: ScreenProps<'RequestReceived'>) {
   const { state } = useAppState()
-  const { usdc, from } = route.params
+  const { usdc, from, signature } = route.params
   const parts = splitDecimalParts(usdc)
   const fiat = splitDecimalParts(parseFloat(state.fiatInput) || 0)
   const [time] = useState(nowLabel)
@@ -250,6 +296,9 @@ export function RequestReceivedScreen({ navigation, route }: ScreenProps<'Reques
       </Lines>
       <Footer style={{ paddingTop: 16 }}>
         <PrimaryButton label="Done" onPress={() => navigation.popToTop()} />
+        {signature ? (
+          <QuietButton label="View on Solscan" onPress={() => Linking.openURL(solscanTxUrl(signature))} />
+        ) : null}
       </Footer>
     </Screen>
   )
