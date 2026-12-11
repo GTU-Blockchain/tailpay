@@ -28,6 +28,8 @@ Uygulama hiçbir API key taşımaz ve özel anahtar görmez. İmza yalnızca cü
 - **Öde:** QR okut / adres yapıştır → token'ları sırala → öneri → tek onay → "Ödendi" + üstü.
 - **Para iste:** Tutar (USD/EUR/TRY) → CoinGecko kuruyla USDC → `reference`'lı Solana Pay QR → `findReference` ile "Ödendi".
 
+Arayüz `app/src/tailpay` altındaki tailpay tasarımıdır. Şimdilik `/tailpay` rotasında açılır; ödeme akışı ve Para iste bağlandıktan sonra eski iskelet ekranların yerini alacak. Ekranlar uygulamanın kendi cüzdan, motor ve ödeme kodunu çağırır; tailpay'in örnek verisi yalnızca `EXPO_PUBLIC_USE_MOCKS=true` iken görünür. tailpay'deki "Practice mode" uygulamanın `SIMULATE_ONLY` ayarının kendisidir.
+
 ## Ödeme akışı
 
 Ödeme tek ve atomik bir işlemdir: swap ve alıcıya tam tutarda USDC transferi aynı işlemde, tek imzayla gider. Swap yeterli USDC üretmezse bütün işlem geri alınır.
@@ -76,8 +78,9 @@ Sonuç yeşil / sarı / kırmızı olarak gösterilir. Rota bulunamayan ya da te
 
 Token listesi bağlı cüzdanın gerçek verisiyle çalışır (`app/src/engine/liveHoldings.ts`):
 
-- **Bakiyeler:** Proxy RPC üzerinden `getBalance` (SOL) ve `getTokenAccountsByOwner` (yalnızca klasik Token Program; Token-2022 kapsam dışı). Aynı mint'in hesapları toplanır; sıfır bakiyeler ve USDC listeye girmez.
-- **CoinGecko:** `/cg/pools` (sembol, ad, likidite, havuz yaşı, listelenme) ve `/cg/prices` (taze fiyat), 30'arlı gruplar halinde. Ödeme tutarı yalnızca `/cg/prices` fiyatıyla hesaplanır; havuz verisindeki fiyat dakikalarca eski olabileceği için kullanılmaz.
+- **Bakiyeler:** Proxy RPC üzerinden `getBalance` (SOL) ve `getTokenAccountsByOwner` (yalnızca klasik Token Program; Token-2022 kapsam dışı). Aynı mint'in hesapları toplanır; sıfır bakiyeler ve USDC listeye girmez. USDC bakiyesi ana ekrandaki toplam için ayrıca `usdcBalance` olarak döner.
+- **CoinGecko:** `/cg/pools` (sembol, ad, logo, likidite, havuz yaşı, listelenme) ve `/cg/prices` (taze fiyat), 30'arlı gruplar halinde. Ödeme tutarı yalnızca `/cg/prices` fiyatıyla hesaplanır; havuz verisindeki fiyat dakikalarca eski olabileceği için kullanılmaz.
+- **SOL fiyatı:** Motor SOL için CoinGecko çağrısı yapmaz (SOL kilitlidir). tailpay ana ekranı SOL'ün dolar değerini göstermek için cüzdanda SOL varsa wrapped SOL fiyatını ayrı bir `/cg/prices` çağrısıyla alır; bu, ana ekran her açıldığında bir ek çağrıdır.
 - Mock veri yalnızca `EXPO_PUBLIC_USE_MOCKS=true` iken kullanılır ve `dataSource: 'mock'` olarak işaretlenir; mock fiyat canlı ödemeye hiçbir zaman geçmez.
 
 ### Ödeme maliyeti hesabı

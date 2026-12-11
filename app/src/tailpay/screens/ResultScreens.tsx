@@ -22,12 +22,12 @@ import {
 } from '../components/Layout'
 import { SlotHousing, SlotUpperLip } from '../components/Slot'
 import { Txt } from '../components/Txt'
-import { COIN_DEFS, type CoinId } from '../data/coins'
+import type { CoinId } from '../data/coins'
 import { CONFIG } from '../data/mock'
 import { formatBalance, formatFixed, formatUsd, formatUsdc, splitDecimalParts } from '../lib/format'
 import type { ScreenProps } from '../navigation/types'
 import { solscanTxUrl } from '../services/payments'
-import { ledgerOrderFor, useAppState } from '../state/AppState'
+import { coinOf, useAppState } from '../state/AppState'
 import { usePayment } from '../state/usePayment'
 import { useTheme } from '../theme/ThemeProvider'
 import { PracticeMark } from './ConfirmScreen'
@@ -40,7 +40,7 @@ function useHeroParts() {
 /** A static card resting under the slot (Failed / Practice result). */
 function RestingCard({ coinId, subline }: { coinId: CoinId; subline: string }) {
   const { state } = useAppState()
-  const def = COIN_DEFS[coinId]
+  const def = coinOf(state, coinId)
   return (
     <View style={{ marginTop: 22 }}>
       <SlotHousing />
@@ -49,8 +49,8 @@ function RestingCard({ coinId, subline }: { coinId: CoinId; subline: string }) {
           coinId={coinId}
           height={196}
           name={def.name}
-          fiat={formatUsd(state.usds[coinId])}
-          figure={formatBalance(coinId, state.balances[coinId])}
+          fiat={formatUsd(state.usds[coinId] ?? 0)}
+          figure={formatBalance(def, state.balances[coinId] ?? 0)}
           subline={subline}
         />
       </View>
@@ -65,8 +65,8 @@ export function NoCoinScreen({ navigation }: ScreenProps<'NoCoin'>) {
   const t = useTheme()
   const { state } = useAppState()
   const { request, parts } = useHeroParts()
-  const held = ledgerOrderFor(state.walletVariant)
-    .filter((k) => COIN_DEFS[k].spendable && state.balances[k] > 0)
+  const held = state.ledgerOrder
+    .filter((k) => coinOf(state, k).spendable && state.balances[k] > 0)
     .sort((a, b) => state.usds[b] - state.usds[a])
     .slice(0, 2)
   const largest = held[0] ? state.usds[held[0]] : 0
@@ -89,8 +89,8 @@ export function NoCoinScreen({ navigation }: ScreenProps<'NoCoin'>) {
             <CoinRow
               key={k}
               coinId={k}
-              title={COIN_DEFS[k].name}
-              qty={formatBalance(k, state.balances[k])}
+              title={coinOf(state, k).name}
+              qty={formatBalance(coinOf(state, k), state.balances[k])}
               note={'Short by ' + formatUsd(Math.max(0, request.amount - state.usds[k]))}
               right={formatUsd(state.usds[k])}
               style={{ minHeight: 60 }}
@@ -100,9 +100,9 @@ export function NoCoinScreen({ navigation }: ScreenProps<'NoCoin'>) {
             <CoinRow
               coinId="sol"
               title="SOL"
-              qty={formatBalance('sol', state.balances.sol)}
-              note={COIN_DEFS.sol.note}
-              right={formatUsd(state.usds.sol)}
+              qty={formatBalance(coinOf(state, 'sol'), state.balances.sol ?? 0)}
+              note={coinOf(state, 'sol').note}
+              right={formatUsd(state.usds.sol ?? 0)}
               muted
               style={{ alignItems: 'flex-start' }}
             />

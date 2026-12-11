@@ -7,10 +7,14 @@ import { Tab, Toggle } from '../components/Controls'
 import { Credit, PageTitle, Screen, TopBar } from '../components/Layout'
 import { Txt } from '../components/Txt'
 import { useToast } from '../components/Toast'
-import { CONFIG, WALLET_ADDR_FULL } from '../data/mock'
+import { resolveMaxLiveUsdcCap } from '@/src/payment/paymentFlow'
+import { useWallet } from '@/src/wallet'
+import { CONFIG } from '../data/mock'
 import { shortAddress } from '../lib/format'
 import type { ScreenProps } from '../navigation/types'
+import { LIVE_WALLET } from '../services/useLiveWallet'
 import { useAppState, type Appearance } from '../state/AppState'
+import { usePracticeMode } from '../state/practice'
 import { useTheme } from '../theme/ThemeProvider'
 
 const APPEARANCES: { id: Appearance; label: string }[] = [
@@ -19,15 +23,38 @@ const APPEARANCES: { id: Appearance; label: string }[] = [
   { id: 'dark', label: 'Dark' },
 ]
 
+/** The live payment cap (EXPO_PUBLIC_MAX_LIVE_USDC); practice payments have no cap. */
+function liveCapText(): string {
+  try {
+    return resolveMaxLiveUsdcCap().capUsdc + ' USDC'
+  } catch {
+    return 'Not set'
+  }
+}
+
 export function SettingsScreen({ navigation }: ScreenProps<'Settings'>) {
   const t = useTheme()
   const insets = useSafeAreaInsets()
   const toast = useToast()
   const { state, dispatch } = useAppState()
+  const [practice, setPractice] = usePracticeMode()
+  const wallet = useWallet()
 
   const copy = async () => {
-    await Clipboard.setStringAsync(WALLET_ADDR_FULL)
+    await Clipboard.setStringAsync(state.walletAddress)
     toast('Address copied')
+  }
+
+  const disconnect = async () => {
+    if (LIVE_WALLET) {
+      try {
+        await wallet.disconnect()
+      } catch {
+        toast('Could not disconnect the wallet')
+        return
+      }
+    }
+    dispatch({ type: 'disconnect' })
   }
 
   const section = [styles.section, { borderBottomColor: t.hairline }]
@@ -66,11 +93,7 @@ export function SettingsScreen({ navigation }: ScreenProps<'Settings'>) {
                 Try payments without sending real money.
               </Txt>
             </View>
-            <Toggle
-              label="Practice mode"
-              value={state.practiceMode}
-              onChange={() => dispatch({ type: 'togglePractice' })}
-            />
+            <Toggle label="Practice mode" value={practice} onChange={() => setPractice(!practice)} />
           </View>
         </View>
 
@@ -81,11 +104,11 @@ export function SettingsScreen({ navigation }: ScreenProps<'Settings'>) {
                 Payment limit
               </Txt>
               <Txt size={14} muted lh={1.35} style={{ marginTop: 3 }}>
-                Maximum per payment, read only
+                Maximum per real payment, read only
               </Txt>
             </View>
             <Txt size={16} weight={600}>
-              {CONFIG.paymentLimitUsdc} USDC
+              {liveCapText()}
             </Txt>
           </View>
         </View>
@@ -97,13 +120,13 @@ export function SettingsScreen({ navigation }: ScreenProps<'Settings'>) {
                 Connected wallet
               </Txt>
               <Txt size={14} muted lh={1.35} style={{ marginTop: 3 }}>
-                {shortAddress(WALLET_ADDR_FULL)}
+                {shortAddress(state.walletAddress)}
               </Txt>
             </View>
             <TextLink label="Copy" onPress={copy} />
           </View>
           <View style={{ marginTop: 12 }}>
-            <SecondaryButton label="Disconnect" onPress={() => dispatch({ type: 'disconnect' })} />
+            <SecondaryButton label="Disconnect" onPress={disconnect} />
           </View>
           {__DEV__ ? (
             <View style={{ marginTop: 16, alignItems: 'flex-start' }}>

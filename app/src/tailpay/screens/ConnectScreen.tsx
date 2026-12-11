@@ -1,15 +1,39 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
+import { formatWalletError, useWallet } from '@/src/wallet'
 import { PrimaryButton } from '../components/Buttons'
 import { CoinCard } from '../components/CoinCard'
 import { Credit, Footer, Screen, TopBar } from '../components/Layout'
+import { useToast } from '../components/Toast'
 import { Txt } from '../components/Txt'
+import { LIVE_WALLET } from '../services/useLiveWallet'
 import { useAppState } from '../state/AppState'
 
 const CARD = { width: 248, height: 162, padding: { top: 15, h: 16, bottom: 15 } }
 
 export function ConnectScreen() {
   const { dispatch } = useAppState()
+  const { connect } = useWallet()
+  const toast = useToast()
+  const [connecting, setConnecting] = useState(false)
+
+  // Opens the wallet over Mobile Wallet Adapter. Mock mode just marks the demo wallet connected.
+  const onConnect = async () => {
+    if (!LIVE_WALLET) {
+      dispatch({ type: 'connect' })
+      return
+    }
+    if (connecting) return
+    setConnecting(true)
+    try {
+      await connect()
+    } catch (error) {
+      toast(formatWalletError(error))
+    } finally {
+      setConnecting(false)
+    }
+  }
+
   return (
     <Screen scroll>
       <TopBar>
@@ -59,8 +83,11 @@ export function ConnectScreen() {
       </View>
 
       <Footer centered style={{ paddingTop: 24 }}>
-        {/* Wire Solana Mobile Wallet Adapter here; the mock simply marks the wallet as connected. */}
-        <PrimaryButton label="Connect wallet" onPress={() => dispatch({ type: 'connect' })} />
+        <PrimaryButton
+          label={connecting ? 'Opening wallet…' : 'Connect wallet'}
+          disabled={connecting}
+          onPress={onConnect}
+        />
         <Credit>Shops always receive exact USDC</Credit>
       </Footer>
     </Screen>

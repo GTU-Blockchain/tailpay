@@ -18,7 +18,7 @@ import { Txt } from '../components/Txt'
 import { formatBalance, splitDecimalParts } from '../lib/format'
 import type { ScreenProps } from '../navigation/types'
 import type { Quote } from '../services/payments'
-import { useAppState } from '../state/AppState'
+import { coinOf, useAppState } from '../state/AppState'
 import { usePayment } from '../state/usePayment'
 
 /** Prototype geometry was tuned for a 294px card; everything scales from that. */
@@ -123,7 +123,7 @@ export function ChooseScreen({ navigation }: ScreenProps<'Choose'>) {
             {selected.contextLine}
           </Txt>
           <Txt size={14} muted lh={1.3} style={{ marginTop: 2 }}>
-            You have {formatBalance(selected.coinId, state.balances[selected.coinId])} {selected.name}
+            You have {formatBalance(coinOf(state, selected.coinId), state.balances[selected.coinId])} {selected.name}
           </Txt>
         </View>
         <TextLink label="All coins" onPress={() => navigation.navigate('AllCoins')} />

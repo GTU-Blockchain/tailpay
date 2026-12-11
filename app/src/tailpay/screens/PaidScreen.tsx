@@ -5,11 +5,10 @@ import { PrimaryButton } from '../components/Buttons'
 import { CoinCard } from '../components/CoinCard'
 import { Footer, Hero, HeroAmount, Line, Lines, Screen, TopBar } from '../components/Layout'
 import { SlotHousing, SlotThroatShadow, SlotUpperLip } from '../components/Slot'
-import { COIN_DEFS } from '../data/coins'
 import { formatBalance, formatUsd, formatUsdc, splitDecimalParts } from '../lib/format'
 import { lerp, useProgress } from '../lib/useProgress'
 import type { ScreenProps } from '../navigation/types'
-import { useAppState } from '../state/AppState'
+import { coinOf, useAppState } from '../state/AppState'
 
 const START_Y = -234
 
@@ -36,8 +35,8 @@ export function PaidScreen({ navigation, route }: ScreenProps<'Paid'>) {
   const p = useProgress(animate, { delay: 160, duration: 740 })
 
   if (!r) return null
-  const def = COIN_DEFS[r.coinId]
-  const balStr = formatBalance(r.coinId, lerp(r.fromBalance, r.toBalance, p))
+  const def = coinOf(state, r.coinId)
+  const balStr = formatBalance(def, lerp(r.fromBalance, r.toBalance, p))
   const fiat = formatUsd(lerp(r.fromUsd, r.toUsd, p))
   const parts = splitDecimalParts(r.amountUsdc)
   const showChange = r.hasChange && r.changeUsdcStr !== '0.00 USDC'

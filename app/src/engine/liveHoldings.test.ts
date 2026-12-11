@@ -154,8 +154,20 @@ describe('fetchLiveWalletData', () => {
     const data = await fetchLiveWalletData(client, OWNER, NOW_MS)
 
     expect(data.holdings.map((h) => [h.mint, h.uiBalance])).toEqual([[MOCK_MINTS.WIF, 1.5]])
+    expect(data.usdcBalance).toBe(2)
     expect(getPools).toHaveBeenCalledWith([MOCK_MINTS.WIF])
     expect(getPrices).toHaveBeenCalledWith([MOCK_MINTS.WIF])
+  })
+
+  it('passes the CoinGecko logo URL through when there is one', async () => {
+    const { client } = makeClient({
+      accounts: [tokenAccount(MOCK_MINTS.WIF, '1000000', 6)],
+      pools: { [MOCK_MINTS.WIF]: poolData(MOCK_MINTS.WIF, { imageUrl: 'https://example.com/wif.png' }) },
+    })
+
+    const data = await fetchLiveWalletData(client, OWNER, NOW_MS)
+
+    expect(data.holdings[0].imageUrl).toBe('https://example.com/wif.png')
   })
 
   it('keeps tokens unknown to CoinGecko with a shortened label and no market data', async () => {
@@ -190,7 +202,7 @@ describe('fetchLiveWalletData', () => {
 
     const data = await fetchLiveWalletData(client, OWNER, NOW_MS)
 
-    expect(data).toEqual({ holdings: [], marketByMint: {} })
+    expect(data).toEqual({ holdings: [], marketByMint: {}, usdcBalance: 0 })
     expect(getPools).not.toHaveBeenCalled()
     expect(getPrices).not.toHaveBeenCalled()
   })

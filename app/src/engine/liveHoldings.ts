@@ -19,6 +19,8 @@ const MS_PER_DAY = 86_400_000
 export interface LiveWalletData {
   holdings: WalletTokenHolding[]
   marketByMint: Record<string, TokenMarketSnapshot>
+  /** USDC balance in UI units. USDC is kept out of `holdings` (it is the payment currency). */
+  usdcBalance?: number
 }
 
 interface ParsedTokenAccount {
@@ -177,7 +179,9 @@ export async function fetchLiveWalletData(
     readSplTokenAccounts(client, owner),
   ])
 
-  const splTokens = aggregateByMint(tokenAccounts).filter((token) => token.mint !== USDC_MINT)
+  const aggregated = aggregateByMint(tokenAccounts)
+  const usdc = aggregated.find((token) => token.mint === USDC_MINT)
+  const splTokens = aggregated.filter((token) => token.mint !== USDC_MINT)
   const mints = splTokens.map((token) => token.mint)
   const { pools, prices } = mints.length > 0 ? await fetchCoinGeckoData(client, mints) : { pools: {}, prices: {} }
 
@@ -204,11 +208,12 @@ export async function fetchLiveWalletData(
       name: pool?.name ?? shortenMint(token.mint),
       symbol: pool?.symbol ?? shortenMint(token.mint),
       uiBalance: baseUnitsToUi(token.amount, token.decimals),
+      ...(pool?.imageUrl ? { imageUrl: pool.imageUrl } : {}),
     })
     if (pool || prices[token.mint]) {
       marketByMint[token.mint] = toMarketSnapshot(pool, prices[token.mint], nowMs)
     }
   }
 
-  return { holdings, marketByMint }
+  return { holdings, marketByMint, usdcBalance: usdc ? baseUnitsToUi(usdc.amount, usdc.decimals) : 0 }
 }

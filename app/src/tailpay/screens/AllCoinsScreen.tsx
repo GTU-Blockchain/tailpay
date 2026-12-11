@@ -4,10 +4,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { BackButton } from '../components/Buttons'
 import { CoinRow, SolDividerRow } from '../components/Controls'
 import { Credit, PageTitle, TopBar } from '../components/Layout'
-import { COIN_DEFS } from '../data/coins'
 import { formatBalance, formatUsd, formatUsdc } from '../lib/format'
 import type { ScreenProps } from '../navigation/types'
-import { useAppState } from '../state/AppState'
+import { coinOf, useAppState } from '../state/AppState'
 import { usePayment } from '../state/usePayment'
 import { useTheme } from '../theme/ThemeProvider'
 
@@ -37,7 +36,7 @@ export function AllCoinsScreen({ navigation }: ScreenProps<'AllCoins'>) {
               note={q.listRisk}
               noteStrong={q.riskHigh}
               right={q.payUsdStr}
-              rightSub={isSel ? 'Selected' : 'Have ' + formatBalance(q.coinId, state.balances[q.coinId])}
+              rightSub={isSel ? 'Selected' : 'Have ' + formatBalance(coinOf(state, q.coinId), state.balances[q.coinId])}
               rightSubStrong={isSel}
               style={{ minHeight: 60, paddingVertical: 8 }}
               onPress={() => {
@@ -51,9 +50,9 @@ export function AllCoinsScreen({ navigation }: ScreenProps<'AllCoins'>) {
           <CoinRow
             coinId="sol"
             title="SOL"
-            qty={formatBalance('sol', state.balances.sol)}
-            note={COIN_DEFS.sol.note}
-            right={formatUsd(state.usds.sol)}
+            qty={formatBalance(coinOf(state, 'sol'), state.balances.sol ?? 0)}
+            note={coinOf(state, 'sol').note}
+            right={formatUsd(state.usds.sol ?? 0)}
             muted
             style={{ alignItems: 'flex-start', paddingTop: 8 }}
           />

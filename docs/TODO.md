@@ -46,13 +46,13 @@ Görevi alan yanına adını yazar, bitince kutuyu işaretler. Teslim: **15 Aral
 - [x] Gerekirse iki işlemli yedek — **Uğur**
 
 ## Arayüz ve Para iste
-- [ ] Ekran akışı taslağı ve tasarım sistemi (ekran iskeleti mock veriyle hazır; tasarım eksik) — **Nazan**
-- [ ] Token kartları — **Nazan**
+- [ ] Ekran akışı taslağı ve tasarım sistemi (tailpay arayüzü `app/src/tailpay` altına eklendi (#29) ve bağlı cüzdanın verisini gösteriyor (#30); ödeme akışı, Para iste ve eski iskelet ekranların kaldırılması kaldı) — **Nazan**
+- [ ] Token kartları (kartlar canlı bakiye, CoinGecko logosu ve mint'e göre renkle çalışıyor (#30); ödeme ekranındaki kart dizisi gerçek tekliflere bağlanacak) — **Nazan**
 - [ ] Öde ekranı ve onay ekranı — **Uğur + Nazan**
 - [ ] Para iste: tutar → CoinGecko kuru → Solana Pay QR — **Nazan**
 - [ ] `findReference` ile "Ödendi" ekranı — **Nazan**
 - [ ] Genesis Token ve SKR (olmalı) — **Nazan**
-- [ ] Cila: ikon, boş/yükleniyor/hata durumları, CoinGecko atfı — **Nazan**
+- [ ] Cila: ikon, boş/yükleniyor/hata durumları, CoinGecko atfı (ana ekranın yükleniyor/hata durumu eklendi (#30); Paid, Sending, Failed ve "No coin" ekranlarına atıf eklenecek) — **Nazan**
 
 ## README, video ve teslim
 - [ ] README zorunlu bölümleri: kurulum, `.env.example`, "How CoinGecko API is used", "How Solana Mobile is used", test ortamı — **Nazan**

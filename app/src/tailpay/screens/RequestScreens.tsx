@@ -22,7 +22,7 @@ import {
 import { QrCode } from '../components/QrCode'
 import { Txt } from '../components/Txt'
 import { useToast } from '../components/Toast'
-import { RATES, WALLET_ADDR_FULL, type FiatCode } from '../data/mock'
+import { RATES, type FiatCode } from '../data/mock'
 import { formatFixed, formatUsd, splitDecimalParts } from '../lib/format'
 import { buildSolanaPayUrl } from '../lib/solanaPay'
 import type { ScreenProps } from '../navigation/types'
@@ -147,7 +147,7 @@ export function RequestCodeScreen({ navigation }: ScreenProps<'RequestCode'>) {
   const usdc = requestUsdc(state.fiatInput, rate.perUsdc) || 4.9
   const parts = splitDecimalParts(usdc)
   const fiat = splitDecimalParts(parseFloat(state.fiatInput) || 0)
-  const url = buildSolanaPayUrl(WALLET_ADDR_FULL, usdc)
+  const url = buildSolanaPayUrl(state.walletAddress, usdc)
   const [copied, setCopied] = useState(false)
 
   const copy = async () => {
@@ -226,7 +226,7 @@ export function RequestReceivedScreen({ navigation, route }: ScreenProps<'Reques
   const parts = splitDecimalParts(usdc)
   const fiat = splitDecimalParts(parseFloat(state.fiatInput) || 0)
   const [time] = useState(nowLabel)
-  const bal = state.balances.usdc
+  const bal = state.balances.usdc ?? 0
 
   return (
     <Screen scroll>

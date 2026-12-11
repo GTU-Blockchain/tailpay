@@ -6,7 +6,7 @@
  * transaction confirmation, and fiat rates (CoinGecko). The UI only depends on
  * these signatures.
  */
-import { COIN_DEFS, REFERENCE_AMOUNT_USDC, type CoinId } from '../data/coins'
+import { REFERENCE_AMOUNT_USDC, type CoinDef, type CoinId } from '../data/coins'
 import { RATES, type FiatCode } from '../data/mock'
 import { formatBalance, formatFixed, formatUsd, formatUsdc } from '../lib/format'
 import type { PaymentRequest } from '../lib/solanaPay'
@@ -38,14 +38,18 @@ function roundTo(n: number, decimals: number): number {
 }
 
 /** Builds quotes for every coin the wallet holds enough of, cheapest first. */
-export function buildQuotes(request: PaymentRequest, balances: Partial<Record<CoinId, number>>): Quote[] {
+export function buildQuotes(
+  request: PaymentRequest,
+  balances: Partial<Record<CoinId, number>>,
+  coins: Record<CoinId, CoinDef>,
+): Quote[] {
   const ratio = request.amount / REFERENCE_AMOUNT_USDC
   const quotes: Quote[] = []
 
   for (const coinId of PRIORITY) {
-    const def = COIN_DEFS[coinId]
+    const def = coins[coinId]
     const held = balances[coinId] ?? 0
-    if (!def.spendable || !def.quote || held <= 0) continue
+    if (!def || !def.spendable || !def.quote || held <= 0) continue
 
     const payAmount = coinId === 'usdc' ? request.amount : roundTo(def.quote.payAmount * ratio, def.decimals)
     if (payAmount > held) continue
@@ -56,7 +60,7 @@ export function buildQuotes(request: PaymentRequest, balances: Partial<Record<Co
       coinId,
       name: def.name,
       payAmount,
-      payAmountStr: coinId === 'usdc' ? formatFixed(payAmount, 2) : formatBalance(coinId, payAmount),
+      payAmountStr: coinId === 'usdc' ? formatFixed(payAmount, 2) : formatBalance(def, payAmount),
       payUsd,
       payUsdStr: formatUsd(payUsd),
       swapCost: formatUsd(roundTo(def.quote.swapCostUsd * ratio, 2)),
@@ -88,11 +92,12 @@ export function buildQuotes(request: PaymentRequest, balances: Partial<Record<Co
 export function streamQuotes(
   request: PaymentRequest,
   balances: Partial<Record<CoinId, number>>,
+  coins: Record<CoinId, CoinDef>,
   onProgress: (arrived: number, total: number) => void,
   onDone: (quotes: Quote[]) => void,
   stepMs = 420,
 ): () => void {
-  const quotes = buildQuotes(request, balances)
+  const quotes = buildQuotes(request, balances, coins)
   const total = Math.max(quotes.length, 1)
   const timers: ReturnType<typeof setTimeout>[] = []
   for (let i = 1; i <= quotes.length; i++) {

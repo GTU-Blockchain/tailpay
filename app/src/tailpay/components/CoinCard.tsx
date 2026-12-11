@@ -1,8 +1,9 @@
 import React from 'react'
 import { Image, StyleSheet, View, type DimensionValue, type StyleProp, type ViewStyle } from 'react-native'
 import Animated from 'react-native-reanimated'
-import { COIN_DEFS, COIN_LOGOS, type CoinId } from '../data/coins'
+import type { CoinId } from '../data/coins'
 import { figureLengthClass } from '../lib/format'
+import { coinOf, useAppState } from '../state/AppState'
 import { useTheme } from '../theme/ThemeProvider'
 import { paletteFor } from '../theme/tokens'
 import { Txt } from './Txt'
@@ -59,7 +60,8 @@ export function CoinCard({
   children,
 }: CoinCardProps) {
   const t = useTheme()
-  const pal = paletteFor(coinId)
+  const { state } = useAppState()
+  const pal = paletteFor(coinOf(state, coinId))
   const cls = figureLengthClass((figure ?? '').length)
   const figSize = cls === 'xlong' ? 19 : cls === 'long' ? 24 : figureSize
   const unitSize = cls === 'xlong' ? 14 : 16
@@ -138,9 +140,10 @@ export function CoinCard({
 }
 
 export function CardArtwork({ coinId, art }: { coinId: CoinId; art?: ArtGeometry }) {
-  const def = COIN_DEFS[coinId]
-  const pal = paletteFor(coinId)
-  const logo = COIN_LOGOS[coinId]
+  const { state } = useAppState()
+  const def = coinOf(state, coinId)
+  const pal = paletteFor(def)
+  const logo = def.logo
 
   if (def.noLogo || !logo) {
     return (

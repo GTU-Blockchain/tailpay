@@ -13,6 +13,7 @@ import type { CoinId } from '../data/coins'
 import type { ScreenProps } from '../navigation/types'
 import { buildQuotes } from '../services/payments'
 import { useAppState, type WalletVariant } from '../state/AppState'
+import { usePracticeMode } from '../state/practice'
 import { DEMO_REQUEST } from '../state/usePayment'
 import { useTheme } from '../theme/ThemeProvider'
 
@@ -22,11 +23,13 @@ export function DevGalleryScreen({ navigation }: ScreenProps<'DevGallery'>) {
   const t = useTheme()
   const insets = useSafeAreaInsets()
   const { state, dispatch } = useAppState()
+  const [, setPractice] = usePracticeMode()
 
   const seedPayment = (coinId: CoinId = 'bonk', practice = false) => {
-    dispatch({ type: 'setPractice', on: practice })
+    // Practice mode is the real simulate-only setting: the gallery may turn it on, never off.
+    if (practice) setPractice(true)
     dispatch({ type: 'setRequest', request: DEMO_REQUEST })
-    dispatch({ type: 'setQuotes', quotes: buildQuotes(DEMO_REQUEST, state.balances) })
+    dispatch({ type: 'setQuotes', quotes: buildQuotes(DEMO_REQUEST, state.balances, state.coins) })
     dispatch({ type: 'selectCoin', coinId })
   }
   const wallet = (variant: WalletVariant) => {
@@ -51,7 +54,7 @@ export function DevGalleryScreen({ navigation }: ScreenProps<'DevGallery'>) {
           label: 'Ödendi',
           run: () => {
             seedPayment()
-            const q = buildQuotes(DEMO_REQUEST, state.balances).find((x) => x.coinId === 'bonk')
+            const q = buildQuotes(DEMO_REQUEST, state.balances, state.coins).find((x) => x.coinId === 'bonk')
             if (q) dispatch({ type: 'completePayment', quote: q })
             navigation.navigate('Paid', { animate: true })
           },

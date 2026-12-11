@@ -31,14 +31,14 @@ To pay with Solana Pay, you need enough of the exact token the merchant asks for
 
 CoinGecko data drives the recommendation. The app calls CoinGecko only through our proxy, so the API key never ships in the APK.
 
-| What we need                      | CoinGecko endpoint                                                        | Used for                                                     | Proxy cache |
-| --------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------ | ----------- |
-| Fresh token prices                | `GET /onchain/simple/networks/solana/token_price/{addresses}`             | Cost of the payment in each token                            | 10 s        |
-| Pools, liquidity, volume, listing | `GET /onchain/networks/solana/tokens/multi/{addresses}?include=top_pools` | Token name/symbol, risk label, filtering out illiquid tokens | 3 min       |
-| Fiat rates                        | `GET /simple/price?ids=usd-coin&vs_currencies=usd,eur,try`                | Request Money: USD / EUR / TRY → USDC                        | 5 min       |
+| What we need                      | CoinGecko endpoint                                                        | Used for                                                          | Proxy cache |
+| --------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------- | ----------- |
+| Fresh token prices                | `GET /onchain/simple/networks/solana/token_price/{addresses}`             | Cost of the payment in each token, wallet value on Home           | 10 s        |
+| Pools, liquidity, volume, listing | `GET /onchain/networks/solana/tokens/multi/{addresses}?include=top_pools` | Token name/symbol/logo, risk label, filtering out illiquid tokens | 3 min       |
+| Fiat rates                        | `GET /simple/price?ids=usd-coin&vs_currencies=usd,eur,try`                | Request Money: USD / EUR / TRY → USDC                             | 5 min       |
 
 - **Onchain endpoints on purpose:** Long-tail tokens are often missing from the classic `/simple/token_price` index, but they have onchain pools. The onchain endpoints cover them.
-- **Batching:** Wallet tokens are sent in groups of up to 30 addresses per call, so one wallet scan costs a few calls, not one per token.
+- **Batching:** Wallet tokens are sent in groups of up to 30 addresses per call, so one wallet scan costs a few calls, not one per token. SOL's value on Home comes from one extra price call for wrapped SOL.
 - **Payment cost:** `net cost = tokens sold (from the Jupiter quote) × CoinGecko price − USDC change returned`. The app sells 2% more than needed so the payment is always covered, and raises this in 1% steps (up to 5 times) if the quote still falls short; the extra comes back as USDC, so it is subtracted.
 - **Risk label:** Set by CoinGecko pool data (liquidity, 24h price change, and whether the token is listed on CoinGecko) and by the payment cost: more than 3% over the payment amount is yellow, more than 10% is red. 24h volume is shown as a reason but does not change the label.
 - **Attribution:** Every screen that shows CoinGecko data shows "Data by CoinGecko".
