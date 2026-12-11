@@ -52,7 +52,7 @@ Görevi alan yanına adını yazar, bitince kutuyu işaretler. Teslim: **15 Aral
 - [x] Para iste: tutar → CoinGecko kuru → Solana Pay QR (tailpay'de canlı kur, yedek kur yok; QR'da yeni `reference`) — **Nazan**
 - [ ] `findReference` ile "Ödendi" ekranı (`src/solanaPay/findReference.ts` ve tailpay'in kod ekranı hazır, testleri var; gerçek bir ödemeyle deneme kaldı) — **Nazan**
 - [ ] Genesis Token ve SKR (olmalı) — **Nazan**
-- [ ] Cila: ikon, boş/yükleniyor/hata durumları, CoinGecko atfı (ana ekranın yükleniyor/hata durumu eklendi (#30); CoinGecko verisi gösteren bütün ekranlarda dokunulabilir atıf var; ikon kaldı) — **Nazan**
+- [x] Cila: ikon, boş/yükleniyor/hata durumları, CoinGecko atfı (ana ekranın yükleniyor/hata durumu eklendi (#30); CoinGecko verisi gösteren bütün ekranlarda dokunulabilir atıf var; uygulama ikonu, açılış ekranı ve logo eklendi, kaynak dosyalar `assets/brand/`) — **Nazan**
 
 ## README, video ve teslim
 - [ ] README zorunlu bölümleri: kurulum, `.env.example`, "How CoinGecko API is used", "How Solana Mobile is used", test ortamı — **Nazan**
