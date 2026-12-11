@@ -27,8 +27,9 @@ export type RootStackParamList = {
   OverLimit: undefined
   PracticeResult: undefined
   RequestAmount: undefined
-  RequestCode: undefined
-  RequestReceived: { usdc: number; from: string }
+  /** `usdc`: the amount fixed on the Amount screen, so the code asks for exactly what was shown. */
+  RequestCode: { usdc?: number } | undefined
+  RequestReceived: { usdc: number; from: string; signature?: string }
   RateUnavailable: undefined
   DevGallery: undefined
 }

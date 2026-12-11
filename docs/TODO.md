@@ -46,11 +46,11 @@ Görevi alan yanına adını yazar, bitince kutuyu işaretler. Teslim: **15 Aral
 - [x] Gerekirse iki işlemli yedek — **Uğur**
 
 ## Arayüz ve Para iste
-- [ ] Ekran akışı taslağı ve tasarım sistemi (tailpay arayüzü `app/src/tailpay` altına eklendi (#29), bağlı cüzdanın verisini gösteriyor (#30) ve ödeme akışına bağlandı; Para iste ve eski iskelet ekranların kaldırılması kaldı) — **Nazan**
+- [ ] Ekran akışı taslağı ve tasarım sistemi (tailpay arayüzü `app/src/tailpay` altına eklendi (#29), bağlı cüzdanın verisini gösteriyor (#30), ödeme akışına (#31) ve Para iste'ye bağlandı; eski iskelet ekranların kaldırılması kaldı) — **Nazan**
 - [x] Token kartları (kartlar canlı bakiye, CoinGecko logosu ve mint'e göre renkle çalışıyor (#30); ödeme ekranındaki kart dizisi gerçek Jupiter tekliflerinden geliyor) — **Nazan**
 - [ ] Öde ekranı ve onay ekranı (tailpay'in Confirm ve Sending ekranları `executeConfirmPayment` akışına bağlandı; cihazda deneme kaldı) — **Uğur + Nazan**
-- [ ] Para iste: tutar → CoinGecko kuru → Solana Pay QR — **Nazan**
-- [ ] `findReference` ile "Ödendi" ekranı — **Nazan**
+- [x] Para iste: tutar → CoinGecko kuru → Solana Pay QR (tailpay'de canlı kur, yedek kur yok; QR'da yeni `reference`) — **Nazan**
+- [ ] `findReference` ile "Ödendi" ekranı (`src/solanaPay/findReference.ts` ve tailpay'in kod ekranı hazır, testleri var; gerçek bir ödemeyle deneme kaldı) — **Nazan**
 - [ ] Genesis Token ve SKR (olmalı) — **Nazan**
 - [ ] Cila: ikon, boş/yükleniyor/hata durumları, CoinGecko atfı (ana ekranın yükleniyor/hata durumu eklendi (#30); CoinGecko verisi gösteren bütün ekranlarda dokunulabilir atıf var; ikon kaldı) — **Nazan**
 
