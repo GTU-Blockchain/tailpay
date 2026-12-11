@@ -21,7 +21,7 @@ To pay with Solana Pay, you need enough of the exact token the merchant asks for
 
 ## Screenshots
 
-> Screenshots will be added after the UI design work is finished.
+> Screenshots will be added after the app is tried on a device.
 
 ## Demo
 
@@ -118,7 +118,7 @@ The default payment amount is about $0.10, and the app starts in simulate-only m
 | One-transaction swap + exact USDC payment, one signature | Done (tested on mainnet)                  |
 | Request Money QR with CoinGecko fiat rates               | Done                                      |
 | "Paid" detection with `findReference`                    | Done (not yet tested with a real payment) |
-| UI design                                                | In progress                               |
+| UI design (tailpay)                                      | Done                                      |
 | Split payment across up to 3 tokens                      | Planned                                   |
 | Genesis Token / SKR perks                                | Planned                                   |
 

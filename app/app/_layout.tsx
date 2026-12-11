@@ -12,6 +12,7 @@ export default function RootLayout() {
         <PayFlowProvider>
           <Stack>
             <Stack.Screen name="index" options={{ headerShown: false }} />
+            <Stack.Screen name="legacy" options={{ title: 'Old screens' }} />
             <Stack.Screen name="pay/index" options={{ title: 'Pay' }} />
             <Stack.Screen name="pay/scan" options={{ title: 'Scan QR' }} />
             <Stack.Screen name="pay/tokens" options={{ title: 'Choose Token' }} />
