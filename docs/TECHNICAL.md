@@ -119,6 +119,23 @@ Kurallar:
 
 Önbellek süreleri öneridir `[Açık]`. Proje kendi CoinGecko key'ini kullanır; önbellek dakikalık çağrı sınırı için gereklidir.
 
+### CoinGecko çağrı bütçesi
+
+11 Aralık 2026'da ölçüldü: `app/src/tailpay/services/coingeckoBudget.test.ts` ekranların gerçek veri fonksiyonlarını (`loadLiveWallet`, `fetchLiveQuotes`, `fetchLiveRate`) çağrıları sayan sahte bir proxy ile çalıştırır; kod değişip sayı artarsa CI'da test kırılır. `n` = cüzdandaki USDC dışı SPL token sayısı (USDC CoinGecko'ya hiç gönderilmez).
+
+| Ekran | Uygulama → proxy çağrısı | Ne zaman |
+|---|---|---|
+| Ana ekran | `⌈n/30⌉` × `/cg/pools` + `⌈n/30⌉` × `/cg/prices` + cüzdanda SOL varsa 1 × `/cg/prices` (wrapped SOL) | Ana ekran her odaklandığında |
+| Teklifler (Quoting) | `⌈n/30⌉` × `/cg/pools` + `⌈n/30⌉` × `/cg/prices` | Her ödemede bir kez; Jupiter teklifleri CoinGecko çağrısı yapmaz |
+| Onay, gönderim, sonuç | 0 | |
+| Para iste (tutar) | 1 × `/cg/fiat` | Ekran açılışında ve para birimi değişince |
+
+Cüzdanda hiç SPL token ve SOL yoksa ana ekran CoinGecko'yu çağırmaz. 30 token'a kadar bir cüzdanla (test cüzdanı gibi) bir ödeme turu: ana ekran 3 + teklifler 2 + ödeme sonrası ana ekrana dönüş 3 = **uygulamadan proxy'ye 8 çağrı**.
+
+Proxy bunların bir kısmını önbellekten karşılar (anahtar = sıralı adres listesi): havuz verisi 3 dk, fiyat 10 sn, fiat 5 dk. Ana ekrandan 3 dk içinde teklife geçilirse `/cg/pools` önbellekten gelir; fiyat çoğu zaman 10 sn'yi aştığı için yeniden alınır. Böylece bir ödeme turu CoinGecko'ya en fazla 8, tipik olarak ~5–6 çağrı harcar (ana ekran 3, teklif fiyatı 1, dönüşte fiyat 1–2). Vercel'de önbellek her sunucu örneğinde ayrı tutulduğu için örnekler arası paylaşım yoktur; üst sınır 8'dir. Para iste her 5 dk'da en fazla 1 CoinGecko çağrısı harcar (üç para birimi tek anahtarda).
+
+Analyst planının dakikalık ve aylık sınırı bu tabloyla karşılaştırılmadı; plan sınırları CoinGecko panelinden doğrulanmalı `[Açık]`.
+
 ## Güvenlik
 
 - API key'ler yalnızca proxy'nin ortam değişkenlerinde durur; APK'da ve repoda key yoktur.
@@ -202,4 +219,4 @@ Fark formülü: `diffBps = ((buildOut - orderOut) / orderOut) * 10000` (pozitif 
 - **Long-tail token ödeme testi:** Düşük likiditeli gerçek token'ların kaçı tek işlemde ödenebiliyor.
 - **Gerçek cüzdanla ilk ödeme testi:** Emülatörde Phantom + MWA ile 0,10 $ mainnet ödemesi, `findReference` ile doğrulama.
 - **Jupiter teklif karşılaştırması:** `/build` ile `/order` arasındaki fiyat farkı.
-- **CoinGecko çağrı bütçesi ölçümü:** Bir ödeme ekranının kaç çağrı harcadığı.
+- **CoinGecko çağrı bütçesi ölçümü:** Yapıldı, "CoinGecko çağrı bütçesi" bölümü.
