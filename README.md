@@ -22,7 +22,7 @@ To pay with Solana Pay, you need enough of the exact token the merchant asks for
 - **All or nothing:** The swap and the USDC transfer are in the same transaction. If the swap does not produce enough USDC, the whole transaction fails and nothing is paid. If a swap cannot fit into one transaction even with the simplest route, the app offers a two-transaction fallback. It is not atomic, so the app explains the risk and asks for an extra confirmation first.
 - **USDC you already hold:** If the wallet has enough USDC, paying with it directly is always on offer, with no swap. If it has some but not enough, and no single coin can pay, the USDC pays what it can and one coin is swapped for the rest, in the same single transaction: all or nothing.
 - **Two or three coins together:** If no single coin can make the payment, the app finds the cheapest two that can, for example 27% POPCAT + 73% BONK, or three when no two are enough, and shows why. This takes one transaction per coin with one approval: each swaps a coin, and the last one also pays. The app says what happens if a later step fails: the merchant is not paid, and you keep the USDC and the coins not swapped yet.
-- **Safety:** SOL (needed for fees) and SKR are locked and never recommended. Before you sign, the recipient and amount from the QR code are shown for you to check.
+- **Safety:** SOL (needed for fees) is locked and never recommended. SKR, the Seeker's own token, is locked too until you turn on **Settings → Pay with SKR**, so it is never spent by accident. Before you sign, the recipient and amount from the QR code are shown for you to check.
 - **Activity:** Each payment is listed with a Solscan link. The list is stored only on the phone, per wallet address.
 - **Request money:** Enter an amount in USD, EUR or TRY. The app converts it to USDC with the CoinGecko rate and shows a Solana Pay QR code. The app watches for the payment by its `reference` and shows it when it arrives.
 
@@ -129,7 +129,8 @@ The default payment amount is about $0.10, and the app starts in simulate-only m
 | UI design                                                | Done                                      |
 | Split payment across 2 or 3 tokens                       | Built, not yet tried with a real payment  |
 | Pay from USDC, or USDC + one coin                        | Built, not yet tried with a real payment  |
-| Genesis Token / SKR perks                                | Planned                                   |
+| Pay with SKR (opt-in in Settings)                        | Built, not yet tried with a real payment  |
+| Genesis Token perks                                      | Not planned                               |
 
 ## Known limitations
 

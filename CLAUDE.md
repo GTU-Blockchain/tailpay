@@ -35,7 +35,7 @@ docs/     TECHNICAL.md, TODO.md, proxy API sözleşmesi
 - Ödeme tek işlem (istisnalar: iki işlemli yedek ve 2 token'lı bölünmüş ödeme, ikisi de açık uyarı ve onayla): talimat sırası `docs/TECHNICAL.md` → "Talimat sırası" tablosu. Sırayı değiştirme.
 - Jupiter: Swap V2 `/build`, ExactIn. `/order` kullanılmaz (özel talimat eklenemiyor).
 - İşlem 1232 baytı aşarsa `maxAccounts` 64 → 40 → 30 → 20.
-- Kilitli token'lar (SOL, SKR vb.) önerilmez.
+- Kilitli token'lar (SOL, wSOL) önerilmez. SKR de kilitlidir; yalnızca kullanıcı Ayarlar'da "Pay with SKR"ı açarsa harcanabilir (`setSkrSpendable`).
 - Öneri gerekçesi her zaman ekranda; karar kullanıcıda.
 - CoinGecko verisi gösterilen her ekranda CoinGecko atfı.
 - İmzadan önce alıcı ve tutar QR'daki değerle karşılaştırılıp gösterilir.

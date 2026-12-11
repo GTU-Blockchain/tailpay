@@ -15,6 +15,7 @@ import { TailpayStack } from './navigation/RootNavigator'
 import { ActivityLog } from './services/useActivityLog'
 import { LIVE_WALLET } from './services/useLiveWallet'
 import { AppearanceSync, useSavedAppearance } from './state/appearanceStore'
+import { useSkrChoiceLoaded } from './state/skrStore'
 import { AppStateProvider, liveInitialState, type Appearance } from './state/AppState'
 import { ExitContext, LegacyContext } from './state/exit'
 import { fontAssets } from './theme/fonts'
@@ -38,7 +39,9 @@ export function TailpayRoot({ startConnected = true, onExit, onOpenLegacy, appea
   const [fontsLoaded, fontError] = useFonts(fontAssets)
   // Read before the first frame, so the app never flashes the other mode.
   const savedAppearance = useSavedAppearance(appearance)
-  if ((!fontsLoaded && !fontError) || savedAppearance === undefined) return null
+  // Before any quote, so a coin the user unlocked is never left out (or a locked one let in).
+  const skrChoiceLoaded = useSkrChoiceLoaded()
+  if ((!fontsLoaded && !fontError) || savedAppearance === undefined || !skrChoiceLoaded) return null
 
   return (
     <GestureHandlerRootView style={styles.root}>

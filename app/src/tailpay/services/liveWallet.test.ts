@@ -83,7 +83,7 @@ describe('buildLiveWallet', () => {
   })
 
   it('keeps locked coins out of payments', () => {
-    expect(wallet.coins[SKR_MINT]).toMatchObject({ note: 'Not used for payments', spendable: false })
+    expect(wallet.coins[SKR_MINT]).toMatchObject({ note: 'Off for payments, see Settings', spendable: false })
   })
 
   it('orders spendable coins by value, then locked coins, with SOL last', () => {

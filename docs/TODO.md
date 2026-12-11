@@ -51,7 +51,7 @@ Görevi alan yanına adını yazar, bitince kutuyu işaretler. Teslim: **15 Aral
 - [ ] Öde ekranı ve onay ekranı (tailpay'in Confirm ve Sending ekranları `executeConfirmPayment` akışına bağlandı; cihazda deneme kaldı) — **Uğur + Nazan**
 - [x] Para iste: tutar → CoinGecko kuru → Solana Pay QR (tailpay'de canlı kur, yedek kur yok; QR'da yeni `reference`) — **Nazan**
 - [ ] `findReference` ile "Ödendi" ekranı (`src/solanaPay/findReference.ts` ve tailpay'in kod ekranı hazır, testleri var; gerçek bir ödemeyle deneme kaldı) — **Nazan**
-- [ ] Genesis Token ve SKR (olmalı) — **Nazan**
+- [ ] SKR ile ödeme (Ayarlar'da açılır; kod ve testler hazır, gerçek ödeme kaldı) — **Uğur**. Genesis Token yapılmayacak: tailpay'in ücreti olmadığı için verilecek gerçek bir ayrıcalık yok ve Token-2022 kapsam dışı.
 - [x] Cila: ikon, boş/yükleniyor/hata durumları, CoinGecko atfı (ana ekranın yükleniyor/hata durumu eklendi (#30); CoinGecko verisi gösteren bütün ekranlarda dokunulabilir atıf var; uygulama ikonu, açılış ekranı ve logo eklendi, kaynak dosyalar `assets/brand/`) — **Nazan**
 
 ## README, video ve teslim
