@@ -1,14 +1,26 @@
 import type { ImageSourcePropType } from 'react-native'
+import { NATIVE_SOL_MINT, USDC_MINT } from '@/src/engine/constants'
 
-export type CoinId = 'usdc' | 'bonk' | 'jup' | 'popcat' | 'samo' | 'drift' | 'sol'
+/**
+ * A coin's id inside tailpay. USDC and native SOL are always 'usdc' and 'sol'; coins with
+ * bundled artwork keep their short id ('bonk', 'jup', ...); any other coin uses its mint address.
+ */
+export type CoinId = string
 
 export interface CoinDef {
   id: CoinId
+  /** Mint address (`SOL` for native SOL). */
+  mint: string
   name: string
-  /** Starting balance in coin units (mock wallet). */
+  /** Balance in coin units. */
   balance: number
-  /** Starting balance in USD (mock wallet). */
+  /** Balance in USD. */
   usd: number
+  /** CoinGecko price in USD; `null` when CoinGecko has no price for this coin. */
+  priceUsd?: number | null
+  /** Logo: bundled artwork or a remote image. */
+  logo?: ImageSourcePropType
+  /** Decimals shown in the UI (not the on-chain mint decimals). */
   decimals: number
   /** Show whole numbers without decimals (e.g. 42 JUP instead of 42.00). */
   trimInt?: boolean
@@ -37,7 +49,7 @@ export interface CoinDef {
   liquidityText: string
 }
 
-export const COIN_LOGOS: Partial<Record<CoinId, ImageSourcePropType>> = {
+export const COIN_LOGOS: Record<string, ImageSourcePropType> = {
   usdc: require('../../../assets/coins/usdc.png'),
   bonk: require('../../../assets/coins/bonk.png'),
   jup: require('../../../assets/coins/jup.png'),
@@ -46,9 +58,12 @@ export const COIN_LOGOS: Partial<Record<CoinId, ImageSourcePropType>> = {
   sol: require('../../../assets/coins/sol.png'),
 }
 
-export const COIN_DEFS: Record<CoinId, CoinDef> = {
+/** The demo wallet's coins (mock mode and the development gallery). */
+export const COIN_DEFS: Record<string, CoinDef> = {
   usdc: {
     id: 'usdc',
+    mint: USDC_MINT,
+    logo: COIN_LOGOS.usdc,
     name: 'USDC',
     balance: 14.5,
     usd: 14.5,
@@ -67,6 +82,8 @@ export const COIN_DEFS: Record<CoinId, CoinDef> = {
   },
   bonk: {
     id: 'bonk',
+    mint: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263',
+    logo: COIN_LOGOS.bonk,
     name: 'BONK',
     balance: 1450000,
     usd: 31.9,
@@ -85,6 +102,8 @@ export const COIN_DEFS: Record<CoinId, CoinDef> = {
   },
   jup: {
     id: 'jup',
+    mint: 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN',
+    logo: COIN_LOGOS.jup,
     name: 'JUP',
     balance: 42,
     usd: 35.28,
@@ -104,6 +123,8 @@ export const COIN_DEFS: Record<CoinId, CoinDef> = {
   },
   popcat: {
     id: 'popcat',
+    mint: '7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr',
+    logo: COIN_LOGOS.popcat,
     name: 'POPCAT',
     balance: 18.5,
     usd: 7.77,
@@ -123,6 +144,8 @@ export const COIN_DEFS: Record<CoinId, CoinDef> = {
   },
   samo: {
     id: 'samo',
+    mint: '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU',
+    logo: COIN_LOGOS.samo,
     name: 'SAMO',
     balance: 9200,
     usd: 12.88,
@@ -141,6 +164,7 @@ export const COIN_DEFS: Record<CoinId, CoinDef> = {
   },
   drift: {
     id: 'drift',
+    mint: 'DriFtupJYLTosbwoN8koMbEYSx54aFAVLddWsbksjwg7',
     name: 'DRIFT',
     balance: 18.4,
     usd: 9.57,
@@ -161,6 +185,8 @@ export const COIN_DEFS: Record<CoinId, CoinDef> = {
   },
   sol: {
     id: 'sol',
+    mint: NATIVE_SOL_MINT,
+    logo: COIN_LOGOS.sol,
     name: 'SOL',
     balance: 0.185,
     usd: 31.08,
@@ -182,3 +208,10 @@ export const NOLOGO_LEDGER_ORDER: CoinId[] = ['jup', 'bonk', 'usdc', 'drift', 'p
 
 /** Reference request used by the quote ratios above. */
 export const REFERENCE_AMOUNT_USDC = 4.5
+
+/** Mint → short id for coins with bundled artwork, so a live BONK looks like the demo BONK. */
+export const KNOWN_COIN_IDS: Record<string, CoinId> = Object.fromEntries(
+  Object.values(COIN_DEFS)
+    .filter((def) => COIN_LOGOS[def.id])
+    .map((def) => [def.mint, def.id]),
+)

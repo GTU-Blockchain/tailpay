@@ -4,20 +4,19 @@ import { BackButton } from '../components/Buttons'
 import { CoinCard } from '../components/CoinCard'
 import { Credit, Footer, Hero, HeroAmount, Line, Lines, Screen, TopBar } from '../components/Layout'
 import { Txt } from '../components/Txt'
-import { COIN_DEFS } from '../data/coins'
 import { formatBalance, formatUsd, splitDecimalParts } from '../lib/format'
 import type { ScreenProps } from '../navigation/types'
-import { useAppState } from '../state/AppState'
+import { coinOf, useAppState } from '../state/AppState'
 import { useTheme } from '../theme/ThemeProvider'
 
 export function CoinDetailScreen({ navigation, route }: ScreenProps<'CoinDetail'>) {
   const t = useTheme()
   const { state } = useAppState()
-  const def = COIN_DEFS[route.params.coinId]
+  const def = coinOf(state, route.params.coinId)
   const usd = state.usds[def.id] ?? def.usd
   const bal = state.balances[def.id] ?? def.balance
   const parts = splitDecimalParts(usd)
-  const balStr = formatBalance(def.id, bal)
+  const balStr = formatBalance(def, bal)
 
   return (
     <Screen scroll>

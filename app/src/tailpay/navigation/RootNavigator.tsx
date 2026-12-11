@@ -31,7 +31,7 @@ import {
 import { ScanScreen } from '../screens/ScanScreen'
 import { SendingScreen } from '../screens/SendingScreen'
 import { SettingsScreen } from '../screens/SettingsScreen'
-import { useAppState } from '../state/AppState'
+import { useTailpayConnected } from '../services/useLiveWallet'
 import { useTheme } from '../theme/ThemeProvider'
 import type { RootStackParamList } from './types'
 
@@ -59,7 +59,7 @@ export function RootNavigator() {
  */
 export function TailpayStack() {
   const t = useTheme()
-  const { state } = useAppState()
+  const connected = useTailpayConnected()
 
   return (
     <>
@@ -72,7 +72,7 @@ export function TailpayStack() {
           contentStyle: { backgroundColor: t.bg },
         }}
       >
-        {!state.connected ? (
+        {!connected ? (
           <Stack.Screen name="Connect" component={ConnectScreen} />
         ) : (
           <>

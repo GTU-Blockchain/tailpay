@@ -1,4 +1,4 @@
-import { COIN_DEFS, type CoinId } from '../data/coins'
+import type { CoinDef } from '../data/coins'
 
 function groupInt(n: number): string {
   const s = Math.trunc(Math.abs(n)).toString()
@@ -14,9 +14,9 @@ export function formatFixed(n: number, decimals: number): string {
   return sign + groupInt(Number(intPart)) + (frac ? '.' + frac : '')
 }
 
-export function formatBalance(coinId: CoinId, amount: number): string {
-  const def = COIN_DEFS[coinId]
-  if (!def) return String(amount)
+type BalanceFormat = Pick<CoinDef, 'decimals' | 'trimInt' | 'trimTrailing'>
+
+export function formatBalance(def: BalanceFormat, amount: number): string {
   if (def.decimals === 0) return groupInt(Math.round(amount))
   if (def.trimInt && Math.abs(amount - Math.round(amount)) < 0.001) {
     return groupInt(Math.round(amount))

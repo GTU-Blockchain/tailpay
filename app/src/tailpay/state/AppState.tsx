@@ -1,13 +1,17 @@
 import React, { createContext, useContext, useMemo, useReducer, type ReactNode } from 'react'
-import { COIN_DEFS, LEDGER_ORDER, NOLOGO_LEDGER_ORDER, type CoinId } from '../data/coins'
-import { DEFAULT_ACTIVITY, type ActivityItem, type FiatCode } from '../data/mock'
+import { COIN_DEFS, LEDGER_ORDER, NOLOGO_LEDGER_ORDER, type CoinDef, type CoinId } from '../data/coins'
+import { DEFAULT_ACTIVITY, WALLET_ADDR_FULL, type ActivityItem, type FiatCode } from '../data/mock'
 import { formatUsdc } from '../lib/format'
 import type { PaymentRequest } from '../lib/solanaPay'
+import type { LiveWallet } from '../services/liveWallet'
 import type { Quote } from '../services/payments'
 
 export type Appearance = 'system' | 'light' | 'dark'
 export type WalletVariant = 'standard' | 'large' | 'nologo' | 'empty'
 type CoinMap = Record<CoinId, number>
+/** Where the wallet shown in tailpay comes from: the built-in demo wallet or the connected wallet. */
+export type WalletSource = 'demo' | 'live'
+export type WalletStatus = 'loading' | 'ready' | 'error'
 
 export interface Receipt {
   coinId: CoinId
@@ -40,11 +44,18 @@ export interface HomeRoll {
 export interface AppState {
   connected: boolean
   walletVariant: WalletVariant
+  walletSource: WalletSource
+  walletStatus: WalletStatus
+  walletError: string | null
+  walletAddress: string
+  /** Every coin tailpay knows about, by id. */
+  coins: Record<CoinId, CoinDef>
+  /** Home ledger order. */
+  ledgerOrder: CoinId[]
   balances: CoinMap
   usds: CoinMap
   activity: ActivityItem[]
   lastPaymentText: string
-  practiceMode: boolean
   appearance: Appearance
   request: PaymentRequest | null
   quotes: Quote[]
@@ -55,10 +66,15 @@ export interface AppState {
   fiatInput: string
 }
 
-function walletFor(variant: WalletVariant): { balances: CoinMap; usds: CoinMap } {
+type WalletFields = Pick<
+  AppState,
+  'walletSource' | 'walletStatus' | 'walletError' | 'walletAddress' | 'coins' | 'ledgerOrder' | 'balances' | 'usds'
+>
+
+function walletFor(variant: WalletVariant): WalletFields {
   const balances = {} as CoinMap
   const usds = {} as CoinMap
-  ;(Object.keys(COIN_DEFS) as CoinId[]).forEach((k) => {
+  Object.keys(COIN_DEFS).forEach((k) => {
     balances[k] = variant === 'empty' ? 0 : COIN_DEFS[k].balance
     usds[k] = variant === 'empty' ? 0 : COIN_DEFS[k].usd
   })
@@ -72,23 +88,68 @@ function walletFor(variant: WalletVariant): { balances: CoinMap; usds: CoinMap }
     balances.drift = 0
     usds.drift = 0
   }
-  return { balances, usds }
+  return {
+    walletSource: 'demo',
+    walletStatus: 'ready',
+    walletError: null,
+    walletAddress: WALLET_ADDR_FULL,
+    coins: COIN_DEFS,
+    ledgerOrder: variant === 'nologo' ? NOLOGO_LEDGER_ORDER : LEDGER_ORDER,
+    balances,
+    usds,
+  }
 }
 
-export function ledgerOrderFor(variant: WalletVariant): CoinId[] {
-  return variant === 'nologo' ? NOLOGO_LEDGER_ORDER : LEDGER_ORDER
+/** A connected wallet whose balances have not loaded yet. */
+function liveWalletPending(address = ''): WalletFields {
+  return {
+    walletSource: 'live',
+    walletStatus: 'loading',
+    walletError: null,
+    walletAddress: address,
+    coins: {},
+    ledgerOrder: [],
+    balances: {},
+    usds: {},
+  }
 }
 
-export function totalUsd(state: Pick<AppState, 'usds' | 'walletVariant'>, usds: CoinMap = state.usds): number {
+export function totalUsd(state: Pick<AppState, 'usds' | 'ledgerOrder'>, usds: CoinMap = state.usds): number {
   let sum = 0
-  ledgerOrderFor(state.walletVariant).forEach((k) => {
+  state.ledgerOrder.forEach((k) => {
     sum += usds[k] || 0
   })
   return Number(sum.toFixed(2))
 }
 
 export function isWalletEmpty(state: AppState): boolean {
-  return ledgerOrderFor(state.walletVariant).every((k) => (state.balances[k] || 0) <= 0)
+  return state.ledgerOrder.every((k) => (state.balances[k] || 0) <= 0)
+}
+
+/** A coin tailpay can show even when it is not in the wallet (e.g. after it was spent to zero). */
+function unknownCoin(id: CoinId): CoinDef {
+  return {
+    id,
+    mint: id,
+    name: id.length > 12 ? id.slice(0, 4) + '…' + id.slice(-4) : id,
+    balance: 0,
+    usd: 0,
+    priceUsd: null,
+    decimals: 2,
+    trimTrailing: true,
+    spendable: false,
+    noLogo: true,
+    imgScale: 1,
+    artOpacity: 1,
+    priceStr: '—',
+    change24h: '—',
+    liquidityText: 'No market data for this coin.',
+  }
+}
+
+/** Looks up a coin: the wallet's coins first, then the demo coins (used for artwork). */
+export function coinOf(state: Pick<AppState, 'coins'>, id: CoinId): CoinDef {
+  return state.coins[id] ?? COIN_DEFS[id] ?? unknownCoin(id)
 }
 
 const initialState: AppState = {
@@ -97,7 +158,6 @@ const initialState: AppState = {
   ...walletFor('standard'),
   activity: DEFAULT_ACTIVITY,
   lastPaymentText: 'Kronotrop Coffee, yesterday, 4.50 USDC',
-  practiceMode: false,
   appearance: 'system',
   request: null,
   quotes: [],
@@ -112,8 +172,9 @@ type Action =
   | { type: 'connect' }
   | { type: 'disconnect' }
   | { type: 'setAppearance'; appearance: Appearance }
-  | { type: 'togglePractice' }
-  | { type: 'setPractice'; on: boolean }
+  | { type: 'setLiveAddress'; address: string }
+  | { type: 'loadLiveWallet'; wallet: LiveWallet }
+  | { type: 'walletError'; message: string }
   | { type: 'setRequest'; request: PaymentRequest }
   | { type: 'setQuotes'; quotes: Quote[] }
   | { type: 'selectCoin'; coinId: CoinId }
@@ -128,13 +189,28 @@ function reducer(state: AppState, action: Action): AppState {
     case 'connect':
       return { ...state, connected: true }
     case 'disconnect':
-      return { ...initialState, appearance: state.appearance }
+      return state.walletSource === 'live'
+        ? { ...initialState, ...liveInitialState(), appearance: state.appearance }
+        : { ...initialState, appearance: state.appearance }
     case 'setAppearance':
       return { ...state, appearance: action.appearance }
-    case 'togglePractice':
-      return { ...state, practiceMode: !state.practiceMode }
-    case 'setPractice':
-      return { ...state, practiceMode: action.on }
+    case 'setLiveAddress':
+      // A different wallet: drop everything that belonged to the previous one.
+      if (state.walletSource === 'live' && state.walletAddress === action.address) return state
+      return { ...state, ...liveWalletPending(action.address), activity: [], lastPaymentText: 'No payments yet' }
+    case 'loadLiveWallet':
+      if (action.wallet.address !== state.walletAddress) return state
+      return {
+        ...state,
+        walletStatus: 'ready',
+        walletError: null,
+        coins: action.wallet.coins,
+        ledgerOrder: action.wallet.order,
+        balances: action.wallet.balances,
+        usds: action.wallet.usds,
+      }
+    case 'walletError':
+      return { ...state, walletStatus: 'error', walletError: action.message }
     case 'setRequest':
       return { ...state, request: action.request, quotes: [] }
     case 'setQuotes': {
@@ -152,7 +228,7 @@ function reducer(state: AppState, action: Action): AppState {
       const q = action.quote
       const req = state.request
       if (!req) return state
-      const def = COIN_DEFS[q.coinId]
+      const def = coinOf(state, q.coinId)
       const balances = { ...state.balances }
       const usds = { ...state.usds }
       const oldTotal = totalUsd(state)
@@ -165,7 +241,7 @@ function reducer(state: AppState, action: Action): AppState {
       usds[q.coinId] = newUsd
       let usdcChanged = false
       if (q.changeUsdc > 0 && q.coinId !== 'usdc') {
-        balances.usdc = Number((balances.usdc + q.changeUsdc).toFixed(2))
+        balances.usdc = Number(((balances.usdc ?? 0) + q.changeUsdc).toFixed(2))
         usds.usdc = balances.usdc
         usdcChanged = true
       }
@@ -223,7 +299,7 @@ function reducer(state: AppState, action: Action): AppState {
       const balances = { ...state.balances }
       const usds = { ...state.usds }
       const oldTotal = totalUsd(state)
-      const oldU = balances.usdc
+      const oldU = balances.usdc ?? 0
       balances.usdc = Number((oldU + action.usdc).toFixed(2))
       usds.usdc = balances.usdc
       const next = { ...state, balances, usds }
@@ -284,6 +360,11 @@ function reducer(state: AppState, action: Action): AppState {
 interface Ctx {
   state: AppState
   dispatch: React.Dispatch<Action>
+}
+
+/** Starting state when tailpay shows the connected wallet instead of the demo wallet. */
+export function liveInitialState(): Partial<AppState> {
+  return { ...liveWalletPending(), activity: [], lastPaymentText: 'No payments yet' }
 }
 
 const AppStateContext = createContext<Ctx | null>(null)

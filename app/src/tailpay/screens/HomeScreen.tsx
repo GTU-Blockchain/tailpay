@@ -1,17 +1,18 @@
 import React, { useCallback, useState } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { useFocusEffect } from '@react-navigation/native'
-import { BackButton, PrimaryButton, QuietButton, TopBarAction } from '../components/Buttons'
+import { BackButton, PrimaryButton, QuietButton, SecondaryButton, TopBarAction } from '../components/Buttons'
 import { useTailpayExit } from '../state/exit'
 import { CoinRow } from '../components/Controls'
 import { RightChevron } from '../components/Icons'
-import { Credit, Footer, Hero, HeroAmount, Screen, TopBar } from '../components/Layout'
+import { BodyCopy, Credit, Footer, Hero, HeroAmount, Screen, SectionTitle, TopBar } from '../components/Layout'
 import { Txt } from '../components/Txt'
-import { COIN_DEFS, type CoinId } from '../data/coins'
+import type { CoinId } from '../data/coins'
 import { formatBalance, formatUsd, splitDecimalParts } from '../lib/format'
 import { lerp, useProgress } from '../lib/useProgress'
 import type { ScreenProps } from '../navigation/types'
-import { isWalletEmpty, ledgerOrderFor, totalUsd, useAppState, type HomeRoll } from '../state/AppState'
+import { useLiveWallet } from '../services/useLiveWallet'
+import { coinOf, isWalletEmpty, totalUsd, useAppState, type HomeRoll } from '../state/AppState'
 import { useTheme } from '../theme/ThemeProvider'
 import { EmptyWalletView } from './EmptyWalletScreen'
 
@@ -20,6 +21,7 @@ export function HomeScreen({ navigation }: ScreenProps<'Home'>) {
   const { state, dispatch } = useAppState()
   const [roll, setRoll] = useState<HomeRoll | null>(null)
   const onExit = useTailpayExit()
+  const { reload } = useLiveWallet()
 
   // Pick up a pending balance roll (after a payment or a received payment) when Home regains focus.
   useFocusEffect(
@@ -31,6 +33,27 @@ export function HomeScreen({ navigation }: ScreenProps<'Home'>) {
     }, [state.pendingHomeRoll, dispatch]),
   )
   const p = useProgress(roll != null, { delay: 80, duration: 740, key: roll })
+
+  // Connected wallet still loading, or it failed before anything loaded: no balances to show yet.
+  if (state.walletSource === 'live' && state.walletStatus !== 'ready' && state.ledgerOrder.length === 0) {
+    const failed = state.walletStatus === 'error'
+    return (
+      <Screen scroll>
+        <TopBar>
+          {onExit ? <BackButton label="Close" onPress={onExit} /> : null}
+          <TopBarAction label="Settings" onPress={() => navigation.navigate('Settings')} />
+        </TopBar>
+        <Hero label="Your balance">
+          <HeroAmount prefix="$" whole="0" cents="00" />
+        </Hero>
+        <View style={[styles.status, { borderTopColor: t.hairline }]}>
+          <SectionTitle>{failed ? 'Could not load your coins' : 'Loading your coins…'}</SectionTitle>
+          <BodyCopy>{failed ? state.walletError : 'Reading your wallet and CoinGecko prices.'}</BodyCopy>
+          {failed ? <SecondaryButton label="Try again" onPress={reload} style={{ marginTop: 16 }} /> : null}
+        </View>
+      </Screen>
+    )
+  }
 
   if (isWalletEmpty(state)) {
     return (
@@ -56,9 +79,7 @@ export function HomeScreen({ navigation }: ScreenProps<'Home'>) {
     total = lerp(roll.fromTotal, roll.toTotal, p)
   }
   const parts = splitDecimalParts(total)
-  const order = ledgerOrderFor(state.walletVariant).filter(
-    (k) => state.balances[k] > 0 || k === 'sol' || k === roll?.coinId,
-  )
+  const order = state.ledgerOrder.filter((k) => state.balances[k] > 0 || k === 'sol' || k === roll?.coinId)
 
   const openCoin = (coinId: CoinId) => navigation.navigate('CoinDetail', { coinId })
 
@@ -74,9 +95,9 @@ export function HomeScreen({ navigation }: ScreenProps<'Home'>) {
 
       <View style={styles.ledger}>
         {order.map((coinId) => {
-          const def = COIN_DEFS[coinId]
-          const qty = formatBalance(coinId, balances[coinId])
-          const val = formatUsd(usds[coinId])
+          const def = coinOf(state, coinId)
+          const qty = formatBalance(def, balances[coinId])
+          const val = def.priceUsd === null && balances[coinId] > 0 ? 'No price' : formatUsd(usds[coinId])
           return (
             <CoinRow
               key={coinId}
@@ -124,6 +145,7 @@ export function HomeScreen({ navigation }: ScreenProps<'Home'>) {
 
 const styles = StyleSheet.create({
   ledger: { marginTop: 28, paddingHorizontal: 20, gap: 4 },
+  status: { marginTop: 32, marginHorizontal: 20, paddingTop: 24, borderTopWidth: 1 },
   solRow: { marginTop: 14, alignItems: 'flex-start', paddingTop: 8 },
   lastPay: {
     marginTop: 16,

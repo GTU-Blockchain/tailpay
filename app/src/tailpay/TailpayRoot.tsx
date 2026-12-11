@@ -12,13 +12,17 @@ import { useFonts } from 'expo-font'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { ToastProvider } from './components/Toast'
 import { TailpayStack } from './navigation/RootNavigator'
-import { AppStateProvider, type Appearance } from './state/AppState'
+import { LIVE_WALLET } from './services/useLiveWallet'
+import { AppStateProvider, liveInitialState, type Appearance } from './state/AppState'
 import { ExitContext } from './state/exit'
 import { fontAssets } from './theme/fonts'
 import { ThemeProvider } from './theme/ThemeProvider'
 
 export interface TailpayRootProps {
-  /** Skip the "Connect wallet" screen when the host app already has a wallet session. Default true. */
+  /**
+   * Mock mode only: skip the "Connect wallet" screen. Default true. With a live wallet the
+   * Connect screen shows whenever no wallet is connected.
+   */
   startConnected?: boolean
   /** Called by the back button on tailpay's Home screen to leave tailpay. */
   onExit?: () => void
@@ -32,7 +36,9 @@ export function TailpayRoot({ startConnected = true, onExit, appearance = 'syste
   return (
     <GestureHandlerRootView style={styles.root}>
       <ExitContext.Provider value={onExit}>
-        <AppStateProvider initial={{ connected: startConnected, appearance }}>
+        <AppStateProvider
+          initial={{ connected: startConnected, appearance, ...(LIVE_WALLET ? liveInitialState() : {}) }}
+        >
           <ThemeProvider>
             <ToastProvider>
               <TailpayStack />

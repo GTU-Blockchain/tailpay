@@ -22,7 +22,10 @@ export function QuotingScreen({ navigation, route }: ScreenProps<'Quoting'>) {
   const preview = route.params?.previewCount
 
   // Final order is cheapest first; cards *arrive* with the default pick in front.
-  const quotes = useMemo(() => buildQuotes(request, state.balances), [request, state.balances])
+  const quotes = useMemo(
+    () => buildQuotes(request, state.balances, state.coins),
+    [request, state.balances, state.coins],
+  )
   const arrival = useMemo(() => {
     const front = quotes.find((q) => q.coinId !== 'usdc' && !q.twoStep) ?? quotes[0]
     return front ? [front, ...quotes.filter((q) => q !== front)] : []
@@ -36,6 +39,7 @@ export function QuotingScreen({ navigation, route }: ScreenProps<'Quoting'>) {
     return streamQuotes(
       request,
       state.balances,
+      state.coins,
       (n) => setCount(n),
       (final) => {
         if (leaving.current) return

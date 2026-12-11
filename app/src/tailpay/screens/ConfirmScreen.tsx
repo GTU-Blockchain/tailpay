@@ -20,12 +20,12 @@ import { UpCue } from '../components/Icons'
 import { Credit, Footer, Hero, HeroAmount, Screen, TopBar } from '../components/Layout'
 import { SlotHousing, SlotThroatShadow, SlotUpperLip } from '../components/Slot'
 import { Txt } from '../components/Txt'
-import { COIN_DEFS } from '../data/coins'
 import { CONFIG } from '../data/mock'
 import { formatBalance, formatUsdc, splitDecimalParts } from '../lib/format'
 import type { ScreenProps } from '../navigation/types'
 import type { Quote } from '../services/payments'
-import { useAppState } from '../state/AppState'
+import { coinOf, useAppState } from '../state/AppState'
+import { usePracticeMode } from '../state/practice'
 import { usePayment } from '../state/usePayment'
 import { useTheme } from '../theme/ThemeProvider'
 
@@ -54,7 +54,7 @@ export function PracticeMark() {
 }
 
 export function ConfirmScreen({ navigation }: ScreenProps<'Confirm'>) {
-  const { state } = useAppState()
+  const [practice] = usePracticeMode()
   const { request, selected } = usePayment()
 
   useEffect(() => {
@@ -70,7 +70,7 @@ export function ConfirmScreen({ navigation }: ScreenProps<'Confirm'>) {
     <Screen>
       <TopBar>
         <BackButton onPress={() => navigation.goBack()} />
-        {state.practiceMode ? <PracticeMark /> : null}
+        {practice ? <PracticeMark /> : null}
       </TopBar>
       <Hero label={request.label} tone="strong" sub={request.recipientShort}>
         <HeroAmount whole={parts.whole} cents={parts.cents} unit="USDC" />
@@ -91,7 +91,7 @@ function SlotBody({ quote, navigation }: { quote: Quote; navigation: Nav }) {
   const { state } = useAppState()
   const { request } = usePayment()
   const reduceMotion = useReducedMotion()
-  const practice = state.practiceMode
+  const [practice] = usePracticeMode()
   const amountStr = formatUsdc(request.amount)
 
   const y = useSharedValue(0)
@@ -190,7 +190,7 @@ function SlotBody({ quote, navigation }: { quote: Quote; navigation: Nav }) {
     transform: [{ scaleX: withTiming(y.value <= COMMIT_THRESHOLD ? 1.012 : 1, { duration: 180 }) }],
   }))
 
-  const def = COIN_DEFS[quote.coinId]
+  const def = coinOf(state, quote.coinId)
   const remaining = Math.max(0, Number((state.balances[quote.coinId] - quote.payAmount).toFixed(def.decimals)))
   const releaseText =
     phase === 3
@@ -263,7 +263,7 @@ function SlotBody({ quote, navigation }: { quote: Quote; navigation: Nav }) {
             >
               {practice
                 ? 'Practice mode, nothing will be sent'
-                : formatBalance(quote.coinId, remaining) + ' ' + quote.name + ' left after payment'}
+                : formatBalance(def, remaining) + ' ' + quote.name + ' left after payment'}
             </Txt>
           </Animated.View>
 
@@ -292,7 +292,8 @@ function SlotBody({ quote, navigation }: { quote: Quote; navigation: Nav }) {
 
 function TwoStepBody({ quote, navigation }: { quote: Quote; navigation: Nav }) {
   const insets = useSafeAreaInsets()
-  const { state, dispatch } = useAppState()
+  const { dispatch } = useAppState()
+  const [practice] = usePracticeMode()
   const { request, quotes } = usePayment()
   const reduceMotion = useReducedMotion()
   const [status, setStatus] = useState('')
@@ -327,7 +328,7 @@ function TwoStepBody({ quote, navigation }: { quote: Quote; navigation: Nav }) {
         setStatus(`Step 2 of 2: Paying ${request.label} ${formatUsdc(request.amount)}…`)
         timers.current.push(
           setTimeout(() => {
-            if (state.practiceMode) {
+            if (practice) {
               navigation.replace('PracticeResult')
             } else {
               dispatch({ type: 'completePayment', quote })

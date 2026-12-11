@@ -14,12 +14,13 @@ export const DEMO_REQUEST: PaymentRequest = parseSolanaPayUrl(DEMO_PAY_URL)!
 export function usePayment(): { request: PaymentRequest; quotes: Quote[]; selected: Quote | undefined } {
   const { state, dispatch } = useAppState()
   const request = state.request ?? DEMO_REQUEST
-  const quotes = state.quotes.length ? state.quotes : buildQuotes(request, state.balances)
+  const quotes = state.quotes.length ? state.quotes : buildQuotes(request, state.balances, state.coins)
 
   useEffect(() => {
     if (!state.request) dispatch({ type: 'setRequest', request: DEMO_REQUEST })
-    else if (!state.quotes.length) dispatch({ type: 'setQuotes', quotes: buildQuotes(state.request, state.balances) })
-  }, [state.request, state.quotes.length, state.balances, dispatch])
+    else if (!state.quotes.length)
+      dispatch({ type: 'setQuotes', quotes: buildQuotes(state.request, state.balances, state.coins) })
+  }, [state.request, state.quotes.length, state.balances, state.coins, dispatch])
 
   const selected = quotes.find((q) => q.coinId === state.selectedCoin) ?? quotes[0]
   return { request, quotes, selected }

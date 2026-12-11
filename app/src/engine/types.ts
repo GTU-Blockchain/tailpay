@@ -69,6 +69,8 @@ export interface WalletTokenHolding {
   uiBalance: number
   /** True for native SOL pseudo-entry. */
   isNativeSol?: boolean
+  /** Token logo URL from CoinGecko, when it has one. */
+  imageUrl?: string
 }
 
 export interface TokenMarketSnapshot {

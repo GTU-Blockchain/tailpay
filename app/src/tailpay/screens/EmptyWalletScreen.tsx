@@ -5,16 +5,17 @@ import { PrimaryButton, QuietButton, TopBarAction } from '../components/Buttons'
 import { BodyCopy, Footer, Hero, HeroAmount, Screen, SectionTitle, TopBar } from '../components/Layout'
 import { Txt } from '../components/Txt'
 import { useToast } from '../components/Toast'
-import { WALLET_ADDR_FULL } from '../data/mock'
 import { shortAddress } from '../lib/format'
 import type { ScreenProps } from '../navigation/types'
+import { useAppState } from '../state/AppState'
 import { useTheme } from '../theme/ThemeProvider'
 
 export function EmptyWalletView({ onSettings, onRequest }: { onSettings: () => void; onRequest: () => void }) {
   const t = useTheme()
   const toast = useToast()
+  const { state } = useAppState()
   const copy = async () => {
-    await Clipboard.setStringAsync(WALLET_ADDR_FULL)
+    await Clipboard.setStringAsync(state.walletAddress)
     toast('Address copied')
   }
   return (
@@ -37,7 +38,7 @@ export function EmptyWalletView({ onSettings, onRequest }: { onSettings: () => v
             Your Solana address
           </Txt>
           <Txt size={16} weight={600} ls={-0.01} lh={1.3} style={{ marginTop: 3 }}>
-            {shortAddress(WALLET_ADDR_FULL)}
+            {shortAddress(state.walletAddress)}
           </Txt>
         </View>
       </View>

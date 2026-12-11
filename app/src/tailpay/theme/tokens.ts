@@ -105,6 +105,54 @@ export const cardPalettes: Record<string, CardPalette> = {
 
 export const fallbackPalette: CardPalette = cardPalettes.sol
 
-export function paletteFor(coinId: string): CardPalette {
-  return cardPalettes[coinId] ?? fallbackPalette
+/** Card colors for coins without a hand-tuned palette, picked by a hash of the mint. */
+export const CARD_COLORS = [
+  '#F26B1D', // orange
+  '#F2B82E', // yellow
+  '#4E9A4B', // grass
+  '#17523C', // green
+  '#1E8A8A', // turquoise
+  '#1D5CC9', // blue
+  '#25346B', // navy
+  '#6B4BA3', // purple
+  '#EE8780', // pink
+  '#B93236', // red
+]
+
+const DARK_INK = '#151210'
+
+function luminance(hex: string): number {
+  const n = parseInt(hex.slice(1), 16)
+  const channel = (c: number) => {
+    const v = c / 255
+    return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
+  }
+  return 0.2126 * channel((n >> 16) & 255) + 0.7152 * channel((n >> 8) & 255) + 0.0722 * channel(n & 255)
+}
+
+function contrast(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+  return (hi + 0.05) / (lo + 0.05)
+}
+
+/** A card palette for any background color: black or white text, whichever reads better. */
+export function paletteForColor(bg: string): CardPalette {
+  const dark = contrast(bg, DARK_INK) >= contrast(bg, '#FFFFFF')
+  return dark
+    ? { bg, fg: DARK_INK, sub: 'rgba(21,18,16,0.72)', bevel: 'rgba(255,255,255,0.34)' }
+    : { bg, fg: '#FFFFFF', sub: 'rgba(255,255,255,0.80)', bevel: 'rgba(255,255,255,0.20)' }
+}
+
+/** Stable card color for a mint address. */
+export function cardColorForMint(mint: string): string {
+  let hash = 0
+  for (let i = 0; i < mint.length; i++) hash = (hash * 31 + mint.charCodeAt(i)) >>> 0
+  return CARD_COLORS[hash % CARD_COLORS.length]
+}
+
+export function paletteFor(coin: { id: string; mint?: string; fallbackColor?: string }): CardPalette {
+  const tuned = cardPalettes[coin.id]
+  if (tuned) return tuned
+  if (coin.fallbackColor) return paletteForColor(coin.fallbackColor)
+  return coin.mint ? paletteForColor(cardColorForMint(coin.mint)) : fallbackPalette
 }
