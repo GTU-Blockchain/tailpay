@@ -39,7 +39,7 @@ Görevi alan yanına adını yazar, bitince kutuyu işaretler. Teslim: **15 Aral
 ## Değerlendirme motoru
 - [x] **ÖNCE BU (Uğur'un ödeme işi buna bağlı):** seçilen token'ın gerçek `decimals` ve `priceUsd` değerlerini `app/src/state/pay-flow-context.tsx`'e ekle — **Nazan**
 - [x] Ödeme maliyeti: Jupiter teklifi × CoinGecko referans fiyatı — **Nazan**
-- [ ] Referansa güven + risk etiketi (yeşil/sarı/kırmızı), kilitli token'lar (risk etiketi ve gerekçeler ödeme ekranında görünüyor, kilitli token'lar teklif listesine girmiyor; güven değeri ekranda ayrıca gösterilmiyor) — **Nazan**
+- [x] Referansa güven + risk etiketi (yeşil/sarı/kırmızı), kilitli token'lar (risk etiketi ve gerekçeler ödeme ekranında görünüyor, kilitli token'lar teklif listesine girmiyor; güven değeri ekranda ayrıca gösterilmiyor; gerekmiyor, çünkü güvenin kaynağı olan CoinGecko listelenmesi gerekçede ve risk renginde görünüyor) — **Nazan**
 - [x] Öneri: "en ucuz yol" + görünür gerekçe (tailpay'de en ucuz gerçek Jupiter teklifi öneriliyor, seçili token'ın gerekçeleri ekranda) — **Nazan**
 - [x] Yalnızca simülasyon yapan mod — **Uğur**
 - [x] Bölünmüş öneri, en fazla 3 token (tek token yetmediğinde en ucuz ikili, ikili yetmezse üçlü) — **Uğur**
@@ -55,7 +55,7 @@ Görevi alan yanına adını yazar, bitince kutuyu işaretler. Teslim: **15 Aral
 - [x] Cila: ikon, boş/yükleniyor/hata durumları, CoinGecko atfı (ana ekranın yükleniyor/hata durumu eklendi (#30); CoinGecko verisi gösteren bütün ekranlarda dokunulabilir atıf var; uygulama ikonu, açılış ekranı ve logo eklendi, kaynak dosyalar `assets/brand/`) — **Nazan**
 
 ## README, video ve teslim
-- [ ] README zorunlu bölümleri: kurulum, `.env.example`, "How CoinGecko API is used", "How Solana Mobile is used", test ortamı — **Nazan**
+- [x] README zorunlu bölümleri: kurulum, `.env.example`, "How CoinGecko API is used", "How Solana Mobile is used", test ortamı (11 Aralık 2026'da kodla karşılaştırılarak kontrol edildi, #36; ekran görüntüleri ve demo linkleri ayrı maddeler) — **Nazan**
 - [ ] README için 2–4 ekran görüntüsü ya da GIF — **Nazan**
 - [ ] README'den sıfırdan kurulum testi, APK linki — **Uğur + Nazan**
 - [ ] Phantom karşılaştırma ekran kaydı — **Uğur**
