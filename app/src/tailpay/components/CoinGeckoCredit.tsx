@@ -5,7 +5,7 @@ import { useTheme } from '../theme/ThemeProvider'
 import { Txt } from './Txt'
 
 /**
- * "Data by CoinGecko", linking to CoinGecko. Every screen that shows CoinGecko data shows it
+ * "Data by CoinGecko", linking to CoinGecko, small and centered at the bottom of the screen. Every screen that shows CoinGecko data shows it
  * (CLAUDE.md; https://brand.coingecko.com/resources/attribution-guide).
  */
 export function CoinGeckoCredit({ prefix = 'Data by' }: { prefix?: string }) {
@@ -24,10 +24,11 @@ export function CoinGeckoCredit({ prefix = 'Data by' }: { prefix?: string }) {
       hitSlop={8}
       onPress={open}
       testID="tailpay-coingecko-credit"
+      style={{ alignSelf: 'center' }}
     >
-      <Txt size={14} muted lh={1.3}>
+      <Txt size={12} muted lh={1.3} style={{ textAlign: 'center' }}>
         {prefix + ' '}
-        <Txt size={14} weight={600} lh={1.3} color={t.muted} style={{ textDecorationLine: 'underline' }}>
+        <Txt size={12} weight={600} lh={1.3} color={t.muted} style={{ textDecorationLine: 'underline' }}>
           CoinGecko
         </Txt>
       </Txt>

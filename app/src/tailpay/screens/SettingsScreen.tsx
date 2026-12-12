@@ -4,7 +4,7 @@ import * as Clipboard from 'expo-clipboard'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { BackButton, SecondaryButton, TextLink } from '../components/Buttons'
 import { Tab, Toggle } from '../components/Controls'
-import { Credit, PageTitle, Screen, TopBar } from '../components/Layout'
+import { PageTitle, Screen, TopBar } from '../components/Layout'
 import { CoinGeckoCredit } from '../components/CoinGeckoCredit'
 import { Txt } from '../components/Txt'
 import { useToast } from '../components/Toast'
@@ -62,6 +62,9 @@ export function SettingsScreen({ navigation }: ScreenProps<'Settings'>) {
     <Screen scroll>
       <TopBar>
         <BackButton onPress={() => navigation.goBack()} />
+        <Txt size={12} muted lh={1.3}>
+          Version {CONFIG.version}
+        </Txt>
       </TopBar>
       <PageTitle title="Settings" />
       <View style={styles.body}>
@@ -142,7 +145,6 @@ export function SettingsScreen({ navigation }: ScreenProps<'Settings'>) {
 
       <View style={[styles.about, { paddingBottom: 22 + insets.bottom }]}>
         <CoinGeckoCredit />
-        <Credit>Version {CONFIG.version}</Credit>
       </View>
     </Screen>
   )
@@ -157,9 +159,6 @@ const styles = StyleSheet.create({
     marginTop: 'auto',
     paddingTop: 14,
     paddingHorizontal: 20,
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    gap: 12,
+    alignItems: 'center',
   },
 })
