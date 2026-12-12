@@ -30,7 +30,27 @@ export interface ProxyClientOptions {
   useMocks?: boolean
   /** Injectable fetch implementation for tests. */
   fetchFn?: typeof fetch
+  /** A request that takes longer is aborted and counts as a network error. Default 15 s. */
+  requestTimeoutMs?: number
+  /**
+   * Waits before each retry of a request that failed to reach the proxy at all (default 0.5, 1 and
+   * 2 s). Only network errors are retried, never an answer from the proxy.
+   */
+  networkRetryDelaysMs?: readonly number[]
+  /** Injectable wait for tests. */
+  delayFn?: (ms: number) => Promise<void>
 }
+
+/** Default per-request timeout: a stalled connection must not leave a screen loading forever. */
+export const DEFAULT_REQUEST_TIMEOUT_MS = 15_000
+
+/**
+ * Default waits between retries of a request that never reached the proxy. On Android, an app that
+ * was in the background (e.g. while the wallet showed its approval) can be without network for a
+ * moment after it returns. Every proxy call is safe to repeat: reads are reads, and a signed
+ * transaction sent twice is still one transaction on-chain.
+ */
+export const DEFAULT_NETWORK_RETRY_DELAYS_MS = [500, 1_000, 2_000] as const
 
 export class ProxyApiError extends Error {
   readonly status: number
@@ -91,23 +111,47 @@ export function createProxyClient(options: ProxyClientOptions = {}): ProxyClient
   const baseUrl = (options.baseUrl ?? readEnvProxyUrl()).replace(/\/+$/, '')
   const useMocks = options.useMocks ?? readEnvUseMocks()
   const fetchFn = options.fetchFn ?? fetch
+  const timeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS
+  const retryDelays = options.networkRetryDelaysMs ?? DEFAULT_NETWORK_RETRY_DELAYS_MS
+  const delayFn = options.delayFn ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
   let nextRpcId = 1
 
-  async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
-    const url = `${baseUrl}${path}`
-    let response: Response
+  /** One attempt; a network failure or timeout becomes NETWORK_ERROR. */
+  async function fetchOnce(url: string, init?: RequestInit): Promise<Response> {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), timeoutMs)
     try {
-      response = await fetchFn(url, {
+      return await fetchFn(url, {
         ...init,
         headers: {
           Accept: 'application/json',
           ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
           ...init?.headers,
         },
+        signal: controller.signal,
       })
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Network request failed'
+      const message = controller.signal.aborted
+        ? `Request timed out after ${timeoutMs / 1000} s`
+        : error instanceof Error
+          ? error.message
+          : 'Network request failed'
       throw new ProxyApiError(0, 'NETWORK_ERROR', message)
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+    const url = `${baseUrl}${path}`
+    let response: Response | undefined
+    for (let attempt = 0; !response; attempt++) {
+      try {
+        response = await fetchOnce(url, init)
+      } catch (error) {
+        if (attempt >= retryDelays.length) throw error
+        await delayFn(retryDelays[attempt])
+      }
     }
 
     let body: unknown = null

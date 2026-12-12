@@ -19,6 +19,7 @@ import { useAppState } from '../state/AppState'
 import { DEMO_REQUEST } from '../state/usePayment'
 import { useTheme } from '../theme/ThemeProvider'
 import { fanGeom } from './ChooseScreen'
+import { userFacingError } from '../lib/errors'
 
 export function QuotingScreen({ navigation, route }: ScreenProps<'Quoting'>) {
   const t = useTheme()
@@ -95,7 +96,7 @@ export function QuotingScreen({ navigation, route }: ScreenProps<'Quoting'>) {
         navigation.replace('Choose')
       })
       .catch((error: unknown) => {
-        if (!cancelled) setFetchError(error instanceof Error ? error.message : 'Could not get prices.')
+        if (!cancelled) setFetchError(userFacingError(error, 'Could not get prices.'))
       })
     return () => {
       cancelled = true

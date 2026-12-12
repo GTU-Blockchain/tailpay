@@ -5,6 +5,7 @@ import { proxyClient } from '@/src/api/proxyClient'
 import { useWallet } from '@/src/wallet'
 import { useAppState } from '../state/AppState'
 import { loadLiveWallet } from './liveWallet'
+import { userFacingError } from '../lib/errors'
 
 /** True when tailpay shows the connected wallet; false in mock mode (EXPO_PUBLIC_USE_MOCKS=true). */
 export const LIVE_WALLET_QUERY = 'tailpay-live-wallet'
@@ -49,7 +50,7 @@ export function useLiveWallet(): { reload: () => void } {
     if (query.error) {
       dispatch({
         type: 'walletError',
-        message: query.error instanceof Error ? query.error.message : 'Could not load your coins.',
+        message: userFacingError(query.error, 'Could not load your coins.'),
       })
     }
   }, [query.error, dispatch])

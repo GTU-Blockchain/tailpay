@@ -1,5 +1,7 @@
 import { Address, Instruction } from '@solana/kit'
+import { useCallback } from 'react'
 import { SeekerWalletAccount, useSeekerWallet } from '@/components/seeker-wallet-provider'
+import { waitUntilForeground } from '@/src/wallet/foreground'
 
 export type WalletAccount = SeekerWalletAccount
 
@@ -29,7 +31,25 @@ export type WalletPublicKey = Address
  * Reuses the existing `SeekerWalletProvider` mounted in `components/app-providers.tsx`.
  */
 export function useWallet(): WalletAdapter {
-  const { account, chain, connect, disconnect, sendTransactions, signMessages, signTransactions } = useSeekerWallet()
+  const {
+    account,
+    chain,
+    connect,
+    disconnect,
+    sendTransactions,
+    signMessages,
+    signTransactions: sign,
+  } = useSeekerWallet()
+
+  // Every payment flow sends a request right after signing: let the app come back first.
+  const signTransactions = useCallback(
+    async (transactions: Uint8Array[]) => {
+      const signed = await sign(transactions)
+      await waitUntilForeground()
+      return signed
+    },
+    [sign],
+  )
 
   return {
     account,

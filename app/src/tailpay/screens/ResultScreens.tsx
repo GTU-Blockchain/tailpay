@@ -150,7 +150,14 @@ export function FailedScreen({ navigation }: ScreenProps<'Failed'>) {
       ) : null}
       <View style={{ paddingTop: 4, paddingHorizontal: 20 }}>
         <SectionTitle>Payment didn{'’'}t go through</SectionTitle>
-        <BodyCopy>{keptUsdc ? why : 'Nothing was spent except a small network fee.'}</BodyCopy>
+        <BodyCopy>
+          {keptUsdc
+            ? why
+            : // Only a transaction that reached the chain costs a fee; one stopped before sending costs nothing.
+              state.payment.signature
+              ? 'Nothing was spent except a small network fee.'
+              : 'Nothing was sent.'}
+        </BodyCopy>
         {why && !keptUsdc ? (
           <Txt size={14} muted lh={1.45} style={{ marginTop: 8 }} selectable testID="failed-reason">
             {why}
