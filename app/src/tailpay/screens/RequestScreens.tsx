@@ -3,7 +3,14 @@ import React, { useEffect, useState } from 'react'
 import { Linking, Pressable, Share, StyleSheet, View } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
 import { proxyClient } from '@/src/api/proxyClient'
-import { BackButton, ButtonRow, PrimaryButton, QuietButton, SecondaryButton } from '../components/Buttons'
+import {
+  BackButton,
+  ButtonRow,
+  PrimaryButton,
+  QuietButton,
+  SecondaryButton,
+  SettingsButton,
+} from '../components/Buttons'
 import { CoinCard } from '../components/CoinCard'
 import { Tab } from '../components/Controls'
 import { BackspaceIcon } from '../components/Icons'
@@ -97,6 +104,7 @@ export function RequestAmountScreen({ navigation }: ScreenProps<'RequestAmount'>
     <Screen>
       <TopBar>
         <BackButton onPress={() => navigation.goBack()} />
+        <SettingsButton onPress={() => navigation.navigate('Settings')} />
       </TopBar>
       <Hero label="Request payment">
         <HeroAmount

@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { KeyboardAvoidingView, Platform, StyleSheet, TextInput, View } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
-import { BackButton, PrimaryButton, SecondaryButton } from '../components/Buttons'
+import { BackButton, PrimaryButton, SecondaryButton, SettingsButton } from '../components/Buttons'
 import { ErrorCircleIcon } from '../components/Icons'
 import { Footer, PageTitle, Screen, TopBar } from '../components/Layout'
 import { Txt, txtStyle } from '../components/Txt'
@@ -46,6 +46,7 @@ export function PasteScreen({ navigation, route }: ScreenProps<'Paste'>) {
       <Screen scroll>
         <TopBar>
           <BackButton onPress={() => navigation.goBack()} />
+          <SettingsButton onPress={() => navigation.navigate('Settings')} />
         </TopBar>
         <PageTitle title="Paste a link" sub="Enter a Solana Pay link from a shop or message." />
         <View style={styles.body}>

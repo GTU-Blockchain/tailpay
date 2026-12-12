@@ -2,7 +2,7 @@ import React, { useCallback, useRef, useState, type ComponentRef } from 'react'
 import { ScrollView, View } from 'react-native'
 import { BlurTargetView } from 'expo-blur'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { BackButton, PrimaryButton, QuietButton } from '../components/Buttons'
+import { BackButton, PrimaryButton, QuietButton, SettingsButton } from '../components/Buttons'
 import { CoinRow } from '../components/Controls'
 import { BodyCopy, PageTitle, Screen, SectionTitle, TopBar } from '../components/Layout'
 import { ReceiptSheet } from '../components/ReceiptSheet'
@@ -28,8 +28,9 @@ export function ActivityScreen({ navigation }: ScreenProps<'Activity'>) {
         <Screen>
           <TopBar>
             <BackButton onPress={() => navigation.goBack()} />
+            <SettingsButton onPress={() => navigation.navigate('Settings')} />
           </TopBar>
-          <PageTitle title="Activity" />
+          <PageTitle title="Activities" />
           {items.length === 0 ? (
             <View style={{ flex: 1, paddingHorizontal: 20, paddingBottom: 20 + insets.bottom }}>
               <View style={{ marginTop: 44 }}>
