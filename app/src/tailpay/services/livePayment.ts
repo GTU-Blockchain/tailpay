@@ -19,6 +19,7 @@ import { TwoTxFallbackRequiredError, type PaymentExecutionResult, type TokenPaym
 import { formatBalance, formatUsdc, type BalanceFormat } from '../lib/format'
 import type { PaymentRequest } from '../lib/solanaPay'
 import type { Quote, SendPhase, SplitQuoteLeg } from './payments'
+import { userFacingError } from '../lib/errors'
 
 /** The live payment cap (EXPO_PUBLIC_MAX_LIVE_USDC), or null when it is set wrong. Practice has no cap. */
 export function liveCapUsdc(): string | null {
@@ -67,7 +68,7 @@ async function runUsdc(pay: () => Promise<PaymentExecutionResult>): Promise<Live
     return { kind: 'done', result: await pay() }
   } catch (error) {
     if (error instanceof PaymentFlowAbortedError) return { kind: 'aborted' }
-    return { kind: 'failed', message: error instanceof Error ? error.message : 'Payment failed' }
+    return { kind: 'failed', message: userFacingError(error, 'Payment failed') }
   }
 }
 
@@ -105,7 +106,7 @@ export async function runLivePayment(params: RunLivePaymentParams): Promise<Live
       return { kind: 'done', result }
     } catch (error) {
       if (error instanceof PaymentFlowAbortedError) return { kind: 'aborted' }
-      return { kind: 'failed', message: error instanceof Error ? error.message : 'Payment failed' }
+      return { kind: 'failed', message: userFacingError(error, 'Payment failed') }
     }
   }
   if (!quote.token) return { kind: 'failed', message: 'This payment is missing its coin. Scan the code again.' }
@@ -125,7 +126,7 @@ export async function runLivePayment(params: RunLivePaymentParams): Promise<Live
     if (!twoStep && error instanceof TwoTxFallbackRequiredError) {
       return { kind: 'twoTx', reason: error.message, lastQuote: error.lastQuote }
     }
-    return { kind: 'failed', message: error instanceof Error ? error.message : 'Payment failed' }
+    return { kind: 'failed', message: userFacingError(error, 'Payment failed') }
   }
 }
 

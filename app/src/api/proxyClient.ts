@@ -30,7 +30,35 @@ export interface ProxyClientOptions {
   useMocks?: boolean
   /** Injectable fetch implementation for tests. */
   fetchFn?: typeof fetch
+  /** A request that takes longer is aborted and counts as a network error. Default 15 s. */
+  requestTimeoutMs?: number
+  /**
+   * Waits before each retry of a request that failed to reach the proxy at all (default 0.5, 1 and
+   * 2 s). Only network errors are retried, never an answer from the proxy, and never a transaction send.
+   */
+  networkRetryDelaysMs?: readonly number[]
+  /** Injectable wait for tests. */
+  delayFn?: (ms: number) => Promise<void>
 }
+
+/** Default per-request timeout: a stalled connection must not leave a screen loading forever. */
+export const DEFAULT_REQUEST_TIMEOUT_MS = 15_000
+
+/**
+ * Default waits between retries of a request that never reached the proxy. On Android, an app that
+ * was in the background (e.g. while the wallet showed its approval) can be without network for a
+ * moment after it returns. Reads are safe to repeat; sending a transaction is not retried here
+ * (see `NO_RETRY_RPC_METHODS`).
+ */
+export const DEFAULT_NETWORK_RETRY_DELAYS_MS = [500, 1_000, 2_000] as const
+
+/**
+ * RPC calls that are never retried on a network error. `sendTransaction`: a lost answer may hide a
+ * transaction that landed, and a blind resend can come back "already processed", which looks like a
+ * rejection before sending and would offer the user a second payment. `sendAndConfirm` follows a
+ * send up by its signature instead. `getSignatureStatuses`: the confirmation loop polls again anyway.
+ */
+export const NO_RETRY_RPC_METHODS: ReadonlySet<string> = new Set(['sendTransaction', 'getSignatureStatuses'])
 
 export class ProxyApiError extends Error {
   readonly status: number
@@ -91,31 +119,65 @@ export function createProxyClient(options: ProxyClientOptions = {}): ProxyClient
   const baseUrl = (options.baseUrl ?? readEnvProxyUrl()).replace(/\/+$/, '')
   const useMocks = options.useMocks ?? readEnvUseMocks()
   const fetchFn = options.fetchFn ?? fetch
+  const timeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS
+  const retryDelays = options.networkRetryDelaysMs ?? DEFAULT_NETWORK_RETRY_DELAYS_MS
+  const delayFn = options.delayFn ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
   let nextRpcId = 1
 
-  async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
-    const url = `${baseUrl}${path}`
-    let response: Response
+  /**
+   * One attempt, body included: the timeout also covers a response that stalls while its body
+   * arrives. A network failure or timeout becomes NETWORK_ERROR.
+   */
+  async function fetchOnce(url: string, init?: RequestInit): Promise<{ response: Response; body: unknown }> {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), timeoutMs)
     try {
-      response = await fetchFn(url, {
+      const response = await fetchFn(url, {
         ...init,
         headers: {
           Accept: 'application/json',
           ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
           ...init?.headers,
         },
+        signal: controller.signal,
       })
+      let body: unknown = null
+      try {
+        body = await response.json()
+      } catch {
+        if (controller.signal.aborted) throw new Error('aborted')
+        body = null
+      }
+      return { body, response }
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Network request failed'
+      const message = controller.signal.aborted
+        ? `Request timed out after ${timeoutMs / 1000} s`
+        : error instanceof Error
+          ? error.message
+          : 'Network request failed'
       throw new ProxyApiError(0, 'NETWORK_ERROR', message)
+    } finally {
+      clearTimeout(timer)
     }
+  }
 
-    let body: unknown = null
-    try {
-      body = await response.json()
-    } catch {
-      body = null
+  /**
+   * `retry: false` for requests that must not be repeated blindly: a `sendTransaction` whose answer
+   * was lost may have landed, and the payment flow already follows it up by its signature (and
+   * resends the same bytes itself). Status polls are also not retried: the flow polls again anyway.
+   */
+  async function requestJson<T>(path: string, init?: RequestInit, { retry = true } = {}): Promise<T> {
+    const url = `${baseUrl}${path}`
+    let answer: { response: Response; body: unknown } | undefined
+    for (let attempt = 0; !answer; attempt++) {
+      try {
+        answer = await fetchOnce(url, init)
+      } catch (error) {
+        if (!retry || attempt >= retryDelays.length) throw error
+        await delayFn(retryDelays[attempt])
+      }
     }
+    const { body, response } = answer
 
     if (!response.ok) {
       if (isApiErrorResponse(body)) {
@@ -196,10 +258,11 @@ export function createProxyClient(options: ProxyClientOptions = {}): ProxyClient
         method,
         ...(params !== undefined ? { params } : {}),
       }
-      const response = await requestJson<JsonRpcResponse>('/rpc', {
-        body: JSON.stringify(payload),
-        method: 'POST',
-      })
+      const response = await requestJson<JsonRpcResponse>(
+        '/rpc',
+        { body: JSON.stringify(payload), method: 'POST' },
+        { retry: !NO_RETRY_RPC_METHODS.has(method) },
+      )
       if ('error' in response) {
         throw new ProxyApiError(
           200,
@@ -214,10 +277,11 @@ export function createProxyClient(options: ProxyClientOptions = {}): ProxyClient
       if (useMocks) {
         return requests.map((req) => getMockRpcResult(req.method, req.id))
       }
-      return requestJson<JsonRpcResponse[]>('/rpc', {
-        body: JSON.stringify(requests),
-        method: 'POST',
-      })
+      return requestJson<JsonRpcResponse[]>(
+        '/rpc',
+        { body: JSON.stringify(requests), method: 'POST' },
+        { retry: !requests.some((req) => NO_RETRY_RPC_METHODS.has(req.method)) },
+      )
     },
   }
 }

@@ -92,3 +92,114 @@ describe('proxyClient', () => {
     })
   })
 })
+
+describe('proxyClient when the network drops', () => {
+  const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
+  const offline = () => Promise.reject(new TypeError('Unable to resolve host "proxy-murex-pi.vercel.app"'))
+  const waits: number[] = []
+  const client = (fetchFn: typeof fetch, requestTimeoutMs?: number) =>
+    createProxyClient({
+      baseUrl: 'https://proxy.test',
+      delayFn: async (ms) => void waits.push(ms),
+      fetchFn,
+      requestTimeoutMs,
+      useMocks: false,
+    })
+
+  it('retries a request that never reached the proxy, e.g. right after the wallet hands the app back', async () => {
+    waits.length = 0
+    const fetchFn = vi
+      .fn<typeof fetch>()
+      .mockImplementationOnce(offline)
+      .mockImplementationOnce(offline)
+      .mockResolvedValueOnce(ok({ id: 1, jsonrpc: '2.0', result: { value: { err: null } } }))
+    await expect(client(fetchFn).rpc('simulateTransaction', ['AAAA'])).resolves.toEqual({ value: { err: null } })
+    expect(fetchFn).toHaveBeenCalledTimes(3)
+    expect(waits).toEqual([500, 1_000])
+  })
+
+  it('gives up after the last retry with a network error', async () => {
+    const fetchFn = vi.fn<typeof fetch>().mockImplementation(offline)
+    await expect(client(fetchFn).getHealth()).rejects.toMatchObject({ code: 'NETWORK_ERROR' })
+    expect(fetchFn).toHaveBeenCalledTimes(4)
+  })
+
+  it('never retries an answer from the proxy, even an error', async () => {
+    const fetchFn = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ error: { code: 'BAD_REQUEST', message: 'bad' } }), { status: 400 }),
+      )
+    await expect(client(fetchFn).getHealth()).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    expect(fetchFn).toHaveBeenCalledTimes(1)
+  })
+
+  it('aborts a stalled request and treats it as a network error', async () => {
+    const stalls: typeof fetch = (_url, init) =>
+      new Promise((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))))
+    const fetchFn = vi.fn(stalls)
+    await expect(client(fetchFn, 10).getHealth()).rejects.toMatchObject({
+      code: 'NETWORK_ERROR',
+      message: 'Request timed out after 0.01 s',
+    })
+    expect(fetchFn).toHaveBeenCalledTimes(4)
+  })
+})
+
+describe('proxyClient never resends a transaction by itself', () => {
+  const offline = () => Promise.reject(new TypeError('Unable to resolve host "proxy-murex-pi.vercel.app"'))
+  const client = (fetchFn: typeof fetch, requestTimeoutMs?: number) =>
+    createProxyClient({
+      baseUrl: 'https://proxy.test',
+      delayFn: async () => {},
+      fetchFn,
+      requestTimeoutMs,
+      useMocks: false,
+    })
+
+  it('calls sendTransaction once on a network error: it may have landed, so the payment flow follows it up', async () => {
+    const fetchFn = vi.fn<typeof fetch>().mockImplementation(offline)
+    await expect(client(fetchFn).rpc('sendTransaction', ['AAAA'])).rejects.toMatchObject({ code: 'NETWORK_ERROR' })
+    expect(fetchFn).toHaveBeenCalledTimes(1)
+  })
+
+  it('calls sendTransaction once when it times out', async () => {
+    const stalls: typeof fetch = (_url, init) =>
+      new Promise((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))))
+    const fetchFn = vi.fn(stalls)
+    await expect(client(fetchFn, 10).rpc('sendTransaction', ['AAAA'])).rejects.toMatchObject({
+      code: 'NETWORK_ERROR',
+    })
+    expect(fetchFn).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not retry status polls or a batch that sends', async () => {
+    const fetchFn = vi.fn<typeof fetch>().mockImplementation(offline)
+    await expect(client(fetchFn).rpc('getSignatureStatuses', [['sig']])).rejects.toMatchObject({
+      code: 'NETWORK_ERROR',
+    })
+    await expect(
+      client(fetchFn).rpcBatch([
+        { id: 1, jsonrpc: '2.0', method: 'getBlockHeight', params: [] },
+        { id: 2, jsonrpc: '2.0', method: 'sendTransaction', params: ['AAAA'] },
+      ]),
+    ).rejects.toMatchObject({ code: 'NETWORK_ERROR' })
+    expect(fetchFn).toHaveBeenCalledTimes(2)
+  })
+
+  it('times out a response whose body stalls', async () => {
+    const bodyStalls: typeof fetch = async (_url, init) =>
+      ({
+        json: () =>
+          new Promise((_resolve, reject) =>
+            init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))),
+          ),
+        ok: true,
+        status: 200,
+      }) as Response
+    await expect(client(vi.fn(bodyStalls), 10).getHealth()).rejects.toMatchObject({
+      code: 'NETWORK_ERROR',
+      message: 'Request timed out after 0.01 s',
+    })
+  })
+})
