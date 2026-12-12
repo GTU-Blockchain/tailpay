@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
+  assessMarketRisk,
+  DEEP_LIQUIDITY_USD,
+  formatUsdAmount,
   getLiveTokenMetadata,
+  MODERATE_LIQUIDITY_USD,
   isLockedToken,
   MOCK_WALLET_HOLDINGS,
   NATIVE_SOL_MINT,
@@ -235,5 +239,31 @@ describe('evaluation engine', () => {
       expect(ranked[0]).toMatchObject({ costSource: null, paymentCost: null, riskLabel: 'red' })
       expect(ranked[0].reasons[0]).toBe('No Jupiter route for this token')
     })
+  })
+})
+
+describe('liquidity labels', () => {
+  const market = (liquidityUsd: number) => ({
+    coingeckoListed: true,
+    liquidityUsd,
+    priceChange24hPct: 1,
+    priceUsd: 1,
+    volume24hUsd: 230_000,
+  })
+
+  it('calls a coin with $1M or more of liquidity easy to swap, and below $500k hard', () => {
+    expect(assessMarketRisk(market(1_296_000))).toMatchObject({ riskLabel: 'green' })
+    expect(assessMarketRisk(market(DEEP_LIQUIDITY_USD - 1))).toMatchObject({ riskLabel: 'yellow' })
+    expect(assessMarketRisk(market(MODERATE_LIQUIDITY_USD))).toMatchObject({ riskLabel: 'yellow' })
+    expect(assessMarketRisk(market(MODERATE_LIQUIDITY_USD - 1))).toMatchObject({ riskLabel: 'red' })
+  })
+
+  it('writes amounts the way people read them', () => {
+    expect(assessMarketRisk(market(4_087_000)).reasons.slice(0, 2)).toEqual([
+      'Deep liquidity ($4.1M)',
+      '24h volume $230k',
+    ])
+    expect(assessMarketRisk(market(310_000)).reasons[0]).toBe('Low liquidity ($310k)')
+    expect([formatUsdAmount(950), formatUsdAmount(12_400_000)]).toEqual(['$950', '$12.4M'])
   })
 })

@@ -175,6 +175,23 @@ function formatSignedPct(pct: number): string {
   return `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`
 }
 
+/**
+ * Pool liquidity (CoinGecko total reserve) at or above which a coin counts as easy to swap: green.
+ * Measured on mainnet in Dec 2026, coins like BONK and POPCAT sit at $1–5M, so a higher bar
+ * labelled well-traded coins "Medium risk". `[Açık]`: tune with more mainnet data.
+ */
+export const DEEP_LIQUIDITY_USD = 1_000_000
+
+/** Below this, a coin is hard to swap: red. Between the two: yellow. */
+export const MODERATE_LIQUIDITY_USD = 500_000
+
+/** "$4.1M", "$310k" or "$950": short enough for a reason line. */
+export function formatUsdAmount(usd: number): string {
+  if (usd >= 1_000_000) return `$${(usd / 1_000_000).toFixed(1)}M`
+  if (usd >= 1_000) return `$${Math.round(usd / 1_000)}k`
+  return `$${Math.round(usd)}`
+}
+
 /** Factual holding-risk signals from CoinGecko market data (liquidity, volume, 24h move, listing). */
 export function assessMarketRisk(market: TokenMarketSnapshot | undefined): { reasons: string[]; riskLabel: RiskLabel } {
   const liquidityUsd = market?.liquidityUsd ?? 0
@@ -184,18 +201,18 @@ export function assessMarketRisk(market: TokenMarketSnapshot | undefined): { rea
   const reasons: string[] = []
   let riskLabel: RiskLabel = 'green'
 
-  if (liquidityUsd >= 5_000_000) {
-    reasons.push(`Deep liquidity ($${(liquidityUsd / 1_000_000).toFixed(1)}M)`)
-  } else if (liquidityUsd >= 500_000) {
-    reasons.push(`Moderate liquidity ($${Math.round(liquidityUsd / 1_000)}k)`)
+  if (liquidityUsd >= DEEP_LIQUIDITY_USD) {
+    reasons.push(`Deep liquidity (${formatUsdAmount(liquidityUsd)})`)
+  } else if (liquidityUsd >= MODERATE_LIQUIDITY_USD) {
+    reasons.push(`Moderate liquidity (${formatUsdAmount(liquidityUsd)})`)
     riskLabel = 'yellow'
   } else {
-    reasons.push(`Low liquidity ($${Math.round(liquidityUsd / 1_000)}k)`)
+    reasons.push(`Low liquidity (${formatUsdAmount(liquidityUsd)})`)
     riskLabel = 'red'
   }
 
   if (volume24hUsd > 0) {
-    reasons.push(`24h volume $${(volume24hUsd / 1_000_000).toFixed(1)}M`)
+    reasons.push(`24h volume ${formatUsdAmount(volume24hUsd)}`)
   }
 
   if (Math.abs(change24h) >= 7) {
@@ -217,7 +234,7 @@ export function assessMarketRisk(market: TokenMarketSnapshot | undefined): { rea
 
 /** Share of the amount a swap is expected to cost, guessed from pool liquidity. */
 export function swapCostRate(liquidityUsd: number): number {
-  return liquidityUsd >= 5_000_000 ? 0.004 : liquidityUsd >= 500_000 ? 0.012 : 0.035
+  return liquidityUsd >= DEEP_LIQUIDITY_USD ? 0.004 : liquidityUsd >= MODERATE_LIQUIDITY_USD ? 0.012 : 0.035
 }
 
 /** Risk label for what a payment costs above its amount. */
