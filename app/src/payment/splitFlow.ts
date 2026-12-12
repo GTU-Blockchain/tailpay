@@ -363,8 +363,14 @@ export async function executeSplitPayment(params: ExecuteSplitPaymentParams): Pr
     )
 
   for (let i = 0; i < last; i++) {
-    assertActive(payer)
-    if (i > 0 && params.isAborted?.()) return keptUsdc('the screen was closed before the payment was sent.', 'skipped')
+    if (i === 0) {
+      // Nothing is on-chain yet: stopping here, or on a wallet switch, spends nothing.
+      assertActive(payer)
+    } else if (params.isAborted?.()) {
+      // A swap already landed: never throw (that would show "Failed" and offer a retry). The
+      // transactions are signed, so a wallet switch from here on changes nothing either.
+      return keptUsdc('the screen was closed before the payment was sent.', 'skipped')
+    }
     let result: PaymentExecutionResult
     try {
       result = await send(i)
@@ -403,13 +409,20 @@ export async function executeSplitPayment(params: ExecuteSplitPaymentParams): Pr
         },
       )
     }
-    const spent = result.status === 'unknown' ? [...spentSoFar(), legResult(i, result)] : spentSoFar()
-    return keptUsdc(
-      `swap ${i + 1} ${result.status === 'unknown' ? 'could not be confirmed' : 'failed'}.`,
-      'skipped',
-      result,
-      spent,
-    )
+    if (result.status === 'unknown') {
+      // This swap may still land: report unknown (Solscan, no retry), never "the rest was not spent".
+      const { errorMessage, signature, solscanUrl } = result
+      return finish(
+        { errorMessage, signature, simulated: false, solscanUrl, status: 'unknown' },
+        [...spentSoFar(), legResult(i, result)],
+        {
+          swapStep: step('unknown', result),
+          transferStep: step('skipped', undefined, `Not sent because swap ${i + 1} could not be confirmed.`),
+          userKeepsUsdc: false,
+        },
+      )
+    }
+    return keptUsdc(`swap ${i + 1} failed.`, 'skipped', result, spentSoFar())
   }
 
   const pay = txs[last]
