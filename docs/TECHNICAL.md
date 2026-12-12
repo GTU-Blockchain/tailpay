@@ -114,7 +114,7 @@ Token listesi bağlı cüzdanın gerçek verisiyle çalışır (`app/src/engine/
 - **Henüz yok:** Listede tek işleme sığma (1232 bayt) kontrolü yapılmaz; onay ekranı bunu `maxAccounts` merdiveniyle zaten ele alır.
 
 Kurallar:
-- Kilitli token'lar (SOL, SKR vb.) önerilmez.
+- Kilitli token'lar (SOL, wSOL) önerilmez. SKR varsayılan olarak kilitlidir; kullanıcı Ayarlar → "Pay with SKR"ı açarsa diğer token'lar gibi sıralanır ve harcanır. Seçim telefonda saklanır (`app/src/tailpay/state/skrStore.ts`) ve ilk tekliften önce okunur. SKR klasik SPL token'dır (Token Program, 6 ondalık, dondurma yetkisi yok); 11 Aralık 2026'da gerçek Jupiter teklifiyle 0,50 USDC'lik SKR ödemesi tek işlemde 665 B ölçüldü (imzasız).
 - Gerekçe her zaman görünür, karar kullanıcıdadır.
 - CoinGecko verisi gösterilen her yerde atıf yapılır.
 - Likidite eşikleri (CoinGecko toplam havuz rezervi): 1 M$ ve üstü derin (yeşil), 500 k$–1 M$ orta (sarı), 500 k$ altı düşük (kırmızı). Aralık 2026 mainnet verisinde BONK ~1,3 M$, POPCAT ~4,1 M$ çıktığı için derin eşiği 5 M$'dan 1 M$'a indirildi.

@@ -5,7 +5,7 @@
  * balances are read fresh every time Home asks for them (CLAUDE.md).
  */
 import type { ProxyClient } from '@/src/api/proxyClient'
-import { isLockedToken, WSOL_MINT } from '@/src/engine/constants'
+import { isLockedToken, SKR_MINT, WSOL_MINT } from '@/src/engine/constants'
 import { fetchLiveWalletData, type LiveWalletData } from '@/src/engine/liveHoldings'
 import type { TokenMarketSnapshot, WalletTokenHolding } from '@/src/engine/types'
 import { COIN_DEFS, KNOWN_COIN_IDS, type CoinDef, type CoinId } from '../data/coins'
@@ -108,7 +108,8 @@ function coinFromHolding(holding: WalletTokenHolding, market: TokenMarketSnapsho
     usd,
     priceUsd: price,
     spendable: !locked,
-    note: locked ? 'Not used for payments' : undefined,
+    // SKR can be turned on in Settings; SOL is always kept for network fees.
+    note: locked ? (holding.mint === SKR_MINT ? 'Off for payments, see Settings' : 'Not used for payments') : undefined,
     priceStr: formatPrice(price),
     change24h: formatChange(market?.priceChange24hPct),
     liquidityText: liquidityText(market, locked),

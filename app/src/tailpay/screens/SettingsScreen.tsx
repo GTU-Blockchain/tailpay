@@ -17,6 +17,7 @@ import { LIVE_WALLET } from '../services/useLiveWallet'
 import { useAppState, type Appearance } from '../state/AppState'
 import { useOpenLegacy } from '../state/exit'
 import { usePracticeMode } from '../state/practice'
+import { usePaysWithSkr } from '../state/skrStore'
 import { useTheme } from '../theme/ThemeProvider'
 
 const APPEARANCES: { id: Appearance; label: string }[] = [
@@ -37,6 +38,7 @@ export function SettingsScreen({ navigation }: ScreenProps<'Settings'>) {
   const { state, dispatch } = useAppState()
   const openLegacy = useOpenLegacy()
   const [practice, setPractice] = usePracticeMode()
+  const [paysWithSkr, setPaysWithSkr] = usePaysWithSkr()
   const wallet = useWallet()
 
   const copy = async () => {
@@ -96,6 +98,20 @@ export function SettingsScreen({ navigation }: ScreenProps<'Settings'>) {
               </Txt>
             </View>
             <Toggle label="Practice mode" value={practice} onChange={() => setPractice(!practice)} />
+          </View>
+        </View>
+
+        <View style={section}>
+          <View style={styles.row}>
+            <View style={{ flex: 1 }}>
+              <Txt size={16} weight={600} lh={1.3}>
+                Pay with SKR
+              </Txt>
+              <Txt size={14} muted lh={1.35} style={{ marginTop: 3 }}>
+                SKR is the Seeker{'’'}s own token. It stays off until you turn it on, so it is never spent by accident.
+              </Txt>
+            </View>
+            <Toggle label="Pay with SKR" value={paysWithSkr} onChange={() => setPaysWithSkr(!paysWithSkr)} />
           </View>
         </View>
 

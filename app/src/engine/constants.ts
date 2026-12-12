@@ -22,6 +22,22 @@ export const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
 /** Set of mint identifiers that must never be recommended for spending. */
 export const LOCKED_TOKEN_MINTS: ReadonlySet<string> = new Set([NATIVE_SOL_MINT, WSOL_MINT, SKR_MINT])
 
+/**
+ * SKR is locked by default, so a Seeker's ecosystem token is never spent by accident. The user can
+ * turn on paying with it in Settings (tailpay `skrStore`), which sets this for the whole engine:
+ * ranking, candidates, splits and the payment flows all ask `isLockedToken`.
+ */
+let skrSpendable = false
+
+export function setSkrSpendable(on: boolean): void {
+  skrSpendable = on
+}
+
+export function isSkrSpendable(): boolean {
+  return skrSpendable
+}
+
 export function isLockedToken(mint: string): boolean {
+  if (mint === SKR_MINT && skrSpendable) return false
   return LOCKED_TOKEN_MINTS.has(mint)
 }
