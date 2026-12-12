@@ -1,6 +1,6 @@
 import React from 'react'
 import { Platform, Text, type StyleProp, type TextProps, type TextStyle } from 'react-native'
-import { fontFamilyFor } from '../theme/fonts'
+import { fontFamilyFor, isNumberText } from '../theme/fonts'
 import { useTheme } from '../theme/ThemeProvider'
 
 export interface TxtProps extends TextProps {
@@ -17,9 +17,9 @@ export interface TxtProps extends TextProps {
   style?: StyleProp<TextStyle>
 }
 
-export function txtStyle(size: number, weight: number, ls = 0, lh?: number): TextStyle {
+export function txtStyle(size: number, weight: number, ls = 0, lh?: number, numeric = false): TextStyle {
   return {
-    fontFamily: fontFamilyFor(weight),
+    fontFamily: fontFamilyFor(weight, numeric),
     fontSize: size,
     letterSpacing: ls * size,
     lineHeight: lh ? Math.round(size * lh) : undefined,
@@ -29,11 +29,14 @@ export function txtStyle(size: number, weight: number, ls = 0, lh?: number): Tex
 
 export function Txt({ size = 16, weight = 400, color, ls = 0, lh, tabular, align, muted, style, ...rest }: TxtProps) {
   const t = useTheme()
+  // A text that is only a number keeps the number font.
+  const c = rest.children
+  const numeric = typeof c === 'number' || (typeof c === 'string' && isNumberText(c))
   return (
     <Text
       {...rest}
       style={[
-        txtStyle(size, weight, ls, lh),
+        txtStyle(size, weight, ls, lh, numeric),
         { color: color ?? (muted ? t.muted : t.ink), textAlign: align },
         tabular ? { fontVariant: ['tabular-nums'] } : null,
         style,
