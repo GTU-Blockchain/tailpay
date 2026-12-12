@@ -1,17 +1,10 @@
 import React, { useCallback, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { useFocusEffect } from '@react-navigation/native'
-import {
-  BackButton,
-  PrimaryButton,
-  QuietButton,
-  SecondaryButton,
-  SettingsButton,
-  TextLink,
-} from '../components/Buttons'
+import { ACTION_COLORS, ActionCard, BackButton, SecondaryButton, SettingsButton, TextLink } from '../components/Buttons'
 import { useTailpayExit } from '../state/exit'
 import { CoinRow } from '../components/Controls'
-import { RightChevron } from '../components/Icons'
+import { PayArrowIcon, QrIcon, RightChevron } from '../components/Icons'
 import { BodyCopy, Footer, Hero, HeroAmount, Screen, SectionTitle, TopBar } from '../components/Layout'
 import { CoinGeckoCredit } from '../components/CoinGeckoCredit'
 import { Txt } from '../components/Txt'
@@ -170,12 +163,20 @@ export function HomeScreen({ navigation }: ScreenProps<'Home'>) {
 
       <Footer style={{ paddingTop: 16 }}>
         <View style={styles.actions}>
-          <PrimaryButton
-            label="Scan to pay"
+          <ActionCard
+            title="Pay"
+            subtitle="Scan QR or paste link"
+            icon={<PayArrowIcon color="#FFFFFF" size={17} />}
+            color={ACTION_COLORS.pay}
             onPress={() => navigation.navigate('Scan')}
-            style={{ flex: 1, width: 'auto' }}
           />
-          <QuietButton label="Request" onPress={() => navigation.navigate('RequestAmount')} />
+          <ActionCard
+            title="Request"
+            subtitle="Get paid in USDC"
+            icon={<QrIcon color="#FFFFFF" size={17} />}
+            color={ACTION_COLORS.request}
+            onPress={() => navigation.navigate('RequestAmount')}
+          />
         </View>
         <CoinGeckoCredit />
       </Footer>
@@ -201,5 +202,5 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
   },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  actions: { flexDirection: 'row', gap: 10 },
 })
