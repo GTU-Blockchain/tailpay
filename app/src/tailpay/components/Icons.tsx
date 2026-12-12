@@ -22,6 +22,21 @@ export function RightChevron({ color, size = 16 }: IconProps) {
   )
 }
 
+/** Diagonal arrow for activity rows: up-right for money sent, down-left for money received. */
+export function DirectionArrow({ color, size = 10, received }: IconProps & { received?: boolean }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d={received ? 'M18 6L6 18M6 8V18H16' : 'M6 18L18 6M8 6H18V16'}
+        stroke={color}
+        strokeWidth={3.2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  )
+}
+
 export function CloseIcon({ color, size = 20 }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">

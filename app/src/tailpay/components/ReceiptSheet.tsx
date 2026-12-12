@@ -41,7 +41,7 @@ export function ReceiptSheet({
   }
 
   return (
-    <BottomSheet title="Receipt" blurTarget={blurTarget} onClose={onClose}>
+    <BottomSheet title="On-chain receipt" blurTarget={blurTarget} onClose={onClose}>
       <View style={styles.top} accessible accessibilityLabel={`${head}, ${amount} USDC`}>
         <View style={styles.amount}>
           <Txt size={36} weight={640} ls={-0.03} tabular>

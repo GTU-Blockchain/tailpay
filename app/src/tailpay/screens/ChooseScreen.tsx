@@ -322,7 +322,14 @@ function FanCard({
 const styles = StyleSheet.create({
   tabsScroll: { gap: 18, justifyContent: 'flex-start' },
   reasons: { marginTop: 14, paddingHorizontal: 20, gap: 3 },
-  reasonsTitle: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 4 },
+  // The rating badge sits at the far right of its title.
+  reasonsTitle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginBottom: 4,
+  },
   context: {
     marginTop: 28,
     paddingHorizontal: 20,
