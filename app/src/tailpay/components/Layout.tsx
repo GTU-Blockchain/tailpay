@@ -189,12 +189,15 @@ export function HeroAmount({
   unit,
   prefix,
   sign,
+  trailing,
 }: {
   whole: string
   cents: string
   unit?: string
   prefix?: string
   sign?: string
+  /** Shown on the right, on the same line as the amount (e.g. "= 4.90 USDC"). */
+  trailing?: ReactNode
 }) {
   const t = useTheme()
   const s = AMOUNT_SIZES[heroLengthClass(whole, Boolean(unit))]
@@ -231,6 +234,7 @@ export function HeroAmount({
           {unit}
         </Txt>
       ) : null}
+      {trailing ? <View style={styles.amountTrailing}>{trailing}</View> : null}
     </View>
   )
 }
@@ -320,6 +324,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 10,
   },
+  amountTrailing: { marginLeft: 'auto', paddingLeft: 10, flexShrink: 1, minWidth: 0 },
   amount: {
     flexDirection: 'row',
     alignItems: 'baseline',
