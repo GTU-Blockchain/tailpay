@@ -1,12 +1,14 @@
-import React, { useCallback, useState } from 'react'
+import React, { useCallback, useRef, useState, type ComponentRef } from 'react'
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { useFocusEffect } from '@react-navigation/native'
+import { BlurTargetView } from 'expo-blur'
 import { ACTION_COLORS, ActionCard, BackButton, SecondaryButton, SettingsButton, TextLink } from '../components/Buttons'
 import { useTailpayExit } from '../state/exit'
 import { CoinRow } from '../components/Controls'
 import { PayArrowIcon, QrIcon, RightChevron } from '../components/Icons'
 import { BodyCopy, Footer, Hero, HeroAmount, Screen, SectionTitle, TopBar } from '../components/Layout'
 import { CoinGeckoCredit } from '../components/CoinGeckoCredit'
+import { PayChooser } from '../components/PayChooser'
 import { Txt } from '../components/Txt'
 import type { CoinId } from '../data/coins'
 import { formatBalance, formatUsd, splitDecimalParts } from '../lib/format'
@@ -23,6 +25,10 @@ export function HomeScreen({ navigation }: ScreenProps<'Home'>) {
   const { state, dispatch } = useAppState()
   const [roll, setRoll] = useState<HomeRoll | null>(null)
   const [expanded, setExpanded] = useState(false)
+  // The "Pay" sheet (paste a link or scan a QR); the home screen behind it is blurred.
+  const [choosing, setChoosing] = useState(false)
+  const closeChooser = useCallback(() => setChoosing(false), [])
+  const blurTarget = useRef<ComponentRef<typeof View>>(null)
   const onExit = useTailpayExit()
   const { reload } = useLiveWallet()
 
@@ -110,77 +116,95 @@ export function HomeScreen({ navigation }: ScreenProps<'Home'>) {
 
   // Only the balance and coins scroll: Scan to pay and Request stay on screen with any number of coins.
   return (
-    <Screen>
-      <TopBar>
-        {onExit ? <BackButton label="Close" onPress={onExit} /> : null}
-        <SettingsButton onPress={() => navigation.navigate('Settings')} />
-      </TopBar>
-      <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false} bounces={false}>
-        <Hero label="Total balance" caps>
-          <HeroAmount prefix="$" whole={parts.whole} cents={parts.cents} />
-        </Hero>
+    <View style={styles.scroll}>
+      <BlurTargetView ref={blurTarget} style={styles.scroll}>
+        <Screen>
+          <TopBar>
+            {onExit ? <BackButton label="Close" onPress={onExit} /> : null}
+            <SettingsButton onPress={() => navigation.navigate('Settings')} />
+          </TopBar>
+          <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false} bounces={false}>
+            <Hero label="Total balance" caps>
+              <HeroAmount prefix="$" whole={parts.whole} cents={parts.cents} />
+            </Hero>
 
-        <View style={styles.ledger}>
-          <Txt
-            size={15}
-            weight={600}
-            ls={-0.01}
-            style={[styles.ledgerTitle, { borderBottomColor: t.hairline }]}
-            accessibilityRole="header"
-          >
-            Wallet Tokens ({order.length})
-          </Txt>
-          {ledger.shown.map(coinRow)}
-          {canFold && ledger.shown.length + ledger.hiddenCount > 0 ? (
-            <TextLink
-              label={expanded ? 'Show fewer' : `Show ${ledger.hiddenCount} more`}
-              onPress={() => setExpanded(!expanded)}
-              style={styles.more}
-            />
-          ) : null}
-          {ledger.locked.map(coinRow)}
-        </View>
+            <View style={styles.ledger}>
+              <Txt
+                size={15}
+                weight={600}
+                ls={-0.01}
+                style={[styles.ledgerTitle, { borderBottomColor: t.hairline }]}
+                accessibilityRole="header"
+              >
+                Wallet Tokens ({order.length})
+              </Txt>
+              {ledger.shown.map(coinRow)}
+              {canFold && ledger.shown.length + ledger.hiddenCount > 0 ? (
+                <TextLink
+                  label={expanded ? 'Show fewer' : `Show ${ledger.hiddenCount} more`}
+                  onPress={() => setExpanded(!expanded)}
+                  style={styles.more}
+                />
+              ) : null}
+              {ledger.locked.map(coinRow)}
+            </View>
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={'Last Activities, ' + state.lastPaymentText}
-          onPress={() => navigation.navigate('Activity')}
-          style={({ pressed }) => [styles.lastPay, { borderTopColor: t.hairline, opacity: pressed ? 0.6 : 1 }]}
-        >
-          <View style={{ flexShrink: 1 }}>
-            <Txt size={15} weight={600} ls={-0.01} lh={1.3}>
-              Last Activities
-            </Txt>
-            <Txt size={13} muted lh={1.35} numberOfLines={1} style={{ marginTop: 2 }}>
-              {state.lastPaymentText}
-            </Txt>
-          </View>
-          <View style={{ opacity: 0.65 }}>
-            <RightChevron color={t.muted} />
-          </View>
-        </Pressable>
-      </ScrollView>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={'Last Activities, ' + state.lastPaymentText}
+              onPress={() => navigation.navigate('Activity')}
+              style={({ pressed }) => [styles.lastPay, { borderTopColor: t.hairline, opacity: pressed ? 0.6 : 1 }]}
+            >
+              <View style={{ flexShrink: 1 }}>
+                <Txt size={15} weight={600} ls={-0.01} lh={1.3}>
+                  Last Activities
+                </Txt>
+                <Txt size={13} muted lh={1.35} numberOfLines={1} style={{ marginTop: 2 }}>
+                  {state.lastPaymentText}
+                </Txt>
+              </View>
+              <View style={{ opacity: 0.65 }}>
+                <RightChevron color={t.muted} />
+              </View>
+            </Pressable>
+          </ScrollView>
 
-      <Footer style={{ paddingTop: 16 }}>
-        <View style={styles.actions}>
-          <ActionCard
-            title="Pay"
-            subtitle="Scan QR or paste link"
-            icon={<PayArrowIcon color="#FFFFFF" size={17} />}
-            color={ACTION_COLORS.pay}
-            onPress={() => navigation.navigate('Scan')}
-          />
-          <ActionCard
-            title="Request"
-            subtitle="Get paid in USDC"
-            icon={<QrIcon color="#FFFFFF" size={17} />}
-            color={ACTION_COLORS.request}
-            onPress={() => navigation.navigate('RequestAmount')}
-          />
-        </View>
-        <CoinGeckoCredit />
-      </Footer>
-    </Screen>
+          <Footer style={{ paddingTop: 16 }}>
+            <View style={styles.actions}>
+              <ActionCard
+                title="Pay"
+                subtitle="Scan QR or paste link"
+                icon={<PayArrowIcon color="#FFFFFF" size={17} />}
+                color={ACTION_COLORS.pay}
+                onPress={() => setChoosing(true)}
+              />
+              <ActionCard
+                title="Request"
+                subtitle="Get paid in USDC"
+                icon={<QrIcon color="#FFFFFF" size={17} />}
+                color={ACTION_COLORS.request}
+                onPress={() => navigation.navigate('RequestAmount')}
+              />
+            </View>
+            <CoinGeckoCredit />
+          </Footer>
+        </Screen>
+      </BlurTargetView>
+      {choosing ? (
+        <PayChooser
+          blurTarget={blurTarget}
+          onClose={closeChooser}
+          onPaste={() => {
+            setChoosing(false)
+            navigation.navigate('Paste')
+          }}
+          onScan={() => {
+            setChoosing(false)
+            navigation.navigate('Scan')
+          }}
+        />
+      ) : null}
+    </View>
   )
 }
 

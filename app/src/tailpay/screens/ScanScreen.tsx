@@ -123,18 +123,6 @@ export function ScanScreen({ navigation }: ScreenProps<'Scan'>) {
         >
           Point at a Solana Pay code
         </Txt>
-
-        <View style={[styles.footer, { paddingBottom: 20 + insets.bottom }]}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => navigation.navigate('Paste', { variant: 'empty' })}
-            style={({ pressed }) => [styles.pasteBtn, pressed ? { backgroundColor: '#313844' } : null]}
-          >
-            <Txt size={15} weight={600} ls={-0.01} color="#FFFFFF">
-              Paste a link instead
-            </Txt>
-          </Pressable>
-        </View>
       </View>
     </View>
   )
@@ -160,12 +148,4 @@ const styles = StyleSheet.create({
   tr: { top: 0, right: 0, borderTopWidth: 2.5, borderRightWidth: 2.5, borderTopRightRadius: 16 },
   bl: { bottom: 0, left: 0, borderBottomWidth: 2.5, borderLeftWidth: 2.5, borderBottomLeftRadius: 16 },
   br: { bottom: 0, right: 0, borderBottomWidth: 2.5, borderRightWidth: 2.5, borderBottomRightRadius: 16 },
-  footer: { marginTop: 'auto', paddingHorizontal: 20 },
-  pasteBtn: {
-    height: 48,
-    borderRadius: 12,
-    backgroundColor: scanColors.pasteBg,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
 })

@@ -94,7 +94,6 @@ export const scanColors = {
   bg: '#0D1015',
   scene: '#11151B',
   closeBg: '#20252E',
-  pasteBg: '#252A32',
   vignette: 'rgba(7, 9, 12, 0.58)',
 }
 
