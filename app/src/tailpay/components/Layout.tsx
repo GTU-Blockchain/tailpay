@@ -84,10 +84,13 @@ export function Hero({
   tone = 'default',
   sub,
   subFull,
+  caps,
   children,
 }: {
   label: string
   tone?: HeroLabelTone
+  /** Larger label in capital letters, for the main balance. */
+  caps?: boolean
   sub?: string
   /** The full text behind `sub` (e.g. the whole recipient address), shown when `sub` is tapped. */
   subFull?: string
@@ -100,12 +103,12 @@ export function Hero({
     <View style={styles.hero}>
       <View style={styles.heroHead}>
         <Txt
-          size={15}
+          size={caps ? 17 : 15}
           weight={tone === 'default' ? 500 : 600}
-          ls={-0.01}
+          ls={caps ? 0.06 : -0.01}
           color={color}
           numberOfLines={1}
-          style={{ flexShrink: 1 }}
+          style={caps ? { flexShrink: 1, textTransform: 'uppercase' } : { flexShrink: 1 }}
         >
           {label}
         </Txt>

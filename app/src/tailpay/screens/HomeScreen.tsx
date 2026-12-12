@@ -53,7 +53,7 @@ export function HomeScreen({ navigation }: ScreenProps<'Home'>) {
           {onExit ? <BackButton label="Close" onPress={onExit} /> : null}
           <SettingsButton onPress={() => navigation.navigate('Settings')} />
         </TopBar>
-        <Hero label="Your balance">
+        <Hero label="Total balance" caps>
           <HeroAmount prefix="$" whole="0" cents="00" />
         </Hero>
         <View style={[styles.status, { borderTopColor: t.hairline }]}>
@@ -102,13 +102,14 @@ export function HomeScreen({ navigation }: ScreenProps<'Home'>) {
         key={coinId}
         coinId={coinId}
         title={def.name}
-        qty={qty}
-        note={def.note}
-        right={val}
+        // Notes such as "Kept for network fees" stay on the coin's own page.
+        subtitle={def.fullName}
+        // Amount held on the right, its dollar value under it.
+        right={qty}
+        rightSub={val}
         muted={!def.spendable}
-        style={!def.spendable ? styles.solRow : null}
         onPress={() => openCoin(coinId)}
-        accessibilityLabel={`${def.name}, ${qty}, ${val}`}
+        accessibilityLabel={[def.name, def.fullName, qty, val].filter(Boolean).join(', ')}
       />
     )
   }
@@ -122,11 +123,20 @@ export function HomeScreen({ navigation }: ScreenProps<'Home'>) {
         <SettingsButton onPress={() => navigation.navigate('Settings')} />
       </TopBar>
       <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false} bounces={false}>
-        <Hero label="Your balance">
+        <Hero label="Total balance" caps>
           <HeroAmount prefix="$" whole={parts.whole} cents={parts.cents} />
         </Hero>
 
         <View style={styles.ledger}>
+          <Txt
+            size={15}
+            weight={600}
+            ls={-0.01}
+            style={[styles.ledgerTitle, { borderBottomColor: t.hairline }]}
+            accessibilityRole="header"
+          >
+            Wallet Tokens ({order.length})
+          </Txt>
           {ledger.shown.map(coinRow)}
           {canFold && ledger.shown.length + ledger.hiddenCount > 0 ? (
             <TextLink
@@ -169,10 +179,10 @@ export function HomeScreen({ navigation }: ScreenProps<'Home'>) {
 
 const styles = StyleSheet.create({
   scroll: { flex: 1 },
-  ledger: { marginTop: 28, paddingHorizontal: 20, gap: 4 },
+  ledger: { marginTop: 40, paddingHorizontal: 20, gap: 12 },
+  ledgerTitle: { paddingBottom: 10, marginBottom: 4, borderBottomWidth: 1 },
   more: { alignSelf: 'flex-start', marginTop: 6, marginBottom: 4, marginLeft: 52 },
   status: { marginTop: 32, marginHorizontal: 20, paddingTop: 24, borderTopWidth: 1 },
-  solRow: { marginTop: 14, alignItems: 'flex-start', paddingTop: 8 },
   lastPay: {
     marginTop: 16,
     marginBottom: 8,
