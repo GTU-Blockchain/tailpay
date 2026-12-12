@@ -37,8 +37,15 @@ export function Screen({
   return <View style={[base, { paddingTop: insets.top + 6 }]}>{children}</View>
 }
 
-export function TopBar({ children }: { children?: ReactNode }) {
-  return <View style={styles.topbar}>{children}</View>
+export function TopBar({
+  children,
+  compact,
+}: {
+  children?: ReactNode
+  /** The short bar, for screens drawn over the camera. */
+  compact?: boolean
+}) {
+  return <View style={[styles.topbar, compact ? styles.topbarCompact : null]}>{children}</View>
 }
 
 export function Footer({
@@ -286,14 +293,16 @@ export function Line({ label, value, icon }: { label: string; value: string; ico
 }
 
 const styles = StyleSheet.create({
+  // Tall enough to move the content down and leave room for a logo on the left.
   topbar: {
-    height: 44,
+    height: 68,
     paddingHorizontal: 20,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
   },
+  topbarCompact: { height: 44 },
   footer: {
     marginTop: 'auto',
     paddingHorizontal: 20,

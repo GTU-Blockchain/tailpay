@@ -90,7 +90,7 @@ export function ScanScreen({ navigation }: ScreenProps<'Scan'>) {
       </View>
 
       <View style={[StyleSheet.absoluteFill, { paddingTop: insets.top + 6 }]}>
-        <TopBar>
+        <TopBar compact>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Close scanner"
