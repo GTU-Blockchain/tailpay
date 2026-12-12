@@ -150,12 +150,18 @@ export function HomeScreen({ navigation }: ScreenProps<'Home'>) {
 
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel={'Last Activities, ' + state.lastPaymentText}
           onPress={() => navigation.navigate('Activity')}
           style={({ pressed }) => [styles.lastPay, { borderTopColor: t.hairline, opacity: pressed ? 0.6 : 1 }]}
         >
-          <Txt size={14} muted lh={1.35} numberOfLines={1} style={{ flexShrink: 1 }}>
-            {state.lastPaymentText}
-          </Txt>
+          <View style={{ flexShrink: 1 }}>
+            <Txt size={15} weight={600} ls={-0.01} lh={1.3}>
+              Last Activities
+            </Txt>
+            <Txt size={13} muted lh={1.35} numberOfLines={1} style={{ marginTop: 2 }}>
+              {state.lastPaymentText}
+            </Txt>
+          </View>
           <View style={{ opacity: 0.65 }}>
             <RightChevron color={t.muted} />
           </View>
