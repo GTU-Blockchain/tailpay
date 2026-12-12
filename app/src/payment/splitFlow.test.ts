@@ -307,11 +307,23 @@ describe('executeSplitPayment', () => {
     expect(expired.sent).toHaveLength(1)
   })
 
-  it('reports unknown, not failed, when the payment may have been sent', async () => {
-    const w = world({ send: (i, signature) => (i === 1 ? 'something-else' : signature) })
+  it('reports unknown, not failed, when the RPC answers oddly and the payment never shows up', async () => {
+    let height = BLOCK_HEIGHT - 50
+    const w = world({
+      blockHeight: () => height,
+      // The RPC answers with someone else's signature, and ours is never seen on-chain.
+      send: (i) => ((height = i === 1 ? BLOCK_HEIGHT + 1 : height), 'something-else'),
+      status: (i) => (i === 1 ? null : { confirmationStatus: 'confirmed', err: null }),
+    })
     const result = await pay(w)
     expect(result).toMatchObject({ signature: w.signatures[1], status: 'unknown' })
     expect(result.twoTxFallback?.userKeepsUsdc).toBe(false)
+  })
+
+  it('confirms the payment when the RPC answers oddly but the chain has it', async () => {
+    const w = world({ send: () => 'something-else' })
+    expect(await pay(w)).toMatchObject({ signature: w.signatures[1], status: 'confirmed' })
+    expect(w.sent).toEqual(w.signatures)
   })
 
   it('rejects bad shares, one coin twice, and payments over the live cap before quoting', async () => {
@@ -350,7 +362,12 @@ describe('executeSplitPayment', () => {
   })
 
   it('reports unknown, not failed, when the first swap may have been sent', async () => {
-    const w = world({ send: (i, signature) => (i === 0 ? 'something-else' : signature) })
+    let height = BLOCK_HEIGHT - 50
+    const w = world({
+      blockHeight: () => height,
+      send: () => ((height = BLOCK_HEIGHT + 1), 'something-else'),
+      status: () => null,
+    })
     const result = await pay(w)
     expect(result).toMatchObject({ signature: w.signatures[0], status: 'unknown' })
     expect(result.solscanUrl).toContain(w.signatures[0])
@@ -432,6 +449,52 @@ describe('executeSplitPayment with three coins', () => {
     }
   })
 
+  it('after the first swap lands, never throws: a wallet switch changes nothing, closing the screen keeps the USDC', async () => {
+    threeCoins = true
+    try {
+      // The wallet account changes once the first swap is on-chain: the signed transactions still go out.
+      const switched = world({ usdcBalance: '255000' })
+      const other = await getAddressFromPublicKey((await generateKeyPair()).publicKey)
+      const result = await pay3(switched, {
+        getCurrentWallet: () => ({
+          account: { address: switched.sent.length > 0 ? other : throwawayPayer, label: 'Throwaway' },
+          chain: REQUIRED_WALLET_CHAIN,
+        }),
+      })
+      expect(result.status).toBe('confirmed')
+      expect(switched.sent).toEqual(switched.signatures)
+
+      // The screen closes after the first swap: no throw, the swapped USDC stays, nothing else is sent.
+      const closed = world({ usdcBalance: '255000' })
+      const kept = await pay3(closed, { isAborted: () => closed.sent.length > 0 })
+      expect(kept).toMatchObject({ status: 'failed', twoTxFallback: { userKeepsUsdc: true } })
+      expect(closed.sent).toEqual(closed.signatures.slice(0, 1))
+    } finally {
+      threeCoins = false
+    }
+  })
+
+  it('reports unknown, not "the rest was not spent", when a later swap may still land', async () => {
+    threeCoins = true
+    try {
+      let height = BLOCK_HEIGHT - 50
+      const w = world({
+        blockHeight: () => height,
+        send: (i, signature) => ((height = i === 1 ? BLOCK_HEIGHT + 1 : height), signature),
+        status: (i) => (i === 1 ? null : { confirmationStatus: 'confirmed', err: null }),
+        usdcBalance: '255000',
+      })
+      const result = await pay3(w)
+      expect(result).toMatchObject({ signature: w.signatures[1], status: 'unknown' })
+      expect(result.twoTxFallback?.userKeepsUsdc).toBe(false)
+      expect(result.split?.legs.map((l) => l.mint)).toEqual([MOCK_MINTS.WIF, MOCK_MINTS.POPCAT])
+      // The payment itself was never sent.
+      expect(w.sent).toEqual(w.signatures.slice(0, 2))
+    } finally {
+      threeCoins = false
+    }
+  })
+
   it('refuses more than three coins', async () => {
     const w = world()
     const four = [...legs, { mint: testAddress(901), shareBaseUnits: 1n, tokenMetadata: legs[0].tokenMetadata }]
@@ -505,7 +568,14 @@ describe('executeUsdcPayment', () => {
   })
 
   it('reports unknown, not failed, when the payment may have been sent', async () => {
-    const w = world({ paySimulation: OK, send: () => 'something-else', usdcBalance: '600000' })
+    let height = BLOCK_HEIGHT - 50
+    const w = world({
+      blockHeight: () => height,
+      paySimulation: OK,
+      send: () => ((height = BLOCK_HEIGHT + 1), 'something-else'),
+      status: () => null,
+      usdcBalance: '600000',
+    })
     const result = await payUsdc(w)
     expect(result).toMatchObject({ signature: w.signatures[0], status: 'unknown' })
     expect(result.solscanUrl).toContain(w.signatures[0])
