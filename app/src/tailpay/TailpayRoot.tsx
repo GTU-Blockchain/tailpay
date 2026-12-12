@@ -17,7 +17,7 @@ import { LIVE_WALLET } from './services/useLiveWallet'
 import { AppearanceSync, useSavedAppearance } from './state/appearanceStore'
 import { useSkrChoiceLoaded } from './state/skrStore'
 import { AppStateProvider, liveInitialState, type Appearance } from './state/AppState'
-import { ExitContext, LegacyContext } from './state/exit'
+import { ExitContext } from './state/exit'
 import { fontAssets } from './theme/fonts'
 import { ThemeProvider } from './theme/ThemeProvider'
 
@@ -29,13 +29,11 @@ export interface TailpayRootProps {
   startConnected?: boolean
   /** Called by the back button on tailpay's Home screen to leave tailpay. */
   onExit?: () => void
-  /** Opens the host app's older screens; Settings shows an "Old screens" link when set. */
-  onOpenLegacy?: () => void
   /** Used until the user picks one in Settings; that choice is saved and wins from then on. */
   appearance?: Appearance
 }
 
-export function TailpayRoot({ startConnected = true, onExit, onOpenLegacy, appearance = 'system' }: TailpayRootProps) {
+export function TailpayRoot({ startConnected = true, onExit, appearance = 'system' }: TailpayRootProps) {
   const [fontsLoaded, fontError] = useFonts(fontAssets)
   // Read before the first frame, so the app never flashes the other mode.
   const savedAppearance = useSavedAppearance(appearance)
@@ -46,23 +44,21 @@ export function TailpayRoot({ startConnected = true, onExit, onOpenLegacy, appea
   return (
     <GestureHandlerRootView style={styles.root}>
       <ExitContext.Provider value={onExit}>
-        <LegacyContext.Provider value={onOpenLegacy}>
-          <AppStateProvider
-            initial={{
-              connected: startConnected,
-              appearance: savedAppearance,
-              ...(LIVE_WALLET ? liveInitialState() : {}),
-            }}
-          >
-            <AppearanceSync />
-            {LIVE_WALLET ? <ActivityLog /> : null}
-            <ThemeProvider>
-              <ToastProvider>
-                <TailpayStack />
-              </ToastProvider>
-            </ThemeProvider>
-          </AppStateProvider>
-        </LegacyContext.Provider>
+        <AppStateProvider
+          initial={{
+            connected: startConnected,
+            appearance: savedAppearance,
+            ...(LIVE_WALLET ? liveInitialState() : {}),
+          }}
+        >
+          <AppearanceSync />
+          {LIVE_WALLET ? <ActivityLog /> : null}
+          <ThemeProvider>
+            <ToastProvider>
+              <TailpayStack />
+            </ToastProvider>
+          </ThemeProvider>
+        </AppStateProvider>
       </ExitContext.Provider>
     </GestureHandlerRootView>
   )

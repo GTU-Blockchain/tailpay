@@ -6,21 +6,17 @@ Quick setup reference so teammates can work on `app/` and `proxy/` in parallel w
 
 Two people, split by module so we rarely touch the same files. Task details live in [`docs/TODO.md`](./TODO.md). Deadline: **15 December 2026, 23:59 UTC**.
 
-- **Nazan** decides *which token to pay with*: wallet data, token ranking, Request money, and the look of the app.
-- **Uğur (`@ugurkrca`)** makes *the payment happen*: quote, atomic transaction, MWA signature, and sending.
+- **Nazan** decides _which token to pay with_: wallet data, token ranking, Request money, and the look of the app.
+- **Uğur (`@ugurkrca`)** makes _the payment happen_: quote, atomic transaction, MWA signature, and sending.
 
 The repo skeleton, the deployed proxy, and CI are already in place, so neither of us starts from zero.
 
-| | Nazan | Uğur |
-|---|---|---|
-| Modules | `app/src/engine/`, `app/src/solanaPay/`, `app/src/components/` | `app/src/payment/`, `app/src/wallet/`, `app/src/api/`, `proxy/`, `.github/` |
-| Screens | `app/app/index.tsx`, `pay/index.tsx`, `pay/tokens.tsx`, `request/*`, `settings.tsx` | `pay/confirm.tsx`, `pay/paid.tsx` |
+|         | Nazan                                                                               | Uğur                                                                        |
+| ------- | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Modules | `app/src/engine/`, `app/src/solanaPay/`, `app/src/components/`                      | `app/src/payment/`, `app/src/wallet/`, `app/src/api/`, `proxy/`, `.github/` |
+| Screens | `app/app/index.tsx`, `pay/index.tsx`, `pay/tokens.tsx`, `request/*`, `settings.tsx` | `pay/confirm.tsx`, `pay/paid.tsx`                                           |
 
 ### Nazan's tasks (in order)
-
-> [!IMPORTANT]
-> **Nazan, please complete this first:** add the selected token's real `decimals` and `priceUsd` to [`app/src/state/pay-flow-context.tsx`](../app/src/state/pay-flow-context.tsx) and set them in `app/app/pay/tokens.tsx`.
-> The confirm screen still reads both from mock data, so Uğur cannot make a real payment until this is done. It can be its own small PR, ahead of the rest of task 1. Look for `TODO(Nazan)` in the code.
 
 Start here: follow [`docs/DEVELOPMENT.md`](./DEVELOPMENT.md) to set up the emulator, then read "Değerlendirme motoru" in [`docs/TECHNICAL.md`](./TECHNICAL.md). The ranking code is in `app/src/engine/rankTokens.ts`, where the unfinished parts are marked `STUB`.
 
@@ -52,9 +48,9 @@ Start here: follow [`docs/DEVELOPMENT.md`](./DEVELOPMENT.md) to set up the emula
 
 ### Where our work meets
 
-- **Token screen → confirm screen:** `app/src/state/pay-flow-context.tsx`. `confirm.tsx` still looks up decimals and price in the mock data, so Nazan will add the selected token's real `decimals` and `priceUsd` to this context, and Uğur will read them from there.
+- **Token screen → confirm screen:** tailpay's app state (`app/src/tailpay/state`) carries the chosen coin with its real `decimals` and `priceUsd` to the payment flow.
 - **Ranking → quotes:** the engine calls `quoteForToken()` from the payment module for at most 5 preselected tokens. Its signature already exists, so Nazan can build against mocks now.
-- **Shared files** (`pay-flow-context.tsx`, `app/src/api/contract.ts`, `proxy/src/contract.ts`, `docs/proxy-api.md`): tell the other person before changing them.
+- **Shared files** (`app/src/api/contract.ts`, `proxy/src/contract.ts`, `docs/proxy-api.md`): tell the other person before changing them.
 - Need a change in the other person's module? Ask them, or open a small PR and request their review.
 
 ## 1. Working on the Mobile App (`app/`)
@@ -87,15 +83,15 @@ You do **not** need any CoinGecko, Jupiter, or Solana RPC API keys to work on th
 
 ### App Module Map
 
-| Module | Path | Status |
-|---|---|---|
-| Proxy HTTP client & contract types | `app/src/api/` | Real fetch client + mock fixture mode |
-| Wallet / MWA wrapper | `app/src/wallet/` | Thin wrapper over template `SeekerWalletProvider` |
-| Solana Pay parser & URL builder | `app/src/solanaPay/` | Real spec implementation + unit tests |
-| Payment flow pipeline | `app/src/payment/` | Typed stubs + active `SIMULATE_ONLY` safety guard |
-| Token evaluation engine | `app/src/engine/` | Types, locked tokens, `preselectCandidates`, mock `rankTokens` |
-| Shared UI components | `app/src/components/` | `CoinGeckoAttribution`, `QrCodeView` |
-| Screens (Expo Router) | `app/app/` | Home, Pay (`index`/`tokens`/`confirm`/`paid`), Request (`index`/`paid`), Settings |
+| Module                             | Path                  | Status                                                                            |
+| ---------------------------------- | --------------------- | --------------------------------------------------------------------------------- |
+| Proxy HTTP client & contract types | `app/src/api/`        | Real fetch client + mock fixture mode                                             |
+| Wallet / MWA wrapper               | `app/src/wallet/`     | Thin wrapper over template `SeekerWalletProvider`                                 |
+| Solana Pay parser & URL builder    | `app/src/solanaPay/`  | Real spec implementation + unit tests                                             |
+| Payment flow pipeline              | `app/src/payment/`    | Typed stubs + active `SIMULATE_ONLY` safety guard                                 |
+| Token evaluation engine            | `app/src/engine/`     | Types, locked tokens, `preselectCandidates`, mock `rankTokens`                    |
+| Shared UI components               | `app/src/components/` | `CoinGeckoAttribution`, `QrCodeView`                                              |
+| Screens (Expo Router)              | `app/app/`            | Home, Pay (`index`/`tokens`/`confirm`/`paid`), Request (`index`/`paid`), Settings |
 
 ## 2. Working on the Proxy (`proxy/`)
 
