@@ -160,7 +160,7 @@ export interface ExecuteConfirmPaymentParams {
   simulateOnly?: boolean
   /** Override for `EXPO_PUBLIC_MAX_LIVE_USDC` safety cap (live mode only; ignored in simulate mode). */
   maxLiveUsdc?: string
-  /** Optional live token metadata (for when pay-flow-context carries real decimals/priceUsd). */
+  /** Live token metadata (real decimals and USD price) from the wallet's holdings. */
   tokenMetadata?: { decimals?: number | null; priceUsd?: number | null }
   /** Override for `EXPO_PUBLIC_USE_MOCKS` check in `resolveSelectedTokenMetadata`. */
   useMocks?: boolean
@@ -248,8 +248,8 @@ function assertValidTokenMetadata(
 }
 
 /**
- * Isolated token metadata adapter (easy to swap once `pay-flow-context.tsx` carries live
- * `decimals` and `priceUsd`). Never falls back to arbitrary defaults like `?? 6` or `?? 1`.
+ * Token metadata adapter: uses the live `decimals` and `priceUsd` it is given. Never falls back to
+ * arbitrary defaults like `?? 6` or `?? 1`.
  * Mock holdings/snapshots are only allowed when `EXPO_PUBLIC_USE_MOCKS=true`.
  */
 export function resolveSelectedTokenMetadata(
