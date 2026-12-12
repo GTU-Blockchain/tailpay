@@ -8,7 +8,6 @@ export type RootStackParamList = {
   Empty: undefined
   CoinDetail: { coinId: CoinId }
   Activity: undefined
-  Receipt: { id: string }
   Settings: undefined
   Scan: undefined
   CamDenied: undefined
