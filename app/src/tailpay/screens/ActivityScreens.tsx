@@ -70,7 +70,6 @@ export function ActivityScreen({ navigation }: ScreenProps<'Activity'>) {
                       title={item.title}
                       note={item.subline}
                       right={item.amountDisplay}
-                      rightSub={item.timeShort}
                       dimIcon={item.type === 'failed'}
                       style={{ minHeight: 58, paddingVertical: 8 }}
                       onPress={() => setOpenId(item.id)}
