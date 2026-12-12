@@ -32,8 +32,11 @@ To pay with Solana Pay, you need enough of the exact token the merchant asks for
 
 ## Demo
 
-- **APK (GitHub Release):** _coming soon_ ([GitHub Releases](https://github.com/GTU-Blockchain/tap-swap-pay/releases))
+- **APK (GitHub Release):** _coming soon_ ([GitHub Releases](https://github.com/GTU-Blockchain/tailpay/releases))
 - **Demo video (≤3 min):** _coming soon_
+- **Real mainnet payment:** _Solscan link coming soon_
+
+> **Practice mode is on when the app starts.** Your wallet still opens and signs, and the payment is simulated on mainnet with real quotes, but nothing is sent. To make a real payment, turn off **Settings → Practice mode**. A real payment is capped at 1 USDC. Practice mode turns back on each time the app is opened, so nothing is ever spent by accident.
 
 ## How CoinGecko API is used
 
