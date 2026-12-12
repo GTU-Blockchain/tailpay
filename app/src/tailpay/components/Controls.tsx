@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'rea
 import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated'
 import { useTheme } from '../theme/ThemeProvider'
 import { CoinIcon } from './CoinIcon'
+import { DirectionArrow } from './Icons'
 import { Txt } from './Txt'
 import type { RiskLabel } from '@/src/engine/types'
 import type { CoinId } from '../data/coins'
@@ -75,10 +76,13 @@ export function CoinRow({
   rightSubStrong,
   muted,
   dimIcon,
+  direction,
   onPress,
   style,
   accessibilityLabel,
 }: {
+  /** Activity rows: a small arrow on the icon for money sent, received, or a payment that failed. */
+  direction?: 'out' | 'in' | 'failed'
   coinId: CoinId
   title: string
   /** Small text right under the title (the coin's full name). */
@@ -104,7 +108,23 @@ export function CoinRow({
   const content = (
     <>
       <View style={[styles.left, note && muted ? { alignItems: 'flex-start' } : null]}>
-        <CoinIcon coinId={coinId} dim={dimIcon} />
+        <View>
+          <CoinIcon coinId={coinId} dim={dimIcon} />
+          {direction ? (
+            // Sent: up-right, in the text color. Received: down-left, green. Failed: up-right, red.
+            <View
+              style={[styles.direction, { backgroundColor: t.bg, borderColor: t.hairlineStrong }]}
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+            >
+              <DirectionArrow
+                size={12}
+                received={direction === 'in'}
+                color={direction === 'in' ? t.risk.green : direction === 'failed' ? t.risk.red : t.ink}
+              />
+            </View>
+          ) : null}
+        </View>
         <View style={styles.meta}>
           <View style={styles.titleRow}>
             <Txt size={16} weight={muted ? 500 : 600} ls={-0.01} lh={1.3} color={muted ? t.muted : t.ink}>
@@ -228,6 +248,17 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 12,
     borderRadius: 10,
+  },
+  direction: {
+    position: 'absolute',
+    top: -4,
+    left: -4,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   left: { flexDirection: 'row', alignItems: 'center', gap: 12, minWidth: 0, flex: 1 },
   meta: { flex: 1, minWidth: 0 },

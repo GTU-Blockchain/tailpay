@@ -38,7 +38,11 @@ export function AllCoinsScreen({ navigation }: ScreenProps<'AllCoins'>) {
               noteStrong={q.riskHigh}
               riskLevel={q.riskLevel}
               // The first reason is the cost, which the row already shows on the right.
-              detail={q.reasons?.slice(1).join(' · ')}
+              detail={q.reasons
+                ?.slice(1)
+                // Most coins are listed, so saying it on every row is noise; "Unlisted" is kept.
+                .filter((reason) => reason !== 'Listed on CoinGecko')
+                .join(' · ')}
               right={q.payUsdStr}
               rightSub={
                 isSel ? 'Selected' : 'Have ' + formatBalance(coinOf(state, q.coinId), state.balances[q.coinId] ?? 0)

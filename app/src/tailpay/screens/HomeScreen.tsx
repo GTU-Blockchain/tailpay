@@ -8,6 +8,7 @@ import { CoinRow } from '../components/Controls'
 import { PayArrowIcon, QrIcon, RightChevron } from '../components/Icons'
 import { BodyCopy, Footer, Hero, HeroAmount, Screen, SectionTitle, TopBar } from '../components/Layout'
 import { CoinGeckoCredit } from '../components/CoinGeckoCredit'
+import { LogoMark } from '../components/LogoMark'
 import { PayChooser } from '../components/PayChooser'
 import { Txt } from '../components/Txt'
 import type { CoinId } from '../data/coins'
@@ -49,7 +50,7 @@ export function HomeScreen({ navigation }: ScreenProps<'Home'>) {
     return (
       <Screen scroll>
         <TopBar>
-          {onExit ? <BackButton label="Close" onPress={onExit} /> : null}
+          {onExit ? <BackButton label="Close" onPress={onExit} /> : <LogoMark />}
           <SettingsButton onPress={() => navigation.navigate('Settings')} />
         </TopBar>
         <Hero label="Total balance" caps>
@@ -120,7 +121,7 @@ export function HomeScreen({ navigation }: ScreenProps<'Home'>) {
       <BlurTargetView ref={blurTarget} style={styles.scroll}>
         <Screen>
           <TopBar>
-            {onExit ? <BackButton label="Close" onPress={onExit} /> : null}
+            {onExit ? <BackButton label="Close" onPress={onExit} /> : <LogoMark />}
             <SettingsButton onPress={() => navigation.navigate('Settings')} />
           </TopBar>
           <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false} bounces={false}>

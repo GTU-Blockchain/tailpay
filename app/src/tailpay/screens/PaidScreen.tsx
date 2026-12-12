@@ -1,6 +1,12 @@
 import React, { useEffect } from 'react'
 import { Linking, StyleSheet, View } from 'react-native'
-import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated'
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated'
 import { PrimaryButton, QuietButton } from '../components/Buttons'
 import { CoinCard } from '../components/CoinCard'
 import { CoinGeckoCredit } from '../components/CoinGeckoCredit'
@@ -14,12 +20,12 @@ import { coinOf, useAppState } from '../state/AppState'
 
 const START_Y = -234
 
-function easeOutBackSoft(t: number) {
-  'worklet'
-  const c1 = 1.1
-  const c3 = 2.1
-  return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2)
-}
+/**
+ * The card comes back out of the slot slowly and settles without bouncing: 0.9 s, easing out.
+ * The balance rolls down over the same time, so the two finish together.
+ */
+const SLIDE_MS = 900
+const SLIDE_EASING = Easing.bezier(0.22, 1, 0.36, 1)
 
 export function PaidScreen({ navigation, route }: ScreenProps<'Paid'>) {
   const { state } = useAppState()
@@ -32,11 +38,11 @@ export function PaidScreen({ navigation, route }: ScreenProps<'Paid'>) {
   // The card slides back out of the slot while its balance rolls down to the new value.
   const slide = useSharedValue(animate ? 0 : 1)
   useEffect(() => {
-    if (animate) slide.value = withTiming(1, { duration: 540, easing: easeOutBackSoft })
+    if (animate) slide.value = withTiming(1, { duration: SLIDE_MS, easing: SLIDE_EASING })
   }, [animate, slide])
   const cardStyle = useAnimatedStyle(() => ({ transform: [{ translateY: START_Y * (1 - slide.value) }] }))
   const shadowStyle = useAnimatedStyle(() => ({ opacity: Math.max(0, 1 - slide.value * 1.35) }))
-  const p = useProgress(animate, { delay: 160, duration: 740 })
+  const p = useProgress(animate, { delay: 120, duration: SLIDE_MS - 120 })
 
   if (!r) return null
   const def = coinOf(state, r.coinId)

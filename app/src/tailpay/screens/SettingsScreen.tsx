@@ -128,7 +128,12 @@ export function SettingsScreen({ navigation }: ScreenProps<'Settings'>) {
             <TextLink label="Copy" onPress={copy} />
           </View>
           <View style={{ marginTop: 12 }}>
-            <SecondaryButton label="Disconnect" onPress={disconnect} />
+            <SecondaryButton
+              label="Disconnect"
+              onPress={disconnect}
+              // The same surface as Home's Pay and Request cards.
+              style={{ backgroundColor: t.surfacePanel, borderWidth: 1, borderColor: t.hairline, borderRadius: 16 }}
+            />
           </View>
           {openLegacy ? (
             <View style={{ marginTop: 16, alignItems: 'flex-start' }}>

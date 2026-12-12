@@ -72,6 +72,7 @@ export function ActivityScreen({ navigation }: ScreenProps<'Activity'>) {
                       note={item.subline}
                       right={item.amountDisplay}
                       dimIcon={item.type === 'failed'}
+                      direction={item.type === 'received' ? 'in' : item.type === 'failed' ? 'failed' : 'out'}
                       style={{ minHeight: 58, paddingVertical: 8 }}
                       onPress={() => setOpenId(item.id)}
                       accessibilityLabel={`${item.title}, ${item.subline}, ${item.amountDisplay}, ${item.timeShort}`}
