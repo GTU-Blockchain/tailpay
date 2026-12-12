@@ -112,10 +112,6 @@ export function DevGalleryScreen({ navigation }: ScreenProps<'DevGallery'>) {
       title: 'Diğer',
       items: [
         { label: 'Hareketler', run: () => navigation.navigate('Activity') },
-        {
-          label: 'Makbuz detayı',
-          run: () => state.activity[0] && navigation.navigate('Receipt', { id: state.activity[0].id }),
-        },
         { label: 'Coin detayı · BONK', run: () => navigation.navigate('CoinDetail', { coinId: 'bonk' }) },
         { label: 'Coin detayı · SOL', run: () => navigation.navigate('CoinDetail', { coinId: 'sol' }) },
         { label: 'Logosuz coin (DRIFT cüzdanı)', run: () => wallet('nologo') },

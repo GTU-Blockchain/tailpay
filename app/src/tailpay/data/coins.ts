@@ -13,6 +13,8 @@ export interface CoinDef {
   /** Mint address (`SOL` for native SOL). */
   mint: string
   name: string
+  /** The coin's full name (e.g. Jupiter for JUP), shown small under the short name. */
+  fullName?: string
   /** Balance in coin units. */
   balance: number
   /** Balance in USD. */
@@ -69,6 +71,7 @@ export const COIN_DEFS: Record<string, CoinDef> = {
     mint: USDC_MINT,
     logo: COIN_LOGOS.usdc,
     name: 'USDC',
+    fullName: 'USD Coin',
     balance: 14.5,
     usd: 14.5,
     decimals: 2,
@@ -88,6 +91,7 @@ export const COIN_DEFS: Record<string, CoinDef> = {
     mint: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263',
     logo: COIN_LOGOS.bonk,
     name: 'BONK',
+    fullName: 'Bonk',
     balance: 1450000,
     usd: 31.9,
     decimals: 0,
@@ -108,6 +112,7 @@ export const COIN_DEFS: Record<string, CoinDef> = {
     mint: 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN',
     logo: COIN_LOGOS.jup,
     name: 'JUP',
+    fullName: 'Jupiter',
     balance: 42,
     usd: 35.28,
     decimals: 2,
@@ -129,6 +134,7 @@ export const COIN_DEFS: Record<string, CoinDef> = {
     mint: '7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr',
     logo: COIN_LOGOS.popcat,
     name: 'POPCAT',
+    fullName: 'Popcat',
     balance: 18.5,
     usd: 7.77,
     decimals: 2,
@@ -150,6 +156,7 @@ export const COIN_DEFS: Record<string, CoinDef> = {
     mint: '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU',
     logo: COIN_LOGOS.samo,
     name: 'SAMO',
+    fullName: 'Samoyedcoin',
     balance: 9200,
     usd: 12.88,
     decimals: 0,
@@ -169,6 +176,7 @@ export const COIN_DEFS: Record<string, CoinDef> = {
     id: 'drift',
     mint: 'DriFtupJYLTosbwoN8koMbEYSx54aFAVLddWsbksjwg7',
     name: 'DRIFT',
+    fullName: 'Drift',
     balance: 18.4,
     usd: 9.57,
     decimals: 1,
@@ -191,6 +199,7 @@ export const COIN_DEFS: Record<string, CoinDef> = {
     mint: NATIVE_SOL_MINT,
     logo: COIN_LOGOS.sol,
     name: 'SOL',
+    fullName: 'Solana',
     balance: 0.185,
     usd: 31.08,
     decimals: 3,

@@ -127,11 +127,62 @@ export function SettingsButton({ onPress }: { onPress: () => void }) {
   )
 }
 
+/** Brand colors for the icon squares on the home action cards. */
+export const ACTION_COLORS = { pay: '#F06A1A', request: '#1F7A55' }
+
+/** A card with a colored icon square, a title and a short line under it. */
+export function ActionCard({
+  title,
+  subtitle,
+  icon,
+  color,
+  accent = color,
+  onPress,
+}: {
+  title: string
+  subtitle: string
+  icon: React.ReactNode
+  /** Background of the icon square. */
+  color: string
+  /** The card's own color: its border turns this color on hover or press. Defaults to `color`. */
+  accent?: string
+  onPress: () => void
+}) {
+  const t = useTheme()
+  const [hovered, setHovered] = React.useState(false)
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={title + ', ' + subtitle}
+      onPress={onPress}
+      onHoverIn={() => setHovered(true)}
+      onHoverOut={() => setHovered(false)}
+      style={({ pressed }) => [
+        styles.card,
+        { backgroundColor: t.surfacePanel, borderColor: hovered || pressed ? accent : t.hairline },
+        pressed ? { opacity: 0.85 } : null,
+      ]}
+    >
+      <View style={[styles.cardIcon, { backgroundColor: color }]}>{icon}</View>
+      <View>
+        <Txt size={15} weight={700} ls={-0.01} lh={1.3}>
+          {title}
+        </Txt>
+        <Txt size={12} muted lh={1.3} numberOfLines={1} style={{ marginTop: 1 }}>
+          {subtitle}
+        </Txt>
+      </View>
+    </Pressable>
+  )
+}
+
 export function ButtonRow({ children }: { children: React.ReactNode }) {
   return <View style={styles.row}>{children}</View>
 }
 
 const styles = StyleSheet.create({
+  card: { flex: 1, padding: 12, borderRadius: 16, borderWidth: 1, gap: 10 },
+  cardIcon: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   primary: {
     width: '100%',
     height: 52,

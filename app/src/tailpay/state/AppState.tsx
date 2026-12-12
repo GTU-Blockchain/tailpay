@@ -173,7 +173,7 @@ export const initialState: AppState = {
   walletVariant: 'standard',
   ...walletFor('standard'),
   activity: DEFAULT_ACTIVITY,
-  lastPaymentText: 'Kronotrop Coffee, yesterday, 4.50 USDC',
+  lastPaymentText: 'Kronotrop Coffee, yesterday',
   appearance: 'system',
   request: null,
   quotes: [],
@@ -256,9 +256,7 @@ export function reducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         activity,
-        lastPaymentText: last
-          ? last.title + ', ' + last.timeShort + ', ' + last.amountDisplay.replace(/^-/, '')
-          : 'No payments yet',
+        lastPaymentText: last ? last.title + ', ' + last.timeShort : 'No payments yet',
       }
     }
     case 'paymentStarted':
@@ -335,7 +333,7 @@ export function reducer(state: AppState, action: Action): AppState {
       return {
         ...next,
         activity: [item, ...state.activity],
-        lastPaymentText: req.label + ', just now, ' + amountStr,
+        lastPaymentText: req.label + ', just now',
         pendingHomeRoll: {
           coinId: q.coinId,
           fromTotal: oldTotal,
@@ -378,7 +376,7 @@ export function reducer(state: AppState, action: Action): AppState {
       const amt = action.usdc.toFixed(2)
       return {
         ...next,
-        lastPaymentText: 'Received ' + amt + ' USDC, just now',
+        lastPaymentText: 'Payment received, just now',
         activity: [
           {
             id: 'r-' + (action.signature ?? Date.now()),

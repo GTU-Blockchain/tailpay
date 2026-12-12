@@ -23,7 +23,7 @@ export function EmptyWalletView({ onSettings, onRequest }: { onSettings: () => v
       <TopBar>
         <SettingsButton onPress={onSettings} />
       </TopBar>
-      <Hero label="Your balance">
+      <Hero label="Total balance" caps>
         <HeroAmount prefix="$" whole="0" cents="00" />
       </Hero>
       <View style={[styles.body, { borderTopColor: t.hairline }]}>

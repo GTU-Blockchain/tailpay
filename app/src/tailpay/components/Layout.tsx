@@ -37,8 +37,15 @@ export function Screen({
   return <View style={[base, { paddingTop: insets.top + 6 }]}>{children}</View>
 }
 
-export function TopBar({ children }: { children?: ReactNode }) {
-  return <View style={styles.topbar}>{children}</View>
+export function TopBar({
+  children,
+  compact,
+}: {
+  children?: ReactNode
+  /** The short bar, for screens drawn over the camera. */
+  compact?: boolean
+}) {
+  return <View style={[styles.topbar, compact ? styles.topbarCompact : null]}>{children}</View>
 }
 
 export function Footer({
@@ -77,10 +84,13 @@ export function Hero({
   tone = 'default',
   sub,
   subFull,
+  caps,
   children,
 }: {
   label: string
   tone?: HeroLabelTone
+  /** Larger label in capital letters, for the main balance. */
+  caps?: boolean
   sub?: string
   /** The full text behind `sub` (e.g. the whole recipient address), shown when `sub` is tapped. */
   subFull?: string
@@ -93,12 +103,12 @@ export function Hero({
     <View style={styles.hero}>
       <View style={styles.heroHead}>
         <Txt
-          size={15}
+          size={caps ? 17 : 15}
           weight={tone === 'default' ? 500 : 600}
-          ls={-0.01}
+          ls={caps ? 0.06 : -0.01}
           color={color}
           numberOfLines={1}
-          style={{ flexShrink: 1 }}
+          style={caps ? { flexShrink: 1, textTransform: 'uppercase' } : { flexShrink: 1 }}
         >
           {label}
         </Txt>
@@ -179,12 +189,15 @@ export function HeroAmount({
   unit,
   prefix,
   sign,
+  trailing,
 }: {
   whole: string
   cents: string
   unit?: string
   prefix?: string
   sign?: string
+  /** Shown on the right, on the same line as the amount (e.g. "= 4.90 USDC"). */
+  trailing?: ReactNode
 }) {
   const t = useTheme()
   const s = AMOUNT_SIZES[heroLengthClass(whole, Boolean(unit))]
@@ -221,6 +234,7 @@ export function HeroAmount({
           {unit}
         </Txt>
       ) : null}
+      {trailing ? <View style={styles.amountTrailing}>{trailing}</View> : null}
     </View>
   )
 }
@@ -286,14 +300,16 @@ export function Line({ label, value, icon }: { label: string; value: string; ico
 }
 
 const styles = StyleSheet.create({
+  // Tall enough to move the content down and leave room for a logo on the left.
   topbar: {
-    height: 44,
+    height: 68,
     paddingHorizontal: 20,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
   },
+  topbarCompact: { height: 44 },
   footer: {
     marginTop: 'auto',
     paddingHorizontal: 20,
@@ -308,6 +324,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 10,
   },
+  amountTrailing: { marginLeft: 'auto', paddingLeft: 10, flexShrink: 1, minWidth: 0 },
   amount: {
     flexDirection: 'row',
     alignItems: 'baseline',

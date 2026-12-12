@@ -1,6 +1,6 @@
 import React from 'react'
 import { StyleSheet, View } from 'react-native'
-import { BackButton } from '../components/Buttons'
+import { BackButton, SettingsButton } from '../components/Buttons'
 import { CoinCard } from '../components/CoinCard'
 import { Footer, Hero, HeroAmount, Line, Lines, Screen, TopBar } from '../components/Layout'
 import { CoinGeckoCredit } from '../components/CoinGeckoCredit'
@@ -23,6 +23,7 @@ export function CoinDetailScreen({ navigation, route }: ScreenProps<'CoinDetail'
     <Screen scroll>
       <TopBar>
         <BackButton onPress={() => navigation.goBack()} />
+        <SettingsButton onPress={() => navigation.navigate('Settings')} />
       </TopBar>
       <Hero label={def.name} tone="strong" sub={def.priceStr}>
         <HeroAmount prefix="$" whole={parts.whole} cents={parts.cents} />

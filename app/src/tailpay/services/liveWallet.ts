@@ -104,6 +104,8 @@ function coinFromHolding(holding: WalletTokenHolding, market: TokenMarketSnapsho
     riskReasons: undefined,
     contextLine: undefined,
     twoStep: undefined,
+    // CoinGecko's full name; without pool data it is the short mint, the same as the symbol.
+    fullName: holding.name !== holding.symbol ? holding.name : base.fullName,
     balance: holding.uiBalance,
     usd,
     priceUsd: price,

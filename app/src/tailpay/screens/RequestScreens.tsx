@@ -3,7 +3,14 @@ import React, { useEffect, useState } from 'react'
 import { Linking, Pressable, Share, StyleSheet, View } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
 import { proxyClient } from '@/src/api/proxyClient'
-import { BackButton, ButtonRow, PrimaryButton, QuietButton, SecondaryButton } from '../components/Buttons'
+import {
+  BackButton,
+  ButtonRow,
+  PrimaryButton,
+  QuietButton,
+  SecondaryButton,
+  SettingsButton,
+} from '../components/Buttons'
 import { CoinCard } from '../components/CoinCard'
 import { Tab } from '../components/Controls'
 import { BackspaceIcon } from '../components/Icons'
@@ -79,7 +86,14 @@ export function RequestAmountScreen({ navigation }: ScreenProps<'RequestAmount'>
   const dispWhole = formatFixed(Number(raw[0] || '0'), 0)
   const dispCents = raw.length > 1 ? (raw[1] + '00').slice(0, 2) : '00'
   const usdc = rate ? requestUsdc(input, rate.perUsdc) : 0
-  const typed = splitDecimalParts(parseFloat(input) || 0)
+  const usdcText = rate ? `= ${formatFixed(usdc, 2)} USDC` : '= … USDC'
+  // When the amount and its USDC value no longer fit on one line, the USDC value moves under it.
+  const usdcBelow = dispWhole.length + usdcText.length >= 19
+
+  // Every request starts from 0: the seller types the amount.
+  useEffect(() => {
+    dispatch({ type: 'setFiat', input: '0' })
+  }, [dispatch])
 
   const press = (key: string) => {
     dispatch({ type: 'setFiat', input: applyKey(input, key, pristine) })
@@ -90,9 +104,26 @@ export function RequestAmountScreen({ navigation }: ScreenProps<'RequestAmount'>
     <Screen>
       <TopBar>
         <BackButton onPress={() => navigation.goBack()} />
+        <SettingsButton onPress={() => navigation.navigate('Settings')} />
       </TopBar>
       <Hero label="Request payment">
-        <HeroAmount whole={dispWhole} cents={dispCents} unit={cur} />
+        <HeroAmount
+          whole={dispWhole}
+          cents={dispCents}
+          unit={cur}
+          trailing={
+            usdcBelow ? undefined : (
+              <Txt size={16} weight={600} muted numberOfLines={1}>
+                {usdcText}
+              </Txt>
+            )
+          }
+        />
+        {usdcBelow ? (
+          <Txt size={14} weight={600} muted numberOfLines={1} style={styles.usdcBelow}>
+            {usdcText}
+          </Txt>
+        ) : null}
       </Hero>
       <View style={styles.currencyTabs} accessibilityRole="tablist" accessibilityLabel="Currency">
         {CURRENCIES.map((c) => (
@@ -100,12 +131,9 @@ export function RequestAmountScreen({ navigation }: ScreenProps<'RequestAmount'>
         ))}
       </View>
       <View style={styles.rateBlock}>
-        <Txt size={15} weight={600} lh={1.35}>
-          {rate ? `${typed.whole}.${typed.cents} ${cur} is about ${usdc.toFixed(2)} USDC` : 'Loading the rate…'}
-        </Txt>
         <View style={styles.rateMeta}>
           <Txt size={14} muted>
-            {rate?.rateText ?? ' '}
+            {rate?.rateText ?? 'Loading the rate…'}
           </Txt>
           <CoinGeckoCredit prefix="Rate by" />
         </View>
@@ -136,7 +164,7 @@ export function RequestAmountScreen({ navigation }: ScreenProps<'RequestAmount'>
 
       <Footer style={{ marginTop: 0 }}>
         <PrimaryButton
-          label="Show code"
+          label="Show QR"
           disabled={usdc <= 0}
           onPress={() => navigation.navigate('RequestCode', { usdc })}
         />
@@ -346,6 +374,7 @@ export function RateUnavailableScreen({ navigation }: ScreenProps<'RateUnavailab
 const styles = StyleSheet.create({
   currencyTabs: { marginTop: 10, paddingHorizontal: 15, flexDirection: 'row', alignItems: 'center', gap: 10 },
   rateBlock: { marginTop: 10, paddingHorizontal: 20 },
+  usdcBelow: { marginTop: 2 },
   rateMeta: { marginTop: 4, flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 },
   keypad: {
     marginTop: 'auto',

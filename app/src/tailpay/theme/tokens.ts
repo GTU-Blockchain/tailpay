@@ -32,8 +32,8 @@ export interface Theme {
 
 export const lightTheme: Theme = {
   name: 'light',
-  bg: '#ECEEF0',
-  surface: '#E2E5E9',
+  bg: '#E4E7EA',
+  surface: '#D5D9DF',
   surfacePanel: '#F6F7F8',
   ink: '#111316',
   muted: '#50565E',
@@ -94,7 +94,6 @@ export const scanColors = {
   bg: '#0D1015',
   scene: '#11151B',
   closeBg: '#20252E',
-  pasteBg: '#252A32',
   vignette: 'rgba(7, 9, 12, 0.58)',
 }
 

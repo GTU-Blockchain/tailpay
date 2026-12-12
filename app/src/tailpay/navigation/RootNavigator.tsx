@@ -2,7 +2,7 @@ import React from 'react'
 import { DarkTheme, DefaultTheme, NavigationContainer, type Theme as NavTheme } from '@react-navigation/native'
 import { createNativeStackNavigator } from '@react-navigation/native-stack'
 import { StatusBar } from 'expo-status-bar'
-import { ActivityScreen, ReceiptScreen } from '../screens/ActivityScreens'
+import { ActivityScreen } from '../screens/ActivityScreens'
 import { AllCoinsScreen } from '../screens/AllCoinsScreen'
 import { CamDeniedScreen } from '../screens/CamDeniedScreen'
 import { ChooseScreen } from '../screens/ChooseScreen'
@@ -80,7 +80,6 @@ export function TailpayStack() {
             <Stack.Screen name="Empty" component={EmptyWalletScreen} />
             <Stack.Screen name="CoinDetail" component={CoinDetailScreen} options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="Activity" component={ActivityScreen} options={{ animation: 'slide_from_right' }} />
-            <Stack.Screen name="Receipt" component={ReceiptScreen} options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="Settings" component={SettingsScreen} options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="DevGallery" component={DevGalleryScreen} options={{ animation: 'slide_from_right' }} />
 

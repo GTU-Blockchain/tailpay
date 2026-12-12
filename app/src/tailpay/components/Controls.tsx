@@ -64,6 +64,7 @@ export function Toggle({ value, onChange, label }: { value: boolean; onChange: (
 export function CoinRow({
   coinId,
   title,
+  subtitle,
   qty,
   note,
   noteStrong,
@@ -80,6 +81,8 @@ export function CoinRow({
 }: {
   coinId: CoinId
   title: string
+  /** Small text right under the title (the coin's full name). */
+  subtitle?: string
   qty?: string
   note?: string
   noteStrong?: boolean
@@ -113,6 +116,11 @@ export function CoinRow({
               </Txt>
             ) : null}
           </View>
+          {subtitle ? (
+            <Txt size={13} muted lh={1.3} numberOfLines={1}>
+              {subtitle}
+            </Txt>
+          ) : null}
           {note ? (
             <View style={styles.noteRow}>
               {riskLevel ? <View style={[styles.riskDot, { backgroundColor: t.risk[riskLevel] }]} /> : null}
