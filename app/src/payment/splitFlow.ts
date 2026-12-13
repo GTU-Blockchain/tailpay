@@ -205,7 +205,7 @@ export async function executeSplitPayment(params: ExecuteSplitPaymentParams): Pr
     if (!isFresh()) continue
 
     params.onProgress?.('checking')
-    const verified = txs.slice(0, last).map((tx) => verifyCompiledSwapOnlyTx(tx, { payer }))
+    const verified = await Promise.all(txs.slice(0, last).map((tx) => verifyCompiledSwapOnlyTx(tx, { payer })))
     verified.push(
       await verifyCompiledAtomicPayTx(txs[last], {
         outputMint: request.outputMint,

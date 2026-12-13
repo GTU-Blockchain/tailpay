@@ -11,7 +11,6 @@ import {
   getBase64Encoder,
   getTransactionDecoder,
   getTransactionEncoder,
-  getU32Decoder,
   type Instruction,
   pipe,
   setTransactionMessageComputeUnitLimit,
@@ -52,31 +51,29 @@ import {
 } from '@/src/payment/types'
 import {
   assertValidAddress,
+  assertValidComputeBudgetInstruction,
   assertValidTransferAmount,
   ceilDivBigInt,
+  COMPUTE_BUDGET_PROGRAM_ADDRESS,
   convertJupInstruction,
   convertLookupTables,
   decodeBlockhashWithMetadata,
   isOversizedTransactionError,
+  MAX_COMPUTE_UNIT_LIMIT,
   MAX_U64,
   numberToRational,
   parseDecimalToBaseUnits,
   parseUnsignedBigInt,
+  validateJupiterInstructions,
 } from '@/src/payment/validation'
 import { assertSimulationSucceeded } from '@/src/payment/verifyTx'
 import { USDC_MAINNET_MINT } from '@/src/solanaPay/types'
-
-const COMPUTE_BUDGET_PROGRAM_ADDRESS = address('ComputeBudget111111111111111111111111111111')
-const COMPUTE_UNIT_LIMIT_DISCRIMINATOR = 2
-const COMPUTE_UNIT_PRICE_DISCRIMINATOR = 3
-const MAX_COMPUTE_UNIT_LIMIT = 1_400_000
 
 const base58Decoder = getBase58Decoder()
 const base64Decoder = getBase64Decoder()
 const base64Encoder = getBase64Encoder()
 const transactionDecoder = getTransactionDecoder()
 const transactionEncoder = getTransactionEncoder()
-const u32Decoder = getU32Decoder()
 
 const DEFINITIVE_PRE_SEND_RPC_ERROR_CODES = new Set([
   'BAD_REQUEST',
@@ -92,24 +89,6 @@ function defaultDelay(ms: number): Promise<void> {
     return Promise.resolve()
   }
   return new Promise((resolve) => setTimeout(resolve, ms))
-}
-
-function isSetComputeUnitLimitInstruction(ix: Instruction): boolean {
-  return (
-    ix.programAddress === COMPUTE_BUDGET_PROGRAM_ADDRESS &&
-    ix.data !== undefined &&
-    ix.data.byteLength === 5 &&
-    ix.data[0] === COMPUTE_UNIT_LIMIT_DISCRIMINATOR
-  )
-}
-
-function isSetComputeUnitPriceInstruction(ix: Instruction): boolean {
-  return (
-    ix.programAddress === COMPUTE_BUDGET_PROGRAM_ADDRESS &&
-    ix.data !== undefined &&
-    ix.data.byteLength === 9 &&
-    ix.data[0] === COMPUTE_UNIT_PRICE_DISCRIMINATOR
-  )
 }
 
 function assertValidComputeUnitLimit(units: number, label: string): void {
@@ -430,14 +409,14 @@ async function validateAndExtractSwapParts(params: BuildAtomicPayTxParams) {
   let jupiterPriceIx: Instruction | null = null
   const extraComputeBudgetIxs: Instruction[] = []
 
-  for (const ix of rawComputeBudgetIxs) {
-    if (isSetComputeUnitLimitInstruction(ix)) {
+  for (let idx = 0; idx < rawComputeBudgetIxs.length; idx++) {
+    const ix = rawComputeBudgetIxs[idx]
+    const parsed = assertValidComputeBudgetInstruction(ix, `Jupiter computeBudget[${idx}]`)
+    if (parsed.kind === 'limit') {
       if (jupiterLimitIx === null) {
-        const units = u32Decoder.decode(ix.data!, 1)
-        assertValidComputeUnitLimit(units, 'Jupiter SetComputeUnitLimit')
         jupiterLimitIx = ix
       }
-    } else if (isSetComputeUnitPriceInstruction(ix)) {
+    } else if (parsed.kind === 'price') {
       if (jupiterPriceIx === null) {
         jupiterPriceIx = ix
       }
@@ -457,6 +436,18 @@ async function validateAndExtractSwapParts(params: BuildAtomicPayTxParams) {
     convertJupInstruction(ix, `other[${idx}]`, payer),
   )
   const tipInstruction = jupBuild.tipInstruction ? convertJupInstruction(jupBuild.tipInstruction, 'tip', payer) : null
+
+  await validateJupiterInstructions({
+    inputMint: quoteInputMint,
+    instructions: [
+      ...setupInstructions.map((ix, idx) => ({ ix, section: `setup[${idx}]` })),
+      { isSwap: true, ix: swapInstruction, section: 'swap' },
+      ...(cleanupInstruction ? [{ ix: cleanupInstruction, section: 'cleanup' }] : []),
+      ...otherInstructions.map((ix, idx) => ({ ix, section: `other[${idx}]` })),
+      ...(tipInstruction ? [{ ix: tipInstruction, section: 'tip' }] : []),
+    ],
+    payer,
+  })
 
   const lookupTables = convertLookupTables(jupBuild.addressesByLookupTableAddress)
   const lifetime = decodeBlockhashWithMetadata(jupBuild.blockhashWithMetadata)

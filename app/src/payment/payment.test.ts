@@ -299,12 +299,51 @@ describe('payment module', () => {
 
 describe('buildAtomicPayTx — wire decoding, instruction order, ALTs, and accounts', () => {
   it('compiles an unsigned v0 tx with exact 9-part instruction order, transferChecked, references, ALT compression, and real wire byteLength', async () => {
-    const setupProg1 = testAddress(101)
-    const setupProg2 = testAddress(102)
-    const cleanupProg = testAddress(103)
-    const otherProg1 = testAddress(104)
-    const otherProg2 = testAddress(105)
-    const tipProg = testAddress(106)
+    const SYSTEM_PROGRAM = '11111111111111111111111111111111'
+    const [[payerUsdcAta], [payerWsolAta]] = await Promise.all([
+      findAssociatedTokenPda({
+        mint: address(USDC_MAINNET_MINT),
+        owner: address(TAKER),
+        tokenProgram: TOKEN_PROGRAM_ADDRESS,
+      }),
+      findAssociatedTokenPda({
+        mint: address(MOCK_MINTS.WSOL),
+        owner: address(TAKER),
+        tokenProgram: TOKEN_PROGRAM_ADDRESS,
+      }),
+    ])
+    const makeCreatePayerAtaIx = (ata: Address, mint: string): JupInstruction =>
+      makeInstruction(
+        ASSOCIATED_TOKEN_PROGRAM_ADDRESS,
+        [1],
+        [
+          { isSigner: true, isWritable: true, pubkey: TAKER },
+          { isSigner: false, isWritable: true, pubkey: ata },
+          { isSigner: false, isWritable: false, pubkey: TAKER },
+          { isSigner: false, isWritable: false, pubkey: mint },
+          { isSigner: false, isWritable: false, pubkey: SYSTEM_PROGRAM },
+          { isSigner: false, isWritable: false, pubkey: TOKEN_PROGRAM_ADDRESS },
+        ],
+      )
+    const closeWsolIx = makeInstruction(
+      TOKEN_PROGRAM_ADDRESS,
+      [9],
+      [
+        { isSigner: false, isWritable: true, pubkey: payerWsolAta },
+        { isSigner: false, isWritable: true, pubkey: TAKER },
+        { isSigner: true, isWritable: false, pubkey: TAKER },
+      ],
+    )
+    const heapFrameBytes = new Uint8Array(5)
+    heapFrameBytes[0] = 1
+    heapFrameBytes.set(u32Encoder.encode(65_536), 1)
+    const loadedSizeBytes = new Uint8Array(5)
+    loadedSizeBytes[0] = 4
+    loadedSizeBytes.set(u32Encoder.encode(1_048_576), 1)
+    const selfSystemTransferBytes = new Uint8Array(12)
+    selfSystemTransferBytes.set(u32Encoder.encode(2), 0)
+    selfSystemTransferBytes.set(u64Encoder.encode(0n), 4)
+
     const altAddress = testAddress(200)
     const refA = testAddress(301)
     const refB = testAddress(302)
@@ -322,11 +361,7 @@ describe('buildAtomicPayTx — wire decoding, instruction order, ALTs, and accou
         blockhash: rawBlockhashBytes,
         lastValidBlockHeight: 457_147_507,
       },
-      cleanupInstruction: makeInstruction(
-        cleanupProg,
-        [0x77],
-        [{ isSigner: false, isWritable: true, pubkey: swapPoolAccounts[0] }],
-      ),
+      cleanupInstruction: closeWsolIx,
       computeBudgetInstructions: [
         {
           accounts: [],
@@ -336,11 +371,14 @@ describe('buildAtomicPayTx — wire decoding, instruction order, ALTs, and accou
       ],
       inAmount: '123456',
       otherAmountThreshold: '3010000',
-      otherInstructions: [makeInstruction(otherProg1, [0x81]), makeInstruction(otherProg2, [0x82])],
+      otherInstructions: [
+        makeInstruction(COMPUTE_BUDGET_PROGRAM, Array.from(heapFrameBytes)),
+        makeInstruction(COMPUTE_BUDGET_PROGRAM, Array.from(loadedSizeBytes)),
+      ],
       outAmount: '3050000',
       setupInstructions: [
-        makeInstruction(setupProg1, [0x31], [{ isSigner: true, isWritable: true, pubkey: TAKER }]),
-        makeInstruction(setupProg2, [0x32]),
+        makeCreatePayerAtaIx(payerWsolAta, MOCK_MINTS.WSOL),
+        makeCreatePayerAtaIx(payerUsdcAta, USDC_MAINNET_MINT),
       ],
       swapInstruction: makeInstruction(
         JUPITER_PROGRAM,
@@ -354,11 +392,10 @@ describe('buildAtomicPayTx — wire decoding, instruction order, ALTs, and accou
           })),
         ],
       ),
-      tipInstruction: makeInstruction(
-        tipProg,
-        [0x99],
-        [{ isSigner: false, isWritable: true, pubkey: testAddress(500) }],
-      ),
+      tipInstruction: makeInstruction(SYSTEM_PROGRAM, Array.from(selfSystemTransferBytes), [
+        { isSigner: true, isWritable: true, pubkey: TAKER },
+        { isSigner: false, isWritable: true, pubkey: TAKER },
+      ]),
     })
 
     const quote = makeQuote(jupBuild)
@@ -430,15 +467,15 @@ describe('buildAtomicPayTx — wire decoding, instruction order, ALTs, and accou
     expect(ixs.map((ix) => ix.programAddress)).toEqual([
       COMPUTE_BUDGET_PROGRAM, // 1. Compute unit limit (added at position 1)
       COMPUTE_BUDGET_PROGRAM, // 2. Compute unit price (from Jupiter)
-      setupProg1, // 3a. Jupiter setup
-      setupProg2, // 3b. Jupiter setup
+      ASSOCIATED_TOKEN_PROGRAM_ADDRESS, // 3a. Jupiter setup (wSOL ATA)
+      ASSOCIATED_TOKEN_PROGRAM_ADDRESS, // 3b. Jupiter setup (USDC ATA)
       JUPITER_PROGRAM, // 4. Jupiter swap
       ASSOCIATED_TOKEN_PROGRAM_ADDRESS, // 5. Idempotent recipient USDC ATA creation
       TOKEN_PROGRAM_ADDRESS, // 6. USDC transferChecked + references
-      cleanupProg, // 7. Jupiter cleanup
-      otherProg1, // 8a. Jupiter otherInstructions
-      otherProg2, // 8b. Jupiter otherInstructions
-      tipProg, // 9. Jupiter tipInstruction
+      TOKEN_PROGRAM_ADDRESS, // 7. Jupiter cleanup (CloseAccount wSOL)
+      COMPUTE_BUDGET_PROGRAM, // 8a. Jupiter otherInstructions
+      COMPUTE_BUDGET_PROGRAM, // 8b. Jupiter otherInstructions
+      SYSTEM_PROGRAM, // 9. Jupiter tipInstruction (self transfer)
     ])
 
     // Verify compute budget discriminators: position 0 = limit (2), position 1 = price (3)

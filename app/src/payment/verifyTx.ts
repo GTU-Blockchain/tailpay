@@ -21,7 +21,13 @@ import {
   TRANSFER_CHECKED_DISCRIMINATOR,
 } from '@solana-program/token'
 import { CompiledAtomicPayTx, USDC_DECIMALS } from '@/src/payment/types'
-import { convertLookupTables } from '@/src/payment/validation'
+import {
+  ALLOWED_SWAP_PROGRAM_ADDRESSES,
+  assertValidAddress,
+  assertValidComputeBudgetInstruction,
+  convertLookupTables,
+  validateJupiterInstructions,
+} from '@/src/payment/validation'
 import { USDC_MAINNET_MINT } from '@/src/solanaPay/types'
 
 const base58Decoder = getBase58Decoder()
@@ -215,7 +221,7 @@ function decodeAndVerifyV0Header(
 async function verifyTransferInstructionsInMessage(
   decompiled: Extract<ReturnType<typeof decompileTransactionMessage>, { version: 0 }>,
   expected: ExpectedAtomicPayTx,
-): Promise<void> {
+): Promise<{ createAtaIndex: number; transferIndex: number }> {
   const expectedMint = expected.outputMint ?? address(USDC_MAINNET_MINT)
   if (expectedMint !== USDC_MAINNET_MINT) {
     throw new Error(`Expected output mint must be mainnet USDC (${USDC_MAINNET_MINT}), got ${expectedMint}`)
@@ -324,36 +330,75 @@ async function verifyTransferInstructionsInMessage(
       throw new Error(`Transfer reference[${i}] (${actualRef.address}) must be read-only non-signer`)
     }
   }
+
+  return { createAtaIndex: transferIndex - 1, transferIndex }
 }
 
 /**
  * Decodes a compiled unsigned v0 atomic transaction right before signing and verifies that its
- * fee payer, sole signer, recipient USDC ATA, mint, decimals, exact amount, and ordered
- * read-only non-signer references match the payment request shown on screen.
+ * fee payer, sole signer, recipient USDC ATA, mint, decimals, exact amount, ordered
+ * read-only non-signer references, and EVERY Jupiter instruction match the security allowlist.
  */
 export async function verifyCompiledAtomicPayTx(
   tx: CompiledAtomicPayTx,
   expected: ExpectedAtomicPayTx,
 ): Promise<VerifiedCompiledAtomicPayTx> {
   const { decompiled, messageBytes, wireBytes } = decodeAndVerifyV0Header(tx, expected.payer, true)
-  await verifyTransferInstructionsInMessage(decompiled, expected)
+  const { createAtaIndex, transferIndex } = await verifyTransferInstructionsInMessage(decompiled, expected)
+
+  const jupEntries = decompiled.instructions.flatMap((ix, idx) =>
+    idx === createAtaIndex || idx === transferIndex ? [] : [{ ix, section: `compiled[${idx}]` }],
+  )
+  const hasSwapBeforeTransfer = decompiled.instructions.some(
+    (ix, idx) => idx < createAtaIndex && ALLOWED_SWAP_PROGRAM_ADDRESSES.has(ix.programAddress),
+  )
+  if (!hasSwapBeforeTransfer) {
+    throw new Error('Atomic payment transaction is missing an allowlisted Jupiter swap instruction before transfer')
+  }
+
+  const inputMint = assertValidAddress(tx.quote.inputMint, 'tx.quote.inputMint')
+  await validateJupiterInstructions({
+    allowSwapProgramInAnySection: true,
+    inputMint,
+    instructions: jupEntries,
+    payer: expected.payer,
+  })
+
   return { messageBytes, wireBytes }
 }
 
 /**
- * Decodes and verifies Transaction A (swap-only) in the two-transaction fallback right before signing:
- * fee payer, sole signer, v0 message, Jupiter swap instruction present, and no SPL transferChecked.
+ * Decodes and verifies Transaction A (swap-only) in the two-transaction fallback / split payment
+ * right before signing: fee payer, sole signer, v0 message, allowlisted Jupiter swap program
+ * (never trusting `jupBuild.swapInstruction.programId`), all instructions validated against the
+ * allowlist, and no SPL transferChecked.
  */
-export function verifyCompiledSwapOnlyTx(
+export async function verifyCompiledSwapOnlyTx(
   tx: CompiledAtomicPayTx,
   expected: { payer: Address; swapProgramAddress?: Address },
-): VerifiedCompiledAtomicPayTx {
+): Promise<VerifiedCompiledAtomicPayTx> {
   const { decompiled, messageBytes, wireBytes } = decodeAndVerifyV0Header(tx, expected.payer, true)
-  const expectedSwapProgram = expected.swapProgramAddress ?? address(tx.quote.jupBuild.swapInstruction.programId)
 
-  const hasSwapIx = decompiled.instructions.some((ix) => ix.programAddress === expectedSwapProgram)
+  if (expected.swapProgramAddress !== undefined && !ALLOWED_SWAP_PROGRAM_ADDRESSES.has(expected.swapProgramAddress)) {
+    throw new Error(`Expected swap program (${expected.swapProgramAddress}) is not in the swap program allowlist`)
+  }
+  const jupSwapProgram = assertValidAddress(
+    tx.quote.jupBuild.swapInstruction.programId,
+    'jupBuild.swapInstruction.programId',
+  )
+  if (!ALLOWED_SWAP_PROGRAM_ADDRESSES.has(jupSwapProgram)) {
+    throw new Error(`Jupiter swap program (${jupSwapProgram}) is not in the swap program allowlist`)
+  }
+
+  const hasSwapIx = decompiled.instructions.some((ix) =>
+    expected.swapProgramAddress !== undefined
+      ? ix.programAddress === expected.swapProgramAddress
+      : ALLOWED_SWAP_PROGRAM_ADDRESSES.has(ix.programAddress),
+  )
   if (!hasSwapIx) {
-    throw new Error(`Swap transaction is missing Jupiter swap instruction (${expectedSwapProgram})`)
+    throw new Error(
+      `Swap transaction is missing an allowlisted Jupiter swap instruction (${expected.swapProgramAddress ?? jupSwapProgram})`,
+    )
   }
 
   const hasTransferChecked = decompiled.instructions.some(
@@ -363,12 +408,32 @@ export function verifyCompiledSwapOnlyTx(
     throw new Error('Swap-only transaction must not include an SPL Token transferChecked instruction')
   }
 
+  const inputMint = assertValidAddress(tx.quote.inputMint, 'tx.quote.inputMint')
+  await validateJupiterInstructions({
+    allowSwapProgramInAnySection: true,
+    inputMint,
+    instructions: decompiled.instructions.map((ix, idx) => ({ ix, section: `compiled[${idx}]` })),
+    payer: expected.payer,
+  })
+
   return { messageBytes, wireBytes }
+}
+
+function verifyTransferOnlyExtraInstructions(
+  decompiled: Extract<ReturnType<typeof decompileTransactionMessage>, { version: 0 }>,
+  createAtaIndex: number,
+  transferIndex: number,
+): void {
+  for (let idx = 0; idx < decompiled.instructions.length; idx++) {
+    if (idx === createAtaIndex || idx === transferIndex) continue
+    assertValidComputeBudgetInstruction(decompiled.instructions[idx], `Transfer-only instruction[${idx}]`)
+  }
 }
 
 /**
  * Verifies a payment made straight from the payer's USDC (no swap) right before signing: fee payer,
- * sole signer, idempotent recipient USDC ATA creation, exact transferChecked, ordered references.
+ * sole signer, idempotent recipient USDC ATA creation, exact transferChecked, ordered references,
+ * and only valid ComputeBudget extra instructions.
  */
 export async function verifyCompiledDirectUsdcTx(
   tx: Pick<CompiledAtomicPayTx, 'serializedBase64' | 'byteLength'>,
@@ -380,20 +445,23 @@ export async function verifyCompiledDirectUsdcTx(
     expected.payer,
     false,
   )
-  await verifyTransferInstructionsInMessage(decompiled, expected)
+  const { createAtaIndex, transferIndex } = await verifyTransferInstructionsInMessage(decompiled, expected)
+  verifyTransferOnlyExtraInstructions(decompiled, createAtaIndex, transferIndex)
   return { messageBytes, wireBytes }
 }
 
 /**
  * Decodes and verifies Transaction B (transfer-only) in the two-transaction fallback right before signing:
- * fee payer, sole signer, idempotent recipient USDC ATA creation, exact transferChecked, and ordered references.
+ * fee payer, sole signer, idempotent recipient USDC ATA creation, exact transferChecked, ordered references,
+ * and only valid ComputeBudget extra instructions.
  */
 export async function verifyCompiledTransferOnlyTx(
   tx: CompiledAtomicPayTx,
   expected: ExpectedAtomicPayTx,
 ): Promise<VerifiedCompiledAtomicPayTx> {
   const { decompiled, messageBytes, wireBytes } = decodeAndVerifyV0Header(tx, expected.payer, false)
-  await verifyTransferInstructionsInMessage(decompiled, expected)
+  const { createAtaIndex, transferIndex } = await verifyTransferInstructionsInMessage(decompiled, expected)
+  verifyTransferOnlyExtraInstructions(decompiled, createAtaIndex, transferIndex)
   return { messageBytes, wireBytes }
 }
 

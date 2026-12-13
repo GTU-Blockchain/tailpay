@@ -653,7 +653,7 @@ export async function executeTwoTxFallbackPayment(params: ExecuteTwoTxFallbackPa
     assertActive(payer)
     assertSimulationSucceeded(preSimA, 'Pre-sign swap (Tx 1) simulation')
 
-    const checkedA = verifyCompiledSwapOnlyTx(fittedSwapTx, { payer })
+    const checkedA = await verifyCompiledSwapOnlyTx(fittedSwapTx, { payer })
     const checkedB = await verifyCompiledTransferOnlyTx(transferTx, {
       outputMint: resolvedRequest.outputMint,
       payer,
