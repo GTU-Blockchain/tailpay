@@ -125,15 +125,15 @@ jobs:
           }
           EOF
 
-      - name: Build signed release APK (arm64-v8a + x86_64)
+      - name: Build signed release APK (arm64-v8a)
         working-directory: app/android
         env:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/release.keystore
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        # arm64-v8a for Seeker / modern Android devices; x86_64 for Intel/Windows emulators.
-        run: ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64
+        # arm64-v8a only: Seeker, Android phones and Apple Silicon emulators. Dropping x86_64 halves the APK (~105 MB -> ~60 MB).
+        run: ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a
 
       - name: Verify release APK signature
         run: |
@@ -174,7 +174,7 @@ jobs:
             SHORT_SHA="${GITHUB_SHA::7}"
             TAG="v${APP_VER}-${SHORT_SHA}"
           fi
-          ASSET_PATH="${RUNNER_TEMP}/tap-swap-pay-${TAG}.apk"
+          ASSET_PATH="${RUNNER_TEMP}/tailpay-${TAG}.apk"
           cp "app/android/app/build/outputs/apk/release/app-release.apk" "$ASSET_PATH"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "asset_path=${ASSET_PATH}" >> "$GITHUB_OUTPUT"
@@ -182,7 +182,7 @@ jobs:
       - name: Upload release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: tap-swap-pay-release-apk-${{ steps.meta.outputs.tag }}
+          name: tailpay-release-apk-${{ steps.meta.outputs.tag }}
           path: ${{ steps.meta.outputs.asset_path }}
           retention-days: 14
           if-no-files-found: error
