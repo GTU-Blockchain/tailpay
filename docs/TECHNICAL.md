@@ -1,236 +1,236 @@
-# Teknik Dokümantasyon
+# Technical Documentation
 
-tailpay'in nasıl çalıştığının kısa özeti. `[Açık]` işaretli konular henüz karar verilmemiş ya da test edilmemiştir.
+A short summary of how tailpay works. Items marked `[Open]` have not been decided or tested yet.
 
-Uygulamanın adı **tailpay** (11 Aralık 2026 kararı; ilk adı Tap & Swap Pay). Ad, kullanıcının gördüğü her yerde tailpay'dir: uygulama adı, cüzdanda görünen MWA kimliği, Para iste QR'ının etiketi, dokümanlar. Android paket kimliği `com.gtublockchain.tailpay`, URL şeması `tailpay`, release keystore/alias adları `tailpay-release.keystore` / `tailpay` olarak ayarlandı (GitHub repo adı `tap-swap-pay` kalır). İlk Solana dApp Store yayınından sonra paket kimliği ve release keystore asla değiştirilmemelidir; değiştirmek kurulu sürümün güncellenmesini bozar.
+The app is named **tailpay** (decided 11 December 2026; originally Tap & Swap Pay). The name is tailpay everywhere the user sees it: app name, MWA identity shown in the wallet, Request Money QR label, and docs. The Android package ID is set to `com.gtublockchain.tailpay`, the URL scheme to `tailpay`, and the release keystore/alias names to `tailpay-release.keystore` / `tailpay` (the GitHub repo name remains `tap-swap-pay`). After the first Solana dApp Store publication, the package ID and release keystore must never be changed; changing them breaks updates for installed versions.
 
-## Mimari
+## Architecture
 
 ```
-Android uygulaması ──MWA──> Cüzdan (Phantom / Fake Wallet / Seed Vault)
-        │
-        └──> Proxy (API key'leri burada) ──> CoinGecko API
-                                         ├─> Jupiter Swap V2 /build
-                                         └─> Solana RPC
+Android app ──MWA──> Wallet (Phantom / Fake Wallet / Seed Vault)
+     │
+     └──> Proxy (API keys live here) ──> CoinGecko API
+                                     ├─> Jupiter Swap V2 /build
+                                     └─> Solana RPC
 ```
 
-| Bileşen                  | Görevi                                                 | Teknoloji                                                                                |
-| ------------------------ | ------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
-| Android uygulaması       | Ekranlar, değerlendirme motoru, işlemi kurma           | `npx solana-mobile@latest create` şablonu; React Native ya da Kotlin `[Açık]`            |
-| Cüzdan                   | İşlemi imzalamak                                       | MWA                                                                                      |
-| Proxy                    | Key saklama, istekleri iletme, önbellek, hız sınırı    | Node + TypeScript (Hono), yerelde Node, canlıda Vercel (Fluid Compute, `docs/DEPLOY.md`) |
-| CoinGecko                | Fiyat, havuz verisi, likidite, hacim, trend, fiat kuru | REST API, network ID `solana`                                                            |
-| Jupiter Swap V2 `/build` | Ham swap talimatları                                   | ExactIn                                                                                  |
-| Solana RPC               | Bakiyeler, işlem gönderme, `findReference`             | Helius ya da QuickNode                                                                   |
+| Component                | Responsibility                                          | Technology                                                                                   |
+| ------------------------ | ------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Android app              | Screens, evaluation engine, transaction building        | `npx solana-mobile@latest create` template; React Native or Kotlin `[Open]`                  |
+| Wallet                   | Signing transactions                                    | MWA                                                                                          |
+| Proxy                    | Key storage, request forwarding, caching, rate limiting | Node + TypeScript (Hono), local Node, Vercel in production (Fluid Compute, `docs/DEPLOY.md`) |
+| CoinGecko                | Price, pool data, liquidity, volume, trend, fiat rate   | REST API, network ID `solana`                                                                |
+| Jupiter Swap V2 `/build` | Raw swap instructions                                   | ExactIn                                                                                      |
+| Solana RPC               | Balances, transaction submission, `findReference`       | Helius or QuickNode                                                                          |
 
-Uygulama hiçbir API key taşımaz ve özel anahtar görmez. İmza yalnızca cüzdanda atılır.
+The app holds no API keys and never sees private keys. Signing happens only in the wallet.
 
-## Ekranlar
+## Screens
 
-- **Öde:** QR okut / adres yapıştır → token'ları sırala → öneri → tek onay → "Ödendi" + üstü.
-- **Para iste:** Tutar (USD/EUR/TRY) → CoinGecko kuruyla USDC → `reference`'lı Solana Pay QR → `findReference` ile "Ödendi".
+- **Pay:** Scan QR / paste address → rank tokens → recommendation → single approval → "Paid" + change.
+- **Request money:** Amount (USD/EUR/TRY) → USDC via CoinGecko rate → Solana Pay QR with `reference` → "Paid" via `findReference`.
 
-Arayüz `app/src/tailpay` altındaki tailpay tasarımıdır. Uygulama tailpay ile açılır ve tek ekran akışı budur; ilk sürümün iskelet ekranları kaldırıldı. Ekranlar uygulamanın kendi cüzdan, motor ve ödeme kodunu çağırır; tailpay'in örnek verisi yalnızca `EXPO_PUBLIC_USE_MOCKS=true` iken görünür. tailpay'deki "Practice mode" uygulamanın `SIMULATE_ONLY` ayarının kendisidir.
+The UI is the tailpay design under `app/src/tailpay`. The app opens into tailpay and this is the only screen flow; the initial skeleton screens were removed. The screens call the app's own wallet, engine, and payment code; tailpay's sample data is shown only when `EXPO_PUBLIC_USE_MOCKS=true`. "Practice mode" in tailpay is the app's `SIMULATE_ONLY` setting itself.
 
-tailpay'de ödeme şöyle ilerler: QR okunur ya da bağlantı yapıştırılır (uygulamanın Solana Pay ayrıştırıcısı; yalnızca USDC istekleri) → cüzdan taze okunur, en fazla 5 token Jupiter'den fiyatlanır ve motor sıralar → seçim ekranında en ucuz gerçek teklif önerilir, seçili token'ın gerekçeleri görünür → onay ekranında alıcı (dokununca tam adres) ve tutar QR'daki değerlerle gösterilir; tutarsız QR'da varsayılan tutar notu çıkar, canlı modda `EXPO_PUBLIC_MAX_LIVE_USDC` sınırı aşılırsa ödeme açılmaz → gönderim ekranı `executeConfirmPayment` akışını çalıştırır (teklif tazeleme, cüzdan, onay aşamaları). Practice mode'da da cüzdan imzalar, işlem yalnızca simüle edilir. İki işlemli yedek yalnızca `TwoTxFallbackRequiredError` gelince, atomik olmadığı uyarısı ve ikinci bir onayla açılır. Canlı modda doğrudan USDC ödemesi henüz yok; USDC kartı gösterilmez.
+In tailpay, a payment proceeds as follows: a QR code is scanned or a link is pasted (using the app's Solana Pay parser; USDC requests only) → the wallet is read fresh, up to 5 tokens are priced via Jupiter, and the engine ranks them → the choose screen recommends the cheapest live quote and shows the reasons for the selected token → the confirm screen shows the recipient (tap for full address) and amount matching the QR values; an amount-less QR shows a default-amount note, and in live mode if `EXPO_PUBLIC_MAX_LIVE_USDC` is exceeded the payment cannot proceed → the sending screen runs `executeConfirmPayment` (quote refresh, wallet, confirmation phases). In Practice mode the wallet still signs, and the transaction is only simulated. The two-transaction fallback opens only on `TwoTxFallbackRequiredError`, with a non-atomic warning and a second confirmation. Direct USDC payment is not yet available in live mode; the USDC card is not shown.
 
-Para iste'de kur proxy üzerinden CoinGecko'dan gelir; kur yoksa yedek değer kullanılmaz, "Rate unavailable" ekranı açılır. QR, tutar ekranında gösterilen USDC'yi (2 ondalık) bağlı cüzdana ister ve her kod için yeni bir `reference` taşır. Kod ekranı açıkken `src/solanaPay/findReference.ts` ~3 sn'de bir `getSignaturesForAddress(reference)` çağırır; bulunan işlem `getTransaction` ile doğrulanır (işlem başarılı, USDC mint'i doğru, alıcının USDC bakiyesi en az istenen tutar kadar artmış). Eksik ödeme ekranda belirtilir ve beklemeye devam edilir. Gelen ödeme imzasıyla etkinlik listesine eklenir.
+In Request money, the rate comes from CoinGecko through the proxy; if no rate is available, no fallback value is used and the "Rate unavailable" screen opens. The QR requests the USDC amount shown on the amount screen (2 decimals) to the connected wallet and carries a fresh `reference` for each code. While the code screen is open, `src/solanaPay/findReference.ts` polls `getSignaturesForAddress(reference)` every ~3 s; any found transaction is verified via `getTransaction` (transaction succeeded, USDC mint matches, recipient's USDC balance increased by at least the requested amount). Underpayment is shown on screen and polling continues. An incoming payment is added to the activity list with its signature.
 
-Etkinlik listesi telefonda, cüzdan adresine göre saklanır (AsyncStorage, `tailpay.activity.<adres>`, son 50 kayıt). Practice ödemeleri kaydedilmez. Kayıtta işlem imzası tutulur, makbuz Solscan'e bağlanır.
+The activity list is stored on the phone, keyed by wallet address (AsyncStorage, `tailpay.activity.<address>`, last 50 entries). Practice payments are not saved. Each entry keeps the transaction signature and the receipt links to Solscan.
 
-## Ödeme akışı
+## Payment flow
 
-Ödeme tek ve atomik bir işlemdir: swap ve alıcıya tam tutarda USDC transferi aynı işlemde, tek imzayla gider. Swap yeterli USDC üretmezse bütün işlem geri alınır.
+A payment is a single atomic transaction: the swap and the exact-amount USDC transfer to the recipient go in the same transaction with one signature. If the swap does not produce enough USDC, the entire transaction reverts.
 
-1. **İsteği çöz:** QR'daki `solana:` URL'sinden alıcı, tutar, token ve `reference` okunur.
-2. **Giriş miktarı:** CoinGecko fiyatıyla gereken token miktarı hesaplanır, %2 fazla pay eklenir.
-3. **Teklif:** Proxy üzerinden `GET /swap/v2/build` (`taker`, `slippageBps`, `maxAccounts=64`).
-4. **Eşik kontrolü:** `otherAmountThreshold` ödeme tutarının altındaysa fazla pay %1 artırılıp yeniden istenir.
-5. **İşlemi kur:** Talimatlar aşağıdaki sırayla birleştirilip v0 işlem derlenir.
-6. **Boyut kontrolü:** 1232 baytı aşarsa `maxAccounts` 64 → 40 → 30 → 20 düşürülür.
-7. **İmza:** İmza öncesinde derlenen işlem çözülüp alıcı ATA, USDC mint, tam tutar, `reference`, ücret ödeyici ve tek imzacı doğrulanır; imzasız ön simülasyon (`sigVerify: false`) geçtikten sonra tek MWA `signTransactions` çağrısıyla imzalanır. Onayda beklenirse ya da boyut merdiveni uzarsa teklif tazelenir. Dönen mesaj baytları ve Ed25519 imzası doğrulanır.
-8. **Gönder ve doğrula:** İmzalı işlem önce `sigVerify: true` ile simüle edilir (`SIMULATE_ONLY=true` iken yalnızca burada durulur). Canlı modda `sendTransaction` ile gönderilip dönen imza doğrulanır; `getSignatureStatuses` her ~2 sn yoklanarak aynı imzalı baytlar yeniden iletilir. `getBlockHeight` ile blockhash süresi (son bir durum kontrolüyle) ve 90 sn genel zaman aşımı izlenir; durum kesinleşmezse yeni işlem açılmadan `"durum bilinmiyor"` ve Solscan bağlantısı gösterilir. Onayda `getTransaction` öncesi/sonrası bakiyelerinden gerçek artan USDC ("üstü") ve harcanan token hesaplanır (alınamazsa "tahmini" olarak gösterilir).
+1. **Parse request:** Read recipient, amount, token, and `reference` from the QR's `solana:` URL.
+2. **Input amount:** Compute the required token amount using the CoinGecko price and add a 2% buffer.
+3. **Quote:** `GET /swap/v2/build` through the proxy (`taker`, `slippageBps`, `maxAccounts=64`).
+4. **Threshold check:** If `otherAmountThreshold` is below the payment amount, raise the buffer by 1% and re-quote.
+5. **Build transaction:** Combine instructions in the order below and compile a v0 transaction.
+6. **Size check:** If it exceeds 1232 bytes, reduce `maxAccounts` 64 → 40 → 30 → 20.
+7. **Sign:** Before signing, decode the compiled transaction and verify the recipient ATA, USDC mint, exact amount, `reference`, fee payer, and single signer; after an unsigned pre-simulation (`sigVerify: false`) passes, sign with a single MWA `signTransactions` call. If the user waits on the confirm screen or the size ladder takes long, refresh the quote. Verify the returned message bytes and Ed25519 signature.
+8. **Send and verify:** First simulate the signed transaction with `sigVerify: true` (when `SIMULATE_ONLY=true`, stop here). In live mode, submit with `sendTransaction` and verify the returned signature; poll `getSignatureStatuses` every ~2 s while resending the identical signed bytes. Track blockhash expiry via `getBlockHeight` (with one final status check) and an overall 90 s timeout; if the status remains inconclusive, show `"status unknown"` with a Solscan link without opening a new transaction. On confirmation, compute actual leftover USDC (change) and token spent from `getTransaction` pre/post balances (shown as "estimated" if unavailable).
 
-### Talimat sırası
+### Instruction order
 
-| Sıra | Talimat                                                  | Kaynak   |
-| ---- | -------------------------------------------------------- | -------- |
-| 1    | Compute unit limit                                       | Jupiter  |
-| 2    | Compute unit fiyatı                                      | Jupiter  |
-| 3    | Setup                                                    | Jupiter  |
-| 4    | Swap                                                     | Jupiter  |
-| 5    | Alıcının USDC hesabını oluştur (idempotent)              | Uygulama |
-| 6    | Alıcıya tam tutarda USDC `transferChecked` + `reference` | Uygulama |
-| 7    | Cleanup                                                  | Jupiter  |
-| 8    | `otherInstructions`, `tipInstruction` (varsa)            | Jupiter  |
+| Order | Instruction                                        | Source  |
+| ----- | -------------------------------------------------- | ------- |
+| 1     | Compute unit limit                                 | Jupiter |
+| 2     | Compute unit price                                 | Jupiter |
+| 3     | Setup                                              | Jupiter |
+| 4     | Swap                                               | Jupiter |
+| 5     | Create recipient's USDC account (idempotent)       | App     |
+| 6     | Exact-amount USDC `transferChecked` + `reference`  | App     |
+| 7     | Cleanup                                            | Jupiter |
+| 8     | `otherInstructions`, `tipInstruction` (if present) | Jupiter |
 
-Bu akış erken simülasyonlarda WIF, BONK ve POPCAT ile (681–1013 bayt, alıcıya tam 3,00 USDC), ardından mainnet'te BONK → USDC ile doğrulandı. Gerçek mainnet kullanımı alıcı ATA'sı mevcutken ~240k CU, yeni ATA oluşturulurken ~300k CU düzeyindedir. Jupiter Swap V2 `/build` yanıtı yalnızca compute unit fiyatını (`SetComputeUnitPrice`) döndürdüğü için uygulama 1. sıraya 400.000 CU limitini ekler (Jupiter limit döndürürse kopyalanmadan korunur); 400.000 CU sınırında hâlâ pay olsa da daha karmaşık rotalarda izlenmesi gereken bir sınırdır.
+This flow was verified in early simulations with WIF, BONK, and POPCAT (681–1013 bytes, exact 3.00 USDC to the recipient), and then on mainnet with BONK → USDC. Actual mainnet usage is ~240k CU when the recipient ATA already exists and ~300k CU when creating a new ATA. Because the Jupiter Swap V2 `/build` response returns only the compute unit price (`SetComputeUnitPrice`), the app prepends a 400,000 CU limit at position 1 (if Jupiter returns a limit, it is kept without duplication); while 400,000 CU still has headroom, it is a limit to monitor on more complex routes.
 
-### Yedekler ve sınırlar
+### Fallbacks and limits
 
-- **İki işlemli yedek:** Yalnızca atomik işlem `maxAccounts=20` adımında da 1232 bayt / hesap sınırına sığmadığında (`TransactionTooLargeError`) ve kullanıcı atomik olmama uyarısını ikinci bir açık onayla kabul ettiğinde devreye girer. A işlemi (swap → ödeyicinin USDC hesabı) ve B işlemi (alıcı ATA + `transferChecked` + `reference`) tek `signTransactions([A, B])` penceresinde imzalanır. Canlı modda önce A gönderilip onaylanır; yalnızca A onaylanırsa `getTokenAccountsByOwner` ile USDC bakiyesi ve B'nin blockhash süresi kontrol edilip B simüle edilerek gönderilir. B süresi dolarsa otomatik yeni B kurulmaz/imzalanmaz; B gerçekleşmezse USDC ödeyicide kalır ve alıcı ödenmez. Simülasyon modunda B, A'nın yayınlanmamış çıktısını göremediği için yetersiz bakiye simülasyonu açıkça not edilir.
-- **USDC ile ödeme** (`app/src/payment/usdcFlow.ts`), ikisi de tek ve atomik işlem:
-  - **Doğrudan:** Cüzdandaki USDC ödemeye yetiyorsa her zaman seçenek olarak sunulur; swap yoktur (compute limit, öncelik ücreti, alıcı ATA, `transferChecked` + `reference`). Blockhash proxy'nin `getLatestBlockhash` çağrısından gelir. Önerilen seçenek, ödeyebilen bir token varsa yine en ucuz token'dır; hiçbiri ödeyemiyorsa USDC önerilir.
-  - **USDC + bir token:** USDC yetmiyor ve hiçbir token tek başına ödeyemiyorsa, USDC ödeyebildiği kadarını, bir token kalanını öder (`planUsdcTopUp`). Swap ile transfer aynı işlemdedir; swap'ın garanti çıktısı + USDC tutarı karşılamazsa işlem kurulmaz (`usdcFromEarlierSwapBaseUnits`). İmzadan önceki simülasyon tamamen başarılı olmalıdır. Bölünmüş ödemeden önce denenir.
-  - **Ölçüm (11 Aralık 2026, imzasız):** Test cüzdanında doğrudan ödeme 472 B, USDC + BONK 779 B; ikisi de cüzdan penceresine kadar bütün kontrollerden ve mainnet simülasyonundan geçti. Gerçek ödeme henüz yapılmadı.
-- **Bölünmüş ödeme (2 ya da 3 token):** Yalnızca hiçbir token tek başına gerçek bir teklifle ödeyemediğinde önerilir (tek token'ın tamamını ödemesi küçük tutarlarda zaten en ucuz yoldur). Önce 2 token'lı ikililer denenir; hiçbir ikili yetmezse 3 token'lı üçlüler.
-  - **Plan** (`app/src/engine/splitPlan.ts`): En değerli 5 uygun token'ın ikilileri (yetmezse üçlüleri) arasından, likiditeye dayalı tahmini maliyeti en düşük olan seçilir. Ucuz token'lar bakiyelerinin yettiği kadarını, en pahalı olan kalanı öder. Bir token'a bakiyesinin değeri / 1,08'den fazla pay verilmez (ödeme akışı en fazla %7 fazla satar). Her pay için gerçek Jupiter teklifi alınır; rota yoksa sıradaki ikili denenir (en fazla 2 ikili).
-  - **Ödeme** (`app/src/payment/splitFlow.ts`): Son token dışındaki her token için bir işlem, token'ı ödeyicinin USDC hesabına çevirir. Son işlem son token'ı çevirir **ve** alıcıya tam tutarı öder (atomik, yukarıdaki talimat sırasıyla). Hepsi tek `signTransactions` penceresinde imzalanır ve sırayla gönderilir; her işlem bir öncekinin onaylanmasını bekler. Swap'ı en zor olan token önce gider: başarısız olursa hiçbir şey harcanmamış olur.
-  - **Yarıda kalırsa:** Sonraki bir işlem başarısız olursa alıcı ödenmez, henüz çevrilmemiş token'lar harcanmaz, gerçekleşen swap'ların USDC'si ödeyicide kalır. Onay ekranı bunu ödemeden önce söyler. Sonuç ekranı "tekrar dene" sunmaz.
-  - **İmzadan önce:** Swap işlemlerinin simülasyonu başarılı olmalı. Ödeyen son işlemin simülasyonu yalnızca transfer talimatında "yetersiz bakiye" verebilir (önceki swap'ların USDC'si henüz yoktur); başka bir talimattaki aynı hata ödemeyi durdurur.
-  - **Ölçüm (11 Aralık 2026, `app/scripts/split-payment-check.ts`, imzasız):** 1 USDC'nin %35/%65 bölünmesinde denenen 4 ikilinin tamamında iki işlem de sığdı (1. işlem 735–933 B, 2. işlem 1045–1175 B). Test cüzdanının BONK ve POPCAT'iyle 1 USDC'lik ödeme, cüzdan penceresine kadar olan bütün kontrollerden ve mainnet simülasyonlarından geçti. **Gerçek ödeme henüz yapılmadı.**
-- **Neden `/build`:** `/order` özel talimat eklemeye izin vermez (aşağıdaki Aralık 2026 karşılaştırmasında işlem yapısı doğrulandı). `/build` yalnızca Metis onchain routing kullanır; çok ince likiditeli long-tail token'larda (ör. ~$22k likiditeli FIDA) rota bulunamayabilir ya da fiyat etkisi yüksek kalabilir.
-- **Kapsam dışı:** xStock'lar (Token-2022), ExactOut, NFC.
+- **Two-transaction fallback:** Triggered only when the atomic transaction still fails to fit the 1232-byte / account limit at `maxAccounts=20` (`TransactionTooLargeError`) and the user accepts the non-atomic warning with a second explicit confirmation. Transaction A (swap → payer's USDC account) and Transaction B (recipient ATA + `transferChecked` + `reference`) are signed in a single `signTransactions([A, B])` prompt. In live mode, A is sent and confirmed first; only if A confirms does the app check USDC balance via `getTokenAccountsByOwner` and B's blockhash expiry, then simulate and send B. If B expires, a new B is never built/signed automatically; if B does not land, the USDC stays with the payer and the recipient is not paid. In simulation mode, because B cannot see A's unpublished output, the insufficient-balance simulation is noted explicitly.
+- **Paying with USDC** (`app/src/payment/usdcFlow.ts`), both as a single atomic transaction:
+  - **Direct:** If the wallet's USDC covers the payment, it is always offered as an option with no swap (compute limit, priority fee, recipient ATA, `transferChecked` + `reference`). The blockhash comes from the proxy's `getLatestBlockhash` call. The recommended option is still the cheapest coin if one can pay; if none can pay, USDC is recommended.
+  - **USDC + one token:** If USDC is not enough and no single token can cover the payment alone, USDC pays what it can and one token covers the remainder (`planUsdcTopUp`). The swap and transfer are in the same transaction; if the swap's guaranteed output + USDC does not cover the amount, the transaction is not built (`usdcFromEarlierSwapBaseUnits`). Pre-sign simulation must succeed completely. Tried before split payment.
+  - **Measurement (11 Dec 2026, unsigned):** On the test wallet, direct payment was 472 B and USDC + BONK was 779 B; both passed all checks up to the wallet prompt and mainnet simulation. No real payment has been made yet.
+- **Split payment (2 or 3 tokens):** Recommended only when no single token can pay with a live quote (a single token covering the full amount is already cheapest for small amounts). 2-token pairs are tried first; if no pair suffices, 3-token triples are tried.
+  - **Plan** (`app/src/engine/splitPlan.ts`): Among pairs (or triples if pairs are insufficient) of the top 5 eligible tokens by value, picks the lowest liquidity-estimated cost. Cheaper tokens pay up to their balance limit and the most expensive one covers the rest. No token is assigned a share above its balance value / 1.08 (the payment flow sells at most 7% extra). A real Jupiter quote is fetched for each share; if no route exists, the next pair is tried (up to 2 pairs).
+  - **Payment** (`app/src/payment/splitFlow.ts`): One transaction per token except the last swaps that token into the payer's USDC account. The last transaction swaps the final token **and** pays the exact total to the recipient (atomic, using the instruction order above). All are signed in a single `signTransactions` prompt and sent sequentially; each transaction waits for the previous one to confirm. The hardest-to-swap token goes first: if it fails, nothing has been spent.
+  - **If interrupted:** If a later transaction fails, the recipient is not paid, tokens not yet swapped remain unspent, and the USDC from completed swaps stays with the payer. The confirm screen explains this before payment. The result screen does not offer "retry".
+  - **Before signing:** Swap transactions must simulate cleanly. The final paying transaction's simulation may fail with "insufficient funds" only on the transfer instruction (the USDC from earlier swaps does not exist yet); the same error on any other instruction stops the payment.
+  - **Measurement (11 Dec 2026, `app/scripts/split-payment-check.ts`, unsigned):** On a 35%/65% split of 1 USDC, both transactions fit across all 4 pairs tested (Tx 1: 735–933 B, Tx 2: 1045–1175 B). A 1 USDC payment with the test wallet's BONK and POPCAT passed all checks up to the wallet prompt and mainnet simulations. **No real payment has been made yet.**
+- **Why `/build`:** `/order` does not allow appending custom instructions (transaction structure verified in the December 2026 comparison below). `/build` uses Metis onchain routing only; for very thin-liquidity long-tail tokens (e.g., FIDA with ~$22k liquidity), no route may be found or price impact may stay high.
+- **Out of scope:** xStocks (Token-2022), ExactOut, NFC.
 
-## Değerlendirme motoru
+## Evaluation engine
 
-Her token için iki şey hesaplanır:
+Two things are computed for each token:
 
-- **Ödeme maliyeti:** Teklifteki token miktarı × CoinGecko referans fiyatı, ödeme tutarıyla karşılaştırılır.
-- **Elde tutma riski:** Likidite, 24s hacim, havuz yaşı, 24s/7g trend ve listelenme durumundan olgusal etiketler.
+- **Payment cost:** Quoted token amount × CoinGecko reference price, compared against the payment amount.
+- **Holding risk:** Factual labels from liquidity, 24h volume, pool age, 24h/7d trend, and listing status.
 
-Sonuç yeşil / sarı / kırmızı olarak gösterilir. Rota bulunamayan ya da tek işleme sığmayan token kırmızıdır. Öneri "bu ödemeyi yapmanın en ucuz yolu"dur.
+Results are shown as green / yellow / red. Any token with no route or that does not fit in one transaction is red. The recommendation is "the cheapest way to make this payment".
 
-### Veri kaynağı
+### Data source
 
-Token listesi bağlı cüzdanın gerçek verisiyle çalışır (`app/src/engine/liveHoldings.ts`):
+The token list runs on real data from the connected wallet (`app/src/engine/liveHoldings.ts`):
 
-- **Bakiyeler:** Proxy RPC üzerinden `getBalance` (SOL) ve `getTokenAccountsByOwner` (yalnızca klasik Token Program; Token-2022 kapsam dışı). Aynı mint'in hesapları toplanır; sıfır bakiyeler ve USDC listeye girmez. USDC bakiyesi ana ekrandaki toplam için ayrıca `usdcBalance` olarak döner.
-- **CoinGecko:** `/cg/pools` (sembol, ad, logo, likidite, havuz yaşı, listelenme) ve `/cg/prices` (taze fiyat), 30'arlı gruplar halinde. Ödeme tutarı yalnızca `/cg/prices` fiyatıyla hesaplanır; havuz verisindeki fiyat dakikalarca eski olabileceği için kullanılmaz.
-- **SOL fiyatı:** Motor SOL için CoinGecko çağrısı yapmaz (SOL kilitlidir). tailpay ana ekranı SOL'ün dolar değerini göstermek için cüzdanda SOL varsa wrapped SOL fiyatını ayrı bir `/cg/prices` çağrısıyla alır; bu, ana ekran her açıldığında bir ek çağrıdır.
-- **Token logoları:** USDC, BONK, JUP, POPCAT, SAMO ve SOL'ün görselleri uygulamayla birlikte gelir (`app/assets/coins/`). Diğer token'ların logosu `/cg/pools` yanıtındaki logo adresidir; telefon bu resmi CoinGecko'nun herkese açık resim sunucusundan proxy'ye uğramadan doğrudan yükler. "Uygulama yalnızca proxy ile konuşur" kuralının tek istisnasıdır: istekte key ya da sır yoktur, yalnızca herkese açık bir resim adresi vardır. CoinGecko'da logosu olmayan token düz renkli bir daireyle gösterilir.
-- Mock veri yalnızca `EXPO_PUBLIC_USE_MOCKS=true` iken kullanılır ve `dataSource: 'mock'` olarak işaretlenir; mock fiyat canlı ödemeye hiçbir zaman geçmez.
+- **Balances:** `getBalance` (SOL) and `getTokenAccountsByOwner` (classic Token Program only; Token-2022 is out of scope) via proxy RPC. Accounts of the same mint are summed; zero balances and USDC are excluded from the list. The USDC balance is returned separately as `usdcBalance` for the Home screen total.
+- **CoinGecko:** `/cg/pools` (symbol, name, logo, liquidity, pool age, listing) and `/cg/prices` (fresh price), in batches of 30. The payment amount is calculated only from the `/cg/prices` price; the price in pool data is not used because it can be minutes old.
+- **SOL price:** The engine does not call CoinGecko for SOL (SOL is locked). To show SOL's dollar value on Home, the tailpay Home screen fetches wrapped SOL's price in a separate `/cg/prices` call when the wallet holds SOL; that is one extra call each time Home opens.
+- **Token logos:** Images for USDC, BONK, JUP, POPCAT, SAMO, and SOL are bundled with the app (`app/assets/coins/`). Other tokens' logos come from the logo URL in `/cg/pools`; the phone loads that image directly from CoinGecko's public image host without going through the proxy. This is the only exception to "the app talks only to the proxy": the request carries no keys or secrets, only a public image URL. Tokens without a logo on CoinGecko are shown as a solid-color circle.
+- Mock data is used only when `EXPO_PUBLIC_USE_MOCKS=true` and is marked `dataSource: 'mock'`; mock prices never enter a live payment.
 
-### Ödeme maliyeti hesabı
+### Payment cost calculation
 
 `app/src/engine/jupiterCosts.ts`:
 
-- **Adaylar:** `preselectCandidates` ile kilitli, toz ve likiditesi düşük token'lar elenir; CoinGecko fiyatı olan ve bakiyesi ödeme tutarının en az %103'ünü karşılayan **en fazla 5 token** seçilir (Jupiter ücretsiz planı saniyede 1 istek).
-- **Teklif:** Adaylara sırayla, 1,1 sn arayla ödeme akışının kendi `quoteForToken` fonksiyonuyla Jupiter `/build` teklifi alınır (sıralama için en fazla 1 yeniden deneme). Bu teklifler yalnızca karşılaştırma içindir; onay ekranı imzadan önce teklifi tazeler.
-- **Net maliyet:** `satılan token × CoinGecko fiyatı − geri dönen üstü`. Ödeme akışı %2 fazla token sattığı için fazlası USDC olarak cüzdana döner; net maliyet bu yüzden üstü düşülerek hesaplanır.
-- **Sıralama:** Önce gerçek teklifi olanlar (net maliyete göre), sonra teklif alınmamış token'lar (likiditeye dayalı tahmin, `costSource: 'estimate'` ve gerekçede "tahmini" olarak işaretli), sonra seçilemeyenler, en sonda kilitli token'lar.
-- **Öneri:** Yalnızca gerçek Jupiter teklifi olan token'lar arasından seçilir. Teklif alınamazsa (mock mod, geçersiz istek ya da teklif hatası) tahmine düşülür ve ekranda "tahmini" olarak gösterilir.
-- **Renk:** Piyasa riski ile maliyet riskinden kötü olanı. Maliyet riski: net maliyet ödeme tutarını %3'ten fazla aşarsa sarı, %10'dan fazla aşarsa kırmızı. Rota bulunamayan token kırmızıdır ve seçilemez.
-- **Henüz yok:** Listede tek işleme sığma (1232 bayt) kontrolü yapılmaz; onay ekranı bunu `maxAccounts` merdiveniyle zaten ele alır.
+- **Candidates:** `preselectCandidates` filters out locked, dust, and low-liquidity tokens; **up to 5 tokens** that have a CoinGecko price and a balance covering at least 103% of the payment amount are selected (Jupiter free tier is 1 request/second).
+- **Quotes:** Candidates are quoted sequentially, spaced 1.1 s apart, using the payment flow's own `quoteForToken` against Jupiter `/build` (at most 1 retry for ranking). These quotes are for comparison only; the confirm screen refreshes the quote before signing.
+- **Net cost:** `tokens sold × CoinGecko price − change returned`. Because the payment flow sells 2% extra tokens, the surplus returns to the wallet as USDC; net cost therefore subtracts the change.
+- **Ranking:** Tokens with live quotes first (sorted by net cost), then unquoted tokens (liquidity-based estimate, marked `costSource: 'estimate'` and "estimated" in reasons), then non-selectable tokens, and locked tokens last.
+- **Recommendation:** Chosen only from tokens with a real Jupiter quote. If no quote can be obtained (mock mode, invalid request, or quote error), it falls back to an estimate and marks it as "estimated" on screen.
+- **Color:** The worse of market risk and cost risk. Cost risk: yellow if net cost exceeds the payment amount by more than 3%, red if by more than 10%. Tokens with no route are red and not selectable.
+- **Not yet done:** Single-transaction fit (1232 bytes) is not checked in the list; the confirm screen already handles it with the `maxAccounts` ladder.
 
-Kurallar:
+Rules:
 
-- Kilitli token'lar (SOL, wSOL) önerilmez. SKR varsayılan olarak kilitlidir; kullanıcı Ayarlar → "Pay with SKR"ı açarsa diğer token'lar gibi sıralanır ve harcanır. Seçim telefonda saklanır (`app/src/tailpay/state/skrStore.ts`) ve ilk tekliften önce okunur. SKR klasik SPL token'dır (Token Program, 6 ondalık, dondurma yetkisi yok); 11 Aralık 2026'da gerçek Jupiter teklifiyle 0,50 USDC'lik SKR ödemesi tek işlemde 665 B ölçüldü (imzasız).
-- Gerekçe her zaman görünür, karar kullanıcıdadır.
-- CoinGecko verisi gösterilen her yerde atıf yapılır.
-- Likidite eşikleri (CoinGecko toplam havuz rezervi): 1 M$ ve üstü derin (yeşil), 500 k$–1 M$ orta (sarı), 500 k$ altı düşük (kırmızı). Aralık 2026 mainnet verisinde BONK ~1,3 M$, POPCAT ~4,1 M$ çıktığı için derin eşiği 5 M$'dan 1 M$'a indirildi.
-- Renk eşikleri (%3 / %10), aday sayısı (5) ve likiditeye dayalı tahmin oranları şimdilik bu değerlerde; mainnet test verisiyle yeniden ayarlanacak `[Açık]`.
+- Locked tokens (SOL, wSOL) are not recommended. SKR is locked by default; if the user turns on Settings → "Pay with SKR", it is ranked and spent like other tokens. The choice is stored on the phone (`app/src/tailpay/state/skrStore.ts`) and read before the first quote. SKR is a classic SPL token (Token Program, 6 decimals, no freeze authority); on 11 Dec 2026, a 0.50 USDC SKR payment with a real Jupiter quote measured 665 B in a single transaction (unsigned).
+- Reasons are always visible; the user decides.
+- CoinGecko is credited everywhere CoinGecko data is shown.
+- Liquidity thresholds (CoinGecko total pool reserve): $1M and above is deep (green), $500k–$1M is moderate (yellow), below $500k is low (red). On Dec 2026 mainnet data, BONK was ~$1.3M and POPCAT was ~$4.1M, so the deep threshold was lowered from $5M to $1M.
+- Color thresholds (3% / 10%), candidate count (5), and liquidity-based estimate rates are current defaults; to be tuned with mainnet test data `[Open]`.
 
-## Veri ve önbellek
+## Data and caching
 
-| Veri                    | Kaynak           | Önbellek                    |
-| ----------------------- | ---------------- | --------------------------- |
-| Jupiter teklifi         | Jupiter `/build` | Yok (her imzadan önce taze) |
-| Token fiyatları (toplu) | CoinGecko        | Kısa (saniyeler)            |
-| Havuz verisi            | CoinGecko        | Birkaç dakika               |
-| Fiat kuru               | CoinGecko        | Birkaç dakika               |
-| Bakiyeler, ödeme durumu | Solana RPC       | Yok                         |
+| Data                     | Source           | Cache                         |
+| ------------------------ | ---------------- | ----------------------------- |
+| Jupiter quote            | Jupiter `/build` | None (fresh before each sign) |
+| Token prices (batch)     | CoinGecko        | Short (seconds)               |
+| Pool data                | CoinGecko        | A few minutes                 |
+| Fiat rate                | CoinGecko        | A few minutes                 |
+| Balances, payment status | Solana RPC       | None                          |
 
-Önbellek süreleri öneridir `[Açık]`. Proje kendi CoinGecko key'ini kullanır; önbellek dakikalık çağrı sınırı için gereklidir.
+Cache durations are recommendations `[Open]`. The project uses its own CoinGecko key; caching is needed to stay within per-minute call limits.
 
-### CoinGecko çağrı bütçesi
+### CoinGecko call budget
 
-11 Aralık 2026'da ölçüldü: `app/src/tailpay/services/coingeckoBudget.test.ts` ekranların gerçek veri fonksiyonlarını (`loadLiveWallet`, `fetchLiveQuotes`, `fetchLiveRate`) çağrıları sayan sahte bir proxy ile çalıştırır; kod değişip sayı artarsa CI'da test kırılır. `n` = cüzdandaki USDC dışı SPL token sayısı (USDC CoinGecko'ya hiç gönderilmez).
+Measured on 11 Dec 2026: `app/src/tailpay/services/coingeckoBudget.test.ts` runs the screens' real data functions (`loadLiveWallet`, `fetchLiveQuotes`, `fetchLiveRate`) against a fake proxy that counts calls; if code changes increase the count, the test fails in CI. `n` = number of non-USDC SPL tokens in the wallet (USDC is never sent to CoinGecko).
 
-| Ekran                 | Uygulama → proxy çağrısı                                                                             | Ne zaman                                                         |
-| --------------------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| Ana ekran             | `⌈n/30⌉` × `/cg/pools` + `⌈n/30⌉` × `/cg/prices` + cüzdanda SOL varsa 1 × `/cg/prices` (wrapped SOL) | Ana ekran her odaklandığında                                     |
-| Teklifler (Quoting)   | `⌈n/30⌉` × `/cg/pools` + `⌈n/30⌉` × `/cg/prices`                                                     | Her ödemede bir kez; Jupiter teklifleri CoinGecko çağrısı yapmaz |
-| Onay, gönderim, sonuç | 0                                                                                                    |                                                                  |
-| Para iste (tutar)     | 1 × `/cg/fiat`                                                                                       | Ekran açılışında ve para birimi değişince                        |
+| Screen                   | App → proxy calls                                                                                     | When                                                     |
+| ------------------------ | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| Home                     | `⌈n/30⌉` × `/cg/pools` + `⌈n/30⌉` × `/cg/prices` + 1 × `/cg/prices` (wrapped SOL) if wallet holds SOL | Every time Home gains focus                              |
+| Quotes (Quoting)         | `⌈n/30⌉` × `/cg/pools` + `⌈n/30⌉` × `/cg/prices`                                                      | Once per payment; Jupiter quotes make no CoinGecko calls |
+| Confirm, Sending, Result | 0                                                                                                     |                                                          |
+| Request money (amount)   | 1 × `/cg/fiat`                                                                                        | On screen open and when switching currency               |
 
-Cüzdanda hiç SPL token ve SOL yoksa ana ekran CoinGecko'yu çağırmaz. 30 token'a kadar bir cüzdanla (test cüzdanı gibi) bir ödeme turu: ana ekran 3 + teklifler 2 + ödeme sonrası ana ekrana dönüş 3 = **uygulamadan proxy'ye 8 çağrı**.
+If the wallet holds no SPL tokens and no SOL, Home makes no CoinGecko calls. For a wallet with up to 30 tokens (like the test wallet), one payment round is: Home 3 + Quotes 2 + return to Home after payment 3 = **8 app-to-proxy calls**.
 
-Proxy bunların bir kısmını önbellekten karşılar (anahtar = sıralı adres listesi): havuz verisi 3 dk, fiyat 10 sn, fiat 5 dk. Ana ekrandan 3 dk içinde teklife geçilirse `/cg/pools` önbellekten gelir; fiyat çoğu zaman 10 sn'yi aştığı için yeniden alınır. Böylece bir ödeme turu CoinGecko'ya en fazla 8, tipik olarak ~5–6 çağrı harcar (ana ekran 3, teklif fiyatı 1, dönüşte fiyat 1–2). Vercel'de önbellek her sunucu örneğinde ayrı tutulduğu için örnekler arası paylaşım yoktur; üst sınır 8'dir. Para iste her 5 dk'da en fazla 1 CoinGecko çağrısı harcar (üç para birimi tek anahtarda).
+The proxy serves part of these from cache (key = sorted address list): pool data 3 min, price 10 s, fiat 5 min. Moving from Home to Quotes within 3 min serves `/cg/pools` from cache; prices usually exceed 10 s and are re-fetched. Thus one payment round uses at most 8, typically ~5–6 CoinGecko calls (Home 3, quote price 1, return price 1–2). On Vercel, cache is held per server instance with no cross-instance sharing, so the upper bound is 8. Request money uses at most 1 CoinGecko call per 5 min (all three currencies under one key).
 
-Analyst planının dakikalık ve aylık sınırı bu tabloyla karşılaştırılmadı; plan sınırları CoinGecko panelinden doğrulanmalı `[Açık]`.
+The Analyst plan's per-minute and monthly limits have not been checked against this table; plan limits should be verified in the CoinGecko dashboard `[Open]`.
 
-## Güvenlik
+## Security
 
-- API key'ler yalnızca proxy'nin ortam değişkenlerinde durur; APK'da ve repoda key yoktur.
-- Repoda yalnızca `.env.example` bulunur; `.env` `.gitignore`'dadır.
-- Proxy yalnızca gerekli uç noktalara izin verir, işlem imzalamaz, fonlara erişemez.
-- İmzadan önce alıcı ve tutar QR'daki değerle karşılaştırılıp ekranda gösterilir.
-- Varsayılan tutar ~0,10 $; yalnızca simülasyon yapan bir mod vardır (`EXPO_PUBLIC_SIMULATE_ONLY=true`). Canlı modda tek işlem üst sınırı `EXPO_PUBLIC_MAX_LIVE_USDC` ile (varsayılan `1.00` USDC, yalnızca canlı modda geçerli) cüzdan açılmadan önce doğrulanır.
+- API keys live only in the proxy's environment variables; no keys exist in the APK or repository.
+- Only `.env.example` files are in the repo; `.env` is in `.gitignore`.
+- The proxy allows only required endpoints, never signs transactions, and has no access to funds.
+- Before signing, recipient and amount are checked against the QR values and shown on screen.
+- Default amount is ~$0.10; there is a simulate-only mode (`EXPO_PUBLIC_SIMULATE_ONLY=true`). In live mode, the per-transaction cap `EXPO_PUBLIC_MAX_LIVE_USDC` (default `1.00` USDC, enforced in live mode only) is checked before the wallet opens.
 
-## İlk mainnet ödemesi (9 Aralık 2026)
+## First mainnet payment (9 Dec 2026)
 
-- **İşlem:** [`4XYCVCroTzciE6LyoncJx5iH9VyuSRLF8MhEqCYGFBpUuXWdbc4ChQPEiXnXGwvEmFVWR4BXrcWKidBQtvSy3DYi`](https://solscan.io/tx/4XYCVCroTzciE6LyoncJx5iH9VyuSRLF8MhEqCYGFBpUuXWdbc4ChQPEiXnXGwvEmFVWR4BXrcWKidBQtvSy3DYi)
-- **Akış ve durum:** BONK → USDC, tek atomik işlem, tek Phantom MWA imzası, `err: null`, `finalized`.
-- **Alıcı ve ATA:** Alıcıya tam `0,10 USDC` ulaştı; alıcının USDC ATA'sı mevcut değildi ve aynı işlem içinde (`CreateIdempotent`) oluşturuldu.
-- **Tutarlar ve maliyet:** ~52.546 BONK satıldı, ödeyiciye `0,001701 USDC` üstü döndü; işlem ücreti `9.000 lamport`, tüketilen hesaplama birimi `300.804 CU`.
-- **Önceki imzasız simülasyon (kendi cüzdanına ödeme, mevcut ATA yolu):** `maxAccounts=64` ile `1230 bayt`, `241.361 CU`.
+- **Transaction:** [`4XYCVCroTzciE6LyoncJx5iH9VyuSRLF8MhEqCYGFBpUuXWdbc4ChQPEiXnXGwvEmFVWR4BXrcWKidBQtvSy3DYi`](https://solscan.io/tx/4XYCVCroTzciE6LyoncJx5iH9VyuSRLF8MhEqCYGFBpUuXWdbc4ChQPEiXnXGwvEmFVWR4BXrcWKidBQtvSy3DYi)
+- **Flow and status:** BONK → USDC, single atomic transaction, single Phantom MWA signature, `err: null`, `finalized`.
+- **Recipient and ATA:** Recipient received exactly `0.10 USDC`; the recipient's USDC ATA did not exist and was created in the same transaction (`CreateIdempotent`).
+- **Amounts and cost:** ~52,546 BONK sold, `0.001701 USDC` change returned to the payer; transaction fee `9,000 lamports`, compute units consumed `300,804 CU`.
+- **Earlier unsigned simulation (self-payment, existing ATA path):** `1230 bytes`, `241,361 CU` at `maxAccounts=64`.
 
-## Long-tail token testi (Aralık 2026)
+## Long-tail token test (Dec 2026)
 
-**Tarih:** 9 Aralık 2026 (`app/scripts/longtail-size-test.ts`, canlı proxy `https://proxy-murex-pi.vercel.app`, yalnızca okuma/ölçüm; hiçbir işlem imzalanmadı veya gönderilmedi).
-**Kurulum:** Tutar `0,10 USDC`, ödeyici `4yfXpcyBXeqm6aA1FHoNxnXLfrDRGgdSWkikH4TxeXEs`, mevcut USDC ATA'lı alıcı `9MiYisxWjScTp1x74Ahewf3mQ7tH55Fq2ExJTd5H1oZi` ve USDC ATA'sı olmayan taze rastgele alıcı `AqQXQugadsGQBXDxb1Tzq4xaEELitVWngaihan2aLftn`, rastgele `reference` anahtarı. Tüm 11 token klasik SPL (`Tokenkeg...`) olarak RPC üzerinden doğrulandı.
+**Date:** 9 Dec 2026 (`app/scripts/longtail-size-test.ts`, live proxy `https://proxy-murex-pi.vercel.app`, read-only measurement; no transaction was signed or sent).
+**Setup:** Amount `0.10 USDC`, payer `4yfXpcyBXeqm6aA1FHoNxnXLfrDRGgdSWkikH4TxeXEs`, recipient with existing USDC ATA `9MiYisxWjScTp1x74Ahewf3mQ7tH55Fq2ExJTd5H1oZi` and fresh random recipient without USDC ATA `AqQXQugadsGQBXDxb1Tzq4xaEELitVWngaihan2aLftn`, random `reference` key. All 11 tokens were verified as classic SPL (`Tokenkeg...`) over RPC.
 
-| Token  | Mint                                           | Katman    | Likidite (CG)                | Rota                             | 64'te boyut              | Sığdığı `maxAccounts` | Son boyut (mevcut / yeni ATA) | 2-tx yedek | LUT | Talimat |
-| ------ | ---------------------------------------------- | --------- | ---------------------------- | -------------------------------- | ------------------------ | --------------------- | ----------------------------- | ---------- | --- | ------- |
-| BONK   | `DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263` | Büyük     | $1,32M                       | Evet                             | 1043 B                   | 64                    | 1043 B / 1043 B               | Hayır      | 3   | 6       |
-| WIF    | `EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm` | Büyük     | $2,37M                       | Evet                             | >1232 B (derleme sınırı) | 40                    | 1047 B / 1047 B               | Hayır      | 3   | 6       |
-| POPCAT | `7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr` | Büyük     | $4,13M                       | Evet                             | 1415 B                   | 40                    | 1072 B / 1072 B               | Hayır      | 3   | 6       |
-| JUP    | `JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN`  | Orta      | $3,34M                       | Evet                             | 1296 B                   | 40                    | 1010 B / 1010 B               | Hayır      | 2   | 6       |
-| ORCA   | `orcaEKTdK7LKz57vaAYr9QeNsVEPfiu6QeMU1kektZE`  | Orta      | $1,31M                       | Evet                             | 1204 B                   | 64                    | 1204 B / 1204 B               | Hayır      | 4   | 6       |
-| WEN    | `WENWENvqqNya429ubCdR81ZmD69brwQaaBYY6p3LCpk`  | Long-tail | $344k                        | Evet                             | 1046 B                   | 64                    | 1046 B / 1046 B               | Hayır      | 4   | 6       |
-| ETCHY  | `GM8EysYT8NRSsoULdeYShbRsUdhoUoiB9EN4eW3YETCH` | Long-tail | $117k                        | Evet                             | 1330 B                   | 40                    | 1014 B / 916 B\*              | Hayır      | 2   | 6       |
-| Pois   | `CM65K38bqGePYkNQBjGRRDYMhyxgh9xTQg2HPQTFpump` | Long-tail | $90k                         | Evet                             | 983 B                    | 64                    | 983 B / 983 B                 | Hayır      | 3   | 9       |
-| SAMO   | `7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU` | Long-tail | $87k                         | Evet                             | 652 B                    | 64                    | 652 B / 652 B                 | Hayır      | 1   | 6       |
-| SILLY  | `7EYnhQoR9YM3N7UoaKRoA44Uy8JeaZV3qyouov87awMs` | Long-tail | $25k                         | Evet                             | 1134 B                   | 64                    | 1134 B / 1134 B               | Hayır      | 4   | 6       |
-| FIDA   | `EchesyfXePKdLtoiZSL8pBe8Myagyy8ZRqsACNCFGnvp` | Long-tail | $22k (en büyük havuz ~$3,4k) | Hayır (`Insufficient liquidity`) | —                        | —                     | —                             | Hayır      | —   | —       |
+| Token  | Mint                                           | Tier      | Liquidity (CG)             | Route                         | Size at 64            | Fitted `maxAccounts` | Final size (existing / new ATA) | 2-tx fallback | LUT | Instructions |
+| ------ | ---------------------------------------------- | --------- | -------------------------- | ----------------------------- | --------------------- | -------------------- | ------------------------------- | ------------- | --- | ------------ |
+| BONK   | `DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263` | Large     | $1.32M                     | Yes                           | 1043 B                | 64                   | 1043 B / 1043 B                 | No            | 3   | 6            |
+| WIF    | `EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm` | Large     | $2.37M                     | Yes                           | >1232 B (compile cap) | 40                   | 1047 B / 1047 B                 | No            | 3   | 6            |
+| POPCAT | `7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr` | Large     | $4.13M                     | Yes                           | 1415 B                | 40                   | 1072 B / 1072 B                 | No            | 3   | 6            |
+| JUP    | `JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN`  | Mid       | $3.34M                     | Yes                           | 1296 B                | 40                   | 1010 B / 1010 B                 | No            | 2   | 6            |
+| ORCA   | `orcaEKTdK7LKz57vaAYr9QeNsVEPfiu6QeMU1kektZE`  | Mid       | $1.31M                     | Yes                           | 1204 B                | 64                   | 1204 B / 1204 B                 | No            | 4   | 6            |
+| WEN    | `WENWENvqqNya429ubCdR81ZmD69brwQaaBYY6p3LCpk`  | Long-tail | $344k                      | Yes                           | 1046 B                | 64                   | 1046 B / 1046 B                 | No            | 4   | 6            |
+| ETCHY  | `GM8EysYT8NRSsoULdeYShbRsUdhoUoiB9EN4eW3YETCH` | Long-tail | $117k                      | Yes                           | 1330 B                | 40                   | 1014 B / 916 B\*                | No            | 2   | 6            |
+| Pois   | `CM65K38bqGePYkNQBjGRRDYMhyxgh9xTQg2HPQTFpump` | Long-tail | $90k                       | Yes                           | 983 B                 | 64                   | 983 B / 983 B                   | No            | 3   | 9            |
+| SAMO   | `7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU` | Long-tail | $87k                       | Yes                           | 652 B                 | 64                   | 652 B / 652 B                   | No            | 1   | 6            |
+| SILLY  | `7EYnhQoR9YM3N7UoaKRoA44Uy8JeaZV3qyouov87awMs` | Long-tail | $25k                       | Yes                           | 1134 B                | 64                   | 1134 B / 1134 B                 | No            | 4   | 6            |
+| FIDA   | `EchesyfXePKdLtoiZSL8pBe8Myagyy8ZRqsACNCFGnvp` | Long-tail | $22k (largest pool ~$3.4k) | No (`Insufficient liquidity`) | —                     | —                    | —                               | No            | —   | —            |
 
-\* `ETCHY`, `maxAccounts=64` adımında her iki alıcı için de `1330 B` olarak taştı; `shrinkIfTooLarge` her alıcı için ayrı `maxAccounts=40` teklifi istediğinde Jupiter ikinci çağrıda farklı 2-hop rota (`Meteora DLMM → 1DEX`) döndürdüğü için boyut `916 B` oldu. Aynı teklif kullanıldığında mevcut ve yeni ATA için işlem boyutu birebir aynıdır (`CreateAssociatedTokenIdempotent` her zaman eklenir).
+\* `ETCHY` overflowed at `1330 B` for both recipients at `maxAccounts=64`; when `shrinkIfTooLarge` requested separate `maxAccounts=40` quotes for each recipient, Jupiter returned a different 2-hop route (`Meteora DLMM → 1DEX`) on the second call, resulting in `916 B`. With the same quote, transaction size for existing and new ATA is identical (`CreateAssociatedTokenIdempotent` is always included).
 
-- **BONK simülasyonu (`sigVerify: false`, `replaceRecentBlockhash: true`):** Mevcut ATA'lı alıcıda `err: null`, `246.671 CU`; ATA'sız taze alıcıda `err: null`, `240.670 CU` (slotlar arası AMM/DLMM rota farkı dahil).
+- **BONK simulation (`sigVerify: false`, `replaceRecentBlockhash: true`):** `err: null`, `246,671 CU` for the existing-ATA recipient; `err: null`, `240,670 CU` for the fresh recipient without an ATA (including inter-slot AMM/DLMM route variation).
 
-**Sonuç:** Rota bulunan 10 token'ın tamamı (`10/10`, $25k–$344k likiditeli long-tail token'lar dahil) her iki alıcı senaryosunda da tek atomik v0 işleme (≤1232 bayt) sığdı ve hiçbirinde iki işlemli yedek gerekmedi (`0/10`); yalnızca en büyük havuzu ~$3,4k olan `FIDA` için Metis `/build` rota bulamadı. `maxAccounts` düşürme merdiveni kritik çalıştı: 10 token'ın 4'ü (`WIF`, `POPCAT`, `JUP`, `ETCHY`) `maxAccounts=64`'te 1232 baytı aştı ancak tamamı ilk düşüş adımı olan `maxAccounts=40`'ta (916–1072 B) rahatça sığdı. BONK simülasyonları her iki alıcıda da `~241k–247k CU` ile `400.000 CU` varsayılan sınırının belirgin biçimde altında geçti; 4-hop CLMM/DLMM rotalarında (ör. `ORCA` 1204 B, `WEN`, `SILLY`) 400k CU payı izlenmeye devam edilmelidir.
+**Result:** All 10 tokens with a route (`10/10`, including long-tail tokens with $25k–$344k liquidity) fit into a single atomic v0 transaction (≤1232 bytes) for both recipient scenarios, and none required the two-transaction fallback (`0/10`); only `FIDA` (largest pool ~$3.4k) had no Metis `/build` route. The `maxAccounts` reduction ladder was critical: 4 of 10 tokens (`WIF`, `POPCAT`, `JUP`, `ETCHY`) exceeded 1232 bytes at `maxAccounts=64`, and all 4 fit comfortably on the first step down at `maxAccounts=40` (916–1072 B). BONK simulations passed well below the `400,000 CU` default limit for both recipients at `~241k–247k CU`; 400k CU headroom should continue to be monitored on 4-hop CLMM/DLMM routes (e.g. `ORCA` 1204 B, `WEN`, `SILLY`).
 
-## Jupiter /build ve /order karşılaştırması (Aralık 2026)
+## Jupiter /build vs /order comparison (Dec 2026)
 
-Ölçüm `app/scripts/jupiter-build-vs-order.ts` ile 9 Aralık 2026 tarihinde, canlı mainnet teklifleri üzerinden (işlem imzalamadan/göndermeden) yapıldı. `/build` çağrıları uygulama gibi `https://proxy-murex-pi.vercel.app/jup/build` (`ExactIn`, `slippageBps=100`, `maxAccounts=64`) üzerinden, `/order` çağrıları ise anahtarsız kamuya açık `https://api.jup.ag/swap/v2/order` (`ExactIn`) ucuna doğrudan yapıldı. 4 ana token (BONK, WIF, POPCAT, JUP) ve 4 daha düşük likiditeli klasik SPL token (WEN, SAMO, SILLY, FIDA) için CoinGecko fiyatıyla ~$0,10, ~$1 ve ~$10 tutarlarında her çift 3'er kez tekrarlandı (toplam 72 çift, 66 çiftte her iki uçtan teklif alındı).
+Measured on 9 Dec 2026 with `app/scripts/jupiter-build-vs-order.ts` against live mainnet quotes (without signing or sending transactions). `/build` calls went through `https://proxy-murex-pi.vercel.app/jup/build` (`ExactIn`, `slippageBps=100`, `maxAccounts=64`) just like the app, and `/order` calls went directly to the keyless public endpoint `https://api.jup.ag/swap/v2/order` (`ExactIn`). Across 4 major tokens (BONK, WIF, POPCAT, JUP) and 4 lower-liquidity classic SPL tokens (WEN, SAMO, SILLY, FIDA), each pair was repeated 3 times at ~$0.10, ~$1, and ~$10 priced via CoinGecko (72 pairs total, 66 pairs returned quotes from both endpoints).
 
-Fark formülü: `diffBps = ((buildOut - orderOut) / orderOut) * 10000` (pozitif değer `/build`'in daha fazla USDC verdiğini gösterir).
+Difference formula: `diffBps = ((buildOut - orderOut) / orderOut) * 10000` (positive values mean `/build` outputs more USDC).
 
-| Token  | Kategori  | Likidite (CG) | Tutar |   n | Medyan fark (bps) | Min..Maks (bps) | Ücret hariç (bps) | `/order` router                | `/order` ücreti |
-| ------ | --------- | ------------: | ----: | --: | ----------------: | --------------: | ----------------: | ------------------------------ | --------------: |
-| BONK   | Ana       |        $1,32M | $0,10 |   3 |             +0,70 |      -2,2..+2,3 |             -9,30 | `dflow`                        |          10 bps |
-| BONK   | Ana       |        $1,32M |    $1 |   3 |            +10,91 |    +10,7..+15,3 |             +0,90 | `metis`                        |          10 bps |
-| BONK   | Ana       |        $1,32M |   $10 |   3 |             +9,77 |     +8,9..+10,1 |             -0,24 | `metis`                        |          10 bps |
-| WIF    | Ana       |        $2,37M | $0,10 |   3 |             +3,30 |      +2,8..+3,3 |             -6,70 | `dflow`                        |          10 bps |
-| WIF    | Ana       |        $2,37M |    $1 |   3 |            +10,87 |    +10,2..+12,6 |             +0,86 | `metis`                        |          10 bps |
-| WIF    | Ana       |        $2,37M |   $10 |   3 |            +10,77 |     +9,1..+11,9 |             +0,76 | `metis`                        |          10 bps |
-| POPCAT | Ana       |        $4,13M | $0,10 |   3 |            +11,31 |    +10,7..+16,7 |             +1,30 | `metis`                        |          10 bps |
-| POPCAT | Ana       |        $4,13M |    $1 |   3 |            +10,23 |     +9,0..+11,3 |             +0,22 | `metis`                        |          10 bps |
-| POPCAT | Ana       |        $4,13M |   $10 |   3 |             +9,98 |     +9,8..+18,9 |             -0,03 | `metis`                        |          10 bps |
-| JUP    | Ana       |        $3,34M | $0,10 |   3 |            +11,65 |     +6,2..+13,5 |             +1,64 | `metis`                        |          10 bps |
-| JUP    | Ana       |        $3,34M |    $1 |   3 |             +8,47 |      +6,3..+9,9 |             -1,54 | `metis`                        |          10 bps |
-| JUP    | Ana       |        $3,34M |   $10 |   3 |             +5,25 |      -5,4..+9,6 |             -4,76 | `metis` (`JupiterRfqV2` dahil) |          10 bps |
-| WEN    | Long-tail |       $344,2k | $0,10 |   3 |            +10,29 |     +9,9..+11,3 |             +0,28 | `metis`                        |          10 bps |
-| WEN    | Long-tail |       $344,2k |    $1 |   3 |             +9,44 |     +9,4..+10,5 |             -0,57 | `metis`                        |          10 bps |
-| WEN    | Long-tail |       $344,2k |   $10 |   3 |            +11,48 |     +9,7..+12,2 |             +1,47 | `metis`                        |          10 bps |
-| SAMO   | Long-tail |        $87,3k | $0,10 |   3 |             +3,21 |      +3,2..+4,0 |             -6,80 | `dflow`                        |          10 bps |
-| SAMO   | Long-tail |        $87,3k |    $1 |   3 |            +10,81 |    +10,6..+10,9 |             +0,80 | `metis`                        |          10 bps |
-| SAMO   | Long-tail |        $87,3k |   $10 |   3 |             +9,74 |      +9,6..+9,9 |             -0,27 | `metis`                        |          10 bps |
-| SILLY  | Long-tail |        $25,1k | $0,10 |   3 |            +15,74 |    +10,9..+18,5 |             +5,73 | `metis`                        |          10 bps |
-| SILLY  | Long-tail |        $25,1k |    $1 |   3 |            +12,54 |    +10,2..+12,9 |             +2,53 | `metis`                        |          10 bps |
-| SILLY  | Long-tail |        $25,1k |   $10 |   3 |            +11,19 |     +8,9..+11,6 |             +1,18 | `metis`                        |          10 bps |
-| FIDA   | Long-tail |        $22,1k | $0,10 |   3 |           -658,02 |  -698,5..-653,9 |           -667,36 | `dflow`                        |          10 bps |
-| FIDA   | Long-tail |        $22,1k |    $1 |   0 | `/build` rota yok |               — |                 — | `okx`                          |          10 bps |
-| FIDA   | Long-tail |        $22,1k |   $10 |   0 | `/build` rota yok |               — |                 — | `okx`                          |          10 bps |
+| Token  | Category  | Liquidity (CG) | Amount |   n | Median diff (bps) | Min..Max (bps) | Ex-fee (bps) | `/order` router                | `/order` fee |
+| ------ | --------- | -------------: | -----: | --: | ----------------: | -------------: | -----------: | ------------------------------ | -----------: |
+| BONK   | Major     |         $1.32M |  $0.10 |   3 |             +0.70 |     -2.2..+2.3 |        -9.30 | `dflow`                        |       10 bps |
+| BONK   | Major     |         $1.32M |     $1 |   3 |            +10.91 |   +10.7..+15.3 |        +0.90 | `metis`                        |       10 bps |
+| BONK   | Major     |         $1.32M |    $10 |   3 |             +9.77 |    +8.9..+10.1 |        -0.24 | `metis`                        |       10 bps |
+| WIF    | Major     |         $2.37M |  $0.10 |   3 |             +3.30 |     +2.8..+3.3 |        -6.70 | `dflow`                        |       10 bps |
+| WIF    | Major     |         $2.37M |     $1 |   3 |            +10.87 |   +10.2..+12.6 |        +0.86 | `metis`                        |       10 bps |
+| WIF    | Major     |         $2.37M |    $10 |   3 |            +10.77 |    +9.1..+11.9 |        +0.76 | `metis`                        |       10 bps |
+| POPCAT | Major     |         $4.13M |  $0.10 |   3 |            +11.31 |   +10.7..+16.7 |        +1.30 | `metis`                        |       10 bps |
+| POPCAT | Major     |         $4.13M |     $1 |   3 |            +10.23 |    +9.0..+11.3 |        +0.22 | `metis`                        |       10 bps |
+| POPCAT | Major     |         $4.13M |    $10 |   3 |             +9.98 |    +9.8..+18.9 |        -0.03 | `metis`                        |       10 bps |
+| JUP    | Major     |         $3.34M |  $0.10 |   3 |            +11.65 |    +6.2..+13.5 |        +1.64 | `metis`                        |       10 bps |
+| JUP    | Major     |         $3.34M |     $1 |   3 |             +8.47 |     +6.3..+9.9 |        -1.54 | `metis`                        |       10 bps |
+| JUP    | Major     |         $3.34M |    $10 |   3 |             +5.25 |     -5.4..+9.6 |        -4.76 | `metis` (incl. `JupiterRfqV2`) |       10 bps |
+| WEN    | Long-tail |        $344.2k |  $0.10 |   3 |            +10.29 |    +9.9..+11.3 |        +0.28 | `metis`                        |       10 bps |
+| WEN    | Long-tail |        $344.2k |     $1 |   3 |             +9.44 |    +9.4..+10.5 |        -0.57 | `metis`                        |       10 bps |
+| WEN    | Long-tail |        $344.2k |    $10 |   3 |            +11.48 |    +9.7..+12.2 |        +1.47 | `metis`                        |       10 bps |
+| SAMO   | Long-tail |         $87.3k |  $0.10 |   3 |             +3.21 |     +3.2..+4.0 |        -6.80 | `dflow`                        |       10 bps |
+| SAMO   | Long-tail |         $87.3k |     $1 |   3 |            +10.81 |   +10.6..+10.9 |        +0.80 | `metis`                        |       10 bps |
+| SAMO   | Long-tail |         $87.3k |    $10 |   3 |             +9.74 |     +9.6..+9.9 |        -0.27 | `metis`                        |       10 bps |
+| SILLY  | Long-tail |         $25.1k |  $0.10 |   3 |            +15.74 |   +10.9..+18.5 |        +5.73 | `metis`                        |       10 bps |
+| SILLY  | Long-tail |         $25.1k |     $1 |   3 |            +12.54 |   +10.2..+12.9 |        +2.53 | `metis`                        |       10 bps |
+| SILLY  | Long-tail |         $25.1k |    $10 |   3 |            +11.19 |    +8.9..+11.6 |        +1.18 | `metis`                        |       10 bps |
+| FIDA   | Long-tail |         $22.1k |  $0.10 |   3 |           -658.02 | -698.5..-653.9 |      -667.36 | `dflow`                        |       10 bps |
+| FIDA   | Long-tail |         $22.1k |     $1 |   0 | `/build` no route |              — |            — | `okx`                          |       10 bps |
+| FIDA   | Long-tail |         $22.1k |    $10 |   0 | `/build` no route |              — |            — | `okx`                          |       10 bps |
 
-- **Genel medyan fark:** Karşılaştırılabilir 66 çiftte **`+10,06 bps`** (IQR `+8,57..+11,24 bps`; ana token'lar `+9,93 bps`, long-tail karşılaştırılabilir çiftler `+10,22 bps`). `/order` yanıtlarının tamamında (72/72) `feeBps: 10` (`platformFee: { feeBps: 10, feeMint: USDC }`) kesintisi uygulanıyor; bu 10 bps platform ücreti hariç tutulduğunda ham yönlendirme farkının medyanı **`+0,05 bps`** (`-1,44..+1,23 bps`).
-- **`/order` işlem yapısı doğrulaması:** Test cüzdanının tuttuğu BONK ($0,10) için dönen 3 canlı `/order` işlemi çözümlendi (`569` bayt v0 işlem, 2 `ComputeBudget` + 1 `DF1ow4...` talimatı, 2 ALT başvurusu; ayrıca `metis` örneğinde `721` bayt, 5 ALT). `/order` yalnızca önceden derlenmiş base64 `transaction` + `requestId` döndürür; `setupInstructions`/`swapInstruction`/`cleanupInstruction` veya çözümlenmiş `addressesByLookupTableAddress` haritası vermez (bakiye yetersizken `transaction: null`, `errorCode: 1` döner). Bu nedenle alıcı ATA oluşturma + `transferChecked` + `reference` talimatlarını eklemek ve `maxAccounts` boyut merdivenini çalıştırmak `/order` ile mümkün değildir.
-- **Sonuç:** Normal ve orta likiditeli token'larda `/build` kullanmak fiyat kaybı yaratmaz; aksine `/order`'ın 10 bps platform ücreti olmadığı için medyan **+10,06 bps** daha fazla USDC çıktısı sağlar (ücret hariç fark +0,05 bps). `/build`'in tek gerçek bedeli ~$22k likiditeli FIDA gibi aşırı ince havuzlarda görülür: `/order` `dflow`/`okx` ile rota bulurken Metis-tabanlı `/build` $0,10'da -658 bps geride kalmış, $1–$10'da rota bulamamıştır (`No routes found`). Atomik tek-imza ödeme için ham talimatlar zorunlu olduğundan `/build` doğru mimari seçimdir; değerlendirme motorumuz rota bulunamayan veya yüksek maliyetli token'ları zaten kırmızı işaretleyerek kullanıcıyı bu uç durumlardan korur.
+- **Overall median difference:** Across the 66 comparable pairs, **`+10.06 bps`** (IQR `+8.57..+11.24 bps`; major tokens `+9.93 bps`, long-tail comparable pairs `+10.22 bps`). All `/order` responses (72/72) deduct `feeBps: 10` (`platformFee: { feeBps: 10, feeMint: USDC }`); excluding this 10 bps platform fee, the raw routing difference median is **`+0.05 bps`** (`-1.44..+1.23 bps`).
+- **`/order` transaction structure verification:** 3 live `/order` transactions returned for the test wallet's BONK ($0.10) were decoded (`569`-byte v0 transaction, 2 `ComputeBudget` + 1 `DF1ow4...` instruction, 2 ALT lookups; also `721` bytes, 5 ALTs in a `metis` sample). `/order` returns only a pre-compiled base64 `transaction` + `requestId`; it does not expose `setupInstructions`/`swapInstruction`/`cleanupInstruction` or a resolved `addressesByLookupTableAddress` map (when balance is insufficient, it returns `transaction: null`, `errorCode: 1`). Therefore appending recipient ATA creation + `transferChecked` + `reference` instructions and running the `maxAccounts` size ladder is not possible with `/order`.
+- **Conclusion:** For normal- and medium-liquidity tokens, using `/build` does not cause a price loss; in fact, without `/order`'s 10 bps platform fee it yields a median **`+10.06 bps`** more USDC output (ex-fee diff `+0.05 bps`). The only real trade-off of `/build` appears on ultra-thin pools like FIDA (~$22k liquidity): while `/order` found routes via `dflow`/`okx`, Metis-based `/build` trailed by `-658 bps` at $0.10 and found no route at $1–$10 (`No routes found`). Because raw instructions are required for an atomic single-signature payment, `/build` is the right architectural choice; our evaluation engine already marks unroutable or high-cost tokens red to protect users from these edge cases.
 
-## Bekleyen testler
+## Pending tests
 
-- **Long-tail token ödeme testi:** Düşük likiditeli gerçek token'ların kaçı tek işlemde ödenebiliyor.
-- **Gerçek cüzdanla ilk ödeme testi:** Emülatörde Phantom + MWA ile 0,10 $ mainnet ödemesi, `findReference` ile doğrulama.
-- **Jupiter teklif karşılaştırması:** `/build` ile `/order` arasındaki fiyat farkı.
-- **CoinGecko çağrı bütçesi ölçümü:** Yapıldı, "CoinGecko çağrı bütçesi" bölümü.
+- **Long-tail token payment test:** How many real low-liquidity tokens can be paid in a single transaction.
+- **First real-wallet payment test:** $0.10 mainnet payment with Phantom + MWA on the emulator, verified with `findReference`.
+- **Jupiter quote comparison:** Price difference between `/build` and `/order`.
+- **CoinGecko call budget measurement:** Done; see the "CoinGecko call budget" section.
