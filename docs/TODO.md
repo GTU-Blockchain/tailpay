@@ -1,75 +1,84 @@
-# Yapılacaklar
+# Hackathon Task Log (Dec 2026)
 
-Görevi alan yanına adını yazar, bitince kutuyu işaretler. Teslim: **15 Aralık 2026** (son saat 23:59 UTC).
+> Archived hackathon task list (Dec 2026), kept for history. Current plans are in [`docs/ROADMAP.md`](./ROADMAP.md).
 
-**Asla kesilmeyecekler:** mainnet'te tek işlemde ödeme ve token sıralaması.
+Whoever takes a task writes their name next to it and checks the box when done. Deadline: **15 December 2026** (cutoff 23:59 UTC).
 
-## Kurulum ve hesaplar
-- [x] Projenin kendi CoinGecko API key'ini al (Analyst plan, Vercel'de)
-- [x] Jupiter API key al (ücretsiz plan, 1 istek/sn)
-- [x] Mainnet RPC key al (Helius)
-- [x] Android Studio + emülatör, emülatöre Phantom ve Fake Wallet
-- [x] Kod dilini seç, `npx solana-mobile@latest create` ile şablonu oluştur (`expo-kit-minimal`, TypeScript)
-- [x] `.env.example` ekle, `main` dalını koru (PR + `ci` zorunlu)
-- [x] Test cüzdanına biraz SOL ve birkaç memecoin koy — **Uğur**
+**Never cut:** single-transaction payment on mainnet and token ranking.
 
-## Doğrulama testleri
-- [x] Long-tail token ödeme testi: düşük likiditeli gerçek token'larla swap + ödeme tek işleme sığıyor mu (9 Aralık 2026, `app/scripts/longtail-size-test.ts`, sonuçlar `docs/TECHNICAL.md`) — **Uğur**
-- [x] Gerçek cüzdanla ilk ödeme testi: emülatörde Phantom ile 0,10 $ mainnet ödemesi, `findReference` ile doğrulama (findReference doğrulaması ayrı madde) — **Uğur**
-- [x] Jupiter teklif karşılaştırması: `/build` ile `/order` fiyat farkı — **Uğur**
-- [x] CoinGecko çağrı bütçesi ölçümü: bir ödeme ekranı kaç çağrı harcıyor (11 Aralık 2026, `app/src/tailpay/services/coingeckoBudget.test.ts`, sonuçlar `docs/TECHNICAL.md`) — **Nazan**
+## Setup and accounts
 
-## Proxy ve altyapı
-- [x] Proxy iskeleti ve barındırma (Vercel: https://tailpaysol.vercel.app)
-- [x] CoinGecko ve Jupiter uçları, önbellek, hız sınırı
-- [x] Proxy ile uygulama arasındaki veri biçimini yazılı sabitle (`docs/proxy-api.md`)
-- [x] Proxy'yi yayına al, hata ve zaman aşımı davranışı
-- [x] CI build ve ilk debug APK
-- [ ] İmzalı release APK, temiz emülatöre kurulum testi — **Uğur**
+- [x] Obtain the project's own CoinGecko API key (Analyst plan, on Vercel)
+- [x] Obtain Jupiter API key (free tier, 1 req/s)
+- [x] Obtain mainnet RPC key (Helius)
+- [x] Android Studio + emulator, Phantom and Fake Wallet on the emulator
+- [x] Choose the stack, create the template with `npx solana-mobile@latest create` (`expo-kit-minimal`, TypeScript)
+- [x] Add `.env.example`, protect the `main` branch (PR + `ci` required)
+- [x] Fund the test wallet with a little SOL and a few memecoins — **Uğur**
 
-## Öde akışı ve MWA
-- [x] MWA ile cüzdana bağlanma (Fake Wallet, mainnet; imzalama ödeme akışıyla test edilecek)
-- [x] Swap + alıcı hesabı + tam tutarda USDC transferi + `reference`, tek imza — **Uğur**
-- [x] Onaydan hemen önce teklif tazeleme — **Uğur**
-- [x] "Üstü" gösterimi — **Uğur**
-- [x] QR okutma, adres yapıştırma, Solana Pay URL ayrıştırma (`expo-camera` ile kamera taraması eklendi; native paket olduğu için APK yeniden derlenmeli) — **Nazan**
-- [x] Sığmayan işlemde `maxAccounts` düşürme — **Uğur**
-- [ ] Bölünmüş ödeme, 2 ya da 3 token (kod ve testler hazır, imzasız mainnet kontrolünden geçti; cihazda küçük gerçek ödeme kaldı. 13 Aralık akşamına kadar çalışmazsa çıkarılacak) — **Uğur**
+## Validation tests
 
-## Değerlendirme motoru
-- [x] **ÖNCE BU (Uğur'un ödeme işi buna bağlı):** seçilen token'ın gerçek `decimals` ve `priceUsd` değerlerini `app/src/state/pay-flow-context.tsx`'e ekle — **Nazan**
-- [x] Ödeme maliyeti: Jupiter teklifi × CoinGecko referans fiyatı — **Nazan**
-- [x] Referansa güven + risk etiketi (yeşil/sarı/kırmızı), kilitli token'lar (risk etiketi ve gerekçeler ödeme ekranında görünüyor, kilitli token'lar teklif listesine girmiyor; güven değeri ekranda ayrıca gösterilmiyor; gerekmiyor, çünkü güvenin kaynağı olan CoinGecko listelenmesi gerekçede ve risk renginde görünüyor) — **Nazan**
-- [x] Öneri: "en ucuz yol" + görünür gerekçe (tailpay'de en ucuz gerçek Jupiter teklifi öneriliyor, seçili token'ın gerekçeleri ekranda) — **Nazan**
-- [x] Yalnızca simülasyon yapan mod — **Uğur**
-- [x] Bölünmüş öneri, en fazla 3 token (tek token yetmediğinde en ucuz ikili, ikili yetmezse üçlü) — **Uğur**
-- [x] Gerekirse iki işlemli yedek — **Uğur**
+- [x] Long-tail token payment test: do swap + payment fit in one transaction for real low-liquidity tokens (9 Dec 2026, `app/scripts/longtail-size-test.ts`, results in `docs/TECHNICAL.md`) — **Uğur**
+- [x] First real-wallet payment test: $0.10 mainnet payment with Phantom on the emulator, verified with `findReference` (`findReference` verification is a separate item) — **Uğur**
+- [x] Jupiter quote comparison: price difference between `/build` and `/order` — **Uğur**
+- [x] CoinGecko call budget measurement: how many calls one payment screen uses (11 Dec 2026, `app/src/tailpay/services/coingeckoBudget.test.ts`, results in `docs/TECHNICAL.md`) — **Nazan**
 
-## Arayüz ve Para iste
-- [x] Ekran akışı taslağı ve tasarım sistemi (tailpay arayüzü `app/src/tailpay` altında; bağlı cüzdan (#30), ödeme akışı (#31) ve Para iste (#32) bağlı, uygulama tailpay ile açılıyor; eski iskelet ekranlar kaldırıldı) — **Nazan**
-- [x] Token kartları (kartlar canlı bakiye, CoinGecko logosu ve mint'e göre renkle çalışıyor (#30); ödeme ekranındaki kart dizisi gerçek Jupiter tekliflerinden geliyor) — **Nazan**
-- [ ] Öde ekranı ve onay ekranı (tailpay'in Confirm ve Sending ekranları `executeConfirmPayment` akışına bağlandı; cihazda deneme kaldı) — **Uğur + Nazan**
-- [x] Para iste: tutar → CoinGecko kuru → Solana Pay QR (tailpay'de canlı kur, yedek kur yok; QR'da yeni `reference`) — **Nazan**
-- [ ] `findReference` ile "Ödendi" ekranı (`src/solanaPay/findReference.ts` ve tailpay'in kod ekranı hazır, testleri var; gerçek bir ödemeyle deneme kaldı) — **Nazan**
-- [ ] SKR ile ödeme (Ayarlar'da açılır; kod ve testler hazır, gerçek ödeme kaldı) — **Uğur**. Genesis Token yapılmayacak: tailpay'in ücreti olmadığı için verilecek gerçek bir ayrıcalık yok ve Token-2022 kapsam dışı.
-- [x] Cila: ikon, boş/yükleniyor/hata durumları, CoinGecko atfı (ana ekranın yükleniyor/hata durumu eklendi (#30); CoinGecko verisi gösteren bütün ekranlarda dokunulabilir atıf var; uygulama ikonu, açılış ekranı ve logo eklendi, kaynak dosyalar `assets/brand/`) — **Nazan**
+## Proxy and infrastructure
 
-## README, video ve teslim
-- [x] README zorunlu bölümleri: kurulum, `.env.example`, "How CoinGecko API is used", "How Solana Mobile is used", test ortamı (11 Aralık 2026'da kodla karşılaştırılarak kontrol edildi, #36; ekran görüntüleri ve demo linkleri ayrı maddeler) — **Nazan**
-- [ ] README için 2–4 ekran görüntüsü ya da GIF — **Nazan**
-- [ ] README'den sıfırdan kurulum testi, APK linki — **Uğur + Nazan**
-- [ ] Phantom karşılaştırma ekran kaydı — **Uğur**
-- [ ] Demo senaryosu — **Uğur + Nazan**
-- [ ] Demo için mainnet ödemeleri + Solscan linkleri — **Uğur**
-- [ ] ≤3 dk demo videosu, herkese açık link — **Uğur + Nazan**
-- [ ] Superteam Earn'de teslim — **Uğur + Nazan**
+- [x] Proxy skeleton and hosting (Vercel: https://tailpaysol.vercel.app)
+- [x] CoinGecko and Jupiter endpoints, caching, rate limiting
+- [x] Document and freeze the data contract between proxy and app (`docs/proxy-api.md`)
+- [x] Deploy proxy to production, error and timeout behavior
+- [x] CI build and first debug APK
+- [ ] Signed release APK, clean-emulator install test — **Uğur**
 
-## Kesme sırası
+## Pay flow and MWA
 
-Zaman yetmezse ilk kesilen en üstte:
+- [x] Connect wallet via MWA (Fake Wallet, mainnet; signing will be tested with the payment flow)
+- [x] Swap + recipient account + exact USDC transfer + `reference`, single signature — **Uğur**
+- [x] Refresh quote right before confirmation — **Uğur**
+- [x] Change display — **Uğur**
+- [x] QR scanning, address paste, Solana Pay URL parsing (camera scanning added with `expo-camera`; APK must be rebuilt since it is a native package) — **Nazan**
+- [x] Reduce `maxAccounts` when a transaction does not fit — **Uğur**
+- [ ] Split payment, 2 or 3 tokens (code and tests ready, passed unsigned mainnet check; small real payment on device remaining. Will be cut if not working by the evening of 13 Dec) — **Uğur**
+
+## Evaluation engine
+
+- [x] **DO THIS FIRST (Uğur's payment work depends on it):** add the selected token's real `decimals` and `priceUsd` to `app/src/state/pay-flow-context.tsx` — **Nazan**
+- [x] Payment cost: Jupiter quote × CoinGecko reference price — **Nazan**
+- [x] Reference confidence + risk label (green/yellow/red), locked tokens (risk label and reasons are shown on the payment screen, locked tokens are excluded from the quote list; confidence score is not shown separately because its source, CoinGecko listing status, is already visible in the reasons and risk color) — **Nazan**
+- [x] Recommendation: "cheapest way" + visible rationale (in tailpay the cheapest live Jupiter quote is recommended, reasons for the selected token are on screen) — **Nazan**
+- [x] Simulate-only mode — **Uğur**
+- [x] Split recommendation, up to 3 tokens (cheapest pair when no single token suffices, triple when no pair suffices) — **Uğur**
+- [x] Two-transaction fallback if needed — **Uğur**
+
+## UI and Request money
+
+- [x] Screen flow wireframe and design system (tailpay UI lives under `app/src/tailpay`; connected wallet (#30), payment flow (#31), and Request money (#32) are wired up, app opens into tailpay; old skeleton screens were removed) — **Nazan**
+- [x] Token cards (cards run on live balances, CoinGecko logos, and per-mint colors (#30); card stack on the payment screen comes from real Jupiter quotes) — **Nazan**
+- [ ] Pay screen and confirm screen (tailpay's Confirm and Sending screens are wired to `executeConfirmPayment`; on-device test remaining) — **Uğur + Nazan**
+- [x] Request money: amount → CoinGecko rate → Solana Pay QR (live rate in tailpay, no fallback rate; fresh `reference` in QR) — **Nazan**
+- [ ] "Paid" screen via `findReference` (`src/solanaPay/findReference.ts` and tailpay's code screen are ready with tests; real-payment test remaining) — **Nazan**
+- [ ] Pay with SKR (toggled in Settings; code and tests ready, real payment remaining) — **Uğur**. Genesis Token will not be built: tailpay has no fee, so there is no real perk to grant, and Token-2022 is out of scope.
+- [x] Polish: icon, empty/loading/error states, CoinGecko attribution (Home loading/error state added (#30); every screen showing CoinGecko data has a tappable attribution; app icon, splash screen, and wordmark added, source files in `assets/brand/`) — **Nazan**
+
+## README, video, and submission
+
+- [x] Required README sections: setup, `.env.example`, "How CoinGecko API is used", "How Solana Mobile is used", test environment (checked against the code on 11 Dec 2026, #36; screenshots and demo links are separate items) — **Nazan**
+- [ ] 2–4 screenshots or GIFs for the README — **Nazan**
+- [ ] Clean install test from the README, APK link — **Uğur + Nazan**
+- [ ] Phantom comparison screen recording — **Uğur**
+- [ ] Demo script — **Uğur + Nazan**
+- [ ] Mainnet demo payments + Solscan links — **Uğur**
+- [ ] ≤3 min demo video, public link — **Uğur + Nazan**
+- [ ] Submit on Superteam Earn — **Uğur + Nazan**
+
+## Cut order
+
+If time runs short, cut from the top first:
 
 1. NFC sticker
-2. dApp Store yayın config'i
-3. Bölünmüş ödeme
-4. Ekstra fiat birimleri (EUR/TRY)
-5. Genesis Token ve SKR (mümkünse tutulur)
+2. dApp Store publishing config
+3. Split payment
+4. Extra fiat currencies (EUR/TRY)
+5. Genesis Token and SKR (keep if possible)
