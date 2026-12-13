@@ -16,8 +16,10 @@ import {
   CompiledAtomicPayTx,
   DEFAULT_JUPITER_RETRY_DELAY_MS,
   DelayFn,
+  MAX_REQUOTE_INPUT_DRIFT_BPS,
   MaxAccountsStep,
   PaymentExecutionResult,
+  PRICE_MOVED_REVIEW_MESSAGE,
   QuoteForTokenParams,
   TokenPaymentQuote,
   TransactionTooLargeError,
@@ -162,6 +164,11 @@ export interface ExecuteConfirmPaymentParams {
   maxLiveUsdc?: string
   /** Live token metadata (real decimals and USD price) from the wallet's holdings. */
   tokenMetadata?: { decimals?: number | null; priceUsd?: number | null }
+  /**
+   * Confirmed input token amount (in base units) shown to the user before sending.
+   * If a fresh sending re-quote requires >5% more input, the flow fails safely so the user can review.
+   */
+  confirmedInputAmountBaseUnits?: bigint
   /** Override for `EXPO_PUBLIC_USE_MOCKS` check in `resolveSelectedTokenMetadata`. */
   useMocks?: boolean
   client?: ProxyClient
@@ -181,6 +188,19 @@ function defaultDelay(ms: number): Promise<void> {
     return Promise.resolve()
   }
   return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+/**
+ * Fails safely if a fresh sending re-quote requires more than 5% more input token base units
+ * than the amount the user reviewed and confirmed.
+ */
+export function assertInputAmountWithinDrift(freshInputBaseUnits: bigint, confirmedInputBaseUnits: bigint): void {
+  if (confirmedInputBaseUnits <= 0n) {
+    return
+  }
+  if (freshInputBaseUnits * 10_000n > confirmedInputBaseUnits * (10_000n + MAX_REQUOTE_INPUT_DRIFT_BPS)) {
+    throw new Error(PRICE_MOVED_REVIEW_MESSAGE)
+  }
 }
 
 export function isUseMocksEnabled(rawEnv: string | undefined = process.env.EXPO_PUBLIC_USE_MOCKS): boolean {
@@ -344,8 +364,18 @@ export async function executeConfirmPayment(params: ExecuteConfirmPaymentParams)
 
   let nextMaxAccounts: MaxAccountsStep = params.maxAccounts ?? 64
   let hasQuotedBefore = false
+  let baselineInputBaseUnits: bigint | null = params.confirmedInputAmountBaseUnits ?? null
   let readyTx: CompiledAtomicPayTx | null = null
   let verifiedUnsigned: VerifiedCompiledAtomicPayTx | null = null
+
+  const checkQuoteDrift = (quote: TokenPaymentQuote): void => {
+    const freshInput = BigInt(quote.inputAmountBaseUnits)
+    if (baselineInputBaseUnits !== null) {
+      assertInputAmountWithinDrift(freshInput, baselineInputBaseUnits)
+    } else {
+      baselineInputBaseUnits = freshInput
+    }
+  }
 
   for (let attempt = 1; attempt <= maxFreshnessAttempts; attempt++) {
     assertActive(payer)
@@ -364,6 +394,7 @@ export async function executeConfirmPayment(params: ExecuteConfirmPaymentParams)
     const initialQuote = await quoteForToken(attemptQuoteParams)
     hasQuotedBefore = true
     assertActive(payer)
+    checkQuoteDrift(initialQuote)
 
     if (nowFn() - initialQuote.quotedAtMs >= maxQuoteAgeMs) {
       await delayFn(retryDelayMs)
@@ -377,6 +408,7 @@ export async function executeConfirmPayment(params: ExecuteConfirmPaymentParams)
       quoteParams: attemptQuoteParams,
     })
     assertActive(payer)
+    checkQuoteDrift(freshQuote)
 
     let fittedTx: CompiledAtomicPayTx
     try {
@@ -404,6 +436,7 @@ export async function executeConfirmPayment(params: ExecuteConfirmPaymentParams)
     }
     nextMaxAccounts = fittedTx.maxAccounts
     assertActive(payer)
+    checkQuoteDrift(fittedTx.quote)
 
     if (nowFn() - fittedTx.quote.quotedAtMs >= maxQuoteAgeMs) {
       if (attempt < maxFreshnessAttempts) {
@@ -577,10 +610,22 @@ export async function executeTwoTxFallbackPayment(params: ExecuteTwoTxFallbackPa
   let nextMaxAccounts: MaxAccountsStep = params.initialQuote?.maxAccounts ?? params.maxAccounts ?? 20
   let reuseInitialQuote: TokenPaymentQuote | undefined = params.initialQuote
   let hasQuotedBefore = false
+  let baselineInputBaseUnits: bigint | null =
+    params.confirmedInputAmountBaseUnits ??
+    (params.initialQuote ? BigInt(params.initialQuote.inputAmountBaseUnits) : null)
 
   let readySwapTx: CompiledAtomicPayTx | null = null
   let verifiedA: VerifiedCompiledAtomicPayTx | null = null
   let verifiedB: VerifiedCompiledAtomicPayTx | null = null
+
+  const checkQuoteDrift = (quote: TokenPaymentQuote): void => {
+    const freshInput = BigInt(quote.inputAmountBaseUnits)
+    if (baselineInputBaseUnits !== null) {
+      assertInputAmountWithinDrift(freshInput, baselineInputBaseUnits)
+    } else {
+      baselineInputBaseUnits = freshInput
+    }
+  }
 
   for (let attempt = 1; attempt <= maxFreshnessAttempts; attempt++) {
     assertActive(payer)
@@ -604,6 +649,7 @@ export async function executeTwoTxFallbackPayment(params: ExecuteTwoTxFallbackPa
       hasQuotedBefore = true
       assertActive(payer)
     }
+    checkQuoteDrift(startingQuote)
 
     if (nowFn() - startingQuote.quotedAtMs >= maxQuoteAgeMs) {
       await delayFn(retryDelayMs)
@@ -617,6 +663,7 @@ export async function executeTwoTxFallbackPayment(params: ExecuteTwoTxFallbackPa
       quoteParams: { ...baseQuoteParams, maxAccounts: startingQuote.maxAccounts },
     })
     assertActive(payer)
+    checkQuoteDrift(freshQuote)
 
     const fittedSwapTx = await shrinkSwapOnlyIfTooLarge({
       delayFn,
@@ -629,6 +676,7 @@ export async function executeTwoTxFallbackPayment(params: ExecuteTwoTxFallbackPa
     })
     nextMaxAccounts = fittedSwapTx.maxAccounts
     assertActive(payer)
+    checkQuoteDrift(fittedSwapTx.quote)
 
     const transferTx = await buildTransferOnlyTx({
       payer,

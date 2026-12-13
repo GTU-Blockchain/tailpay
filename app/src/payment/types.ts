@@ -51,6 +51,24 @@ export const DEFAULT_MAX_QUOTE_RETRIES = 5
 /** Default spacing between sequential Jupiter `/jup/build` calls (1 req/s shared rate limit). */
 export const DEFAULT_JUPITER_RETRY_DELAY_MS = 1_100
 
+/**
+ * Maximum ratio above `requiredOutputBaseUnits` (1000 bps = 10%) allowed before `quoteForToken`
+ * re-sizes the ExactIn input using Jupiter's implied rate (`inAmount / outAmount`) and re-quotes once.
+ */
+export const MAX_QUOTE_OVER_OUTPUT_BPS = 1_000n
+
+/**
+ * Maximum acceptable Jupiter `priceImpactPct` (as a decimal ratio, where 0.05 = 5%).
+ * Verified against live `/jup/build` responses (max observed in 52 fixtures: 0.000498 = 0.05%).
+ */
+export const MAX_PRICE_IMPACT_RATIO = 0.05
+
+/** Maximum upward drift (500 bps = 5%) allowed in fresh input amount during sending re-quote. */
+export const MAX_REQUOTE_INPUT_DRIFT_BPS = 500n
+
+/** Safe user-facing error shown when the sending re-quote requires >5% more input than confirmed. */
+export const PRICE_MOVED_REVIEW_MESSAGE = 'Price moved, please review again.'
+
 export type DelayFn = (ms: number) => Promise<void>
 
 export type PaymentExecutionStatus = 'confirmed' | 'failed' | 'unknown'
@@ -137,6 +155,8 @@ export interface QuoteForTokenParams {
   maxRetries?: number
   /** Delay in ms between Jupiter re-quote calls (default 1100 ms to respect 1 req/s limit). */
   retryDelayMs?: number
+  /** Maximum acceptable Jupiter `priceImpactPct` ratio (default 0.05 = 5%). */
+  maxPriceImpactRatio?: number
   /** Injectable delay function so automated tests run without real timers. */
   delayFn?: DelayFn
   /** Injectable clock function for deterministic freshness tests. */

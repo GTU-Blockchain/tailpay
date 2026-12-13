@@ -74,6 +74,7 @@ export function quotesFromRanking(
       listRisk: quoted ? risk : risk + ', estimated',
       twoStep: false,
       estimated: !quoted,
+      ...(quoted && cost.inputAmountBaseUnits ? { quotedInputAmountBaseUnits: cost.inputAmountBaseUnits } : {}),
       reasons: token.reasons,
       token: toSelectedToken(token, 'live'),
     })

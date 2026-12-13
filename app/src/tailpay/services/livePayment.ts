@@ -89,6 +89,9 @@ export async function runLivePayment(params: RunLivePaymentParams): Promise<Live
         ...rest,
         request: request.transfer!,
         topUp: {
+          ...(coin.quotedInputAmountBaseUnits
+            ? { confirmedInputAmountBaseUnits: BigInt(coin.quotedInputAmountBaseUnits) }
+            : {}),
           mint: coin.token.mint,
           shareBaseUnits: BigInt(coin.shareBaseUnits),
           tokenMetadata: getLiveTokenMetadata(coin.token),
@@ -98,6 +101,9 @@ export async function runLivePayment(params: RunLivePaymentParams): Promise<Live
   }
   if (quote.split) {
     const legs = quote.split.map((leg) => ({
+      ...(leg.quotedInputAmountBaseUnits
+        ? { confirmedInputAmountBaseUnits: BigInt(leg.quotedInputAmountBaseUnits) }
+        : {}),
       mint: leg.token.mint,
       shareBaseUnits: BigInt(leg.shareBaseUnits),
       tokenMetadata: getLiveTokenMetadata(leg.token),
@@ -113,6 +119,9 @@ export async function runLivePayment(params: RunLivePaymentParams): Promise<Live
   if (!quote.token) return { kind: 'failed', message: 'This payment is missing its coin. Scan the code again.' }
   const flow: ExecuteConfirmPaymentParams = {
     ...rest,
+    ...(!quote.estimated && quote.quotedInputAmountBaseUnits
+      ? { confirmedInputAmountBaseUnits: BigInt(quote.quotedInputAmountBaseUnits) }
+      : {}),
     request: request.transfer,
     selectedTokenMint: quote.token.mint,
     tokenMetadata: getLiveTokenMetadata(quote.token),

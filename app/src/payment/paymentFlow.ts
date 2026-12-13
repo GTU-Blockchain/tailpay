@@ -38,6 +38,8 @@ import {
   DEFAULT_POLL_INTERVAL_MS,
   DEFAULT_TRANSFER_COMPUTE_UNIT_LIMIT,
   MAX_ACCOUNTS_LADDER,
+  MAX_PRICE_IMPACT_RATIO,
+  MAX_QUOTE_OVER_OUTPUT_BPS,
   MAX_TX_SIZE_BYTES,
   MaxAccountsStep,
   PaymentExecutionResult,
@@ -162,11 +164,46 @@ export function assertWithinLiveUsdcCap(
   return cap
 }
 
+function assertAcceptablePriceImpact(priceImpactPct: string | undefined, maxPriceImpactRatio: number): void {
+  if (priceImpactPct === undefined || priceImpactPct.trim() === '') {
+    return
+  }
+  const impact = Number(priceImpactPct)
+  if (!Number.isFinite(impact)) {
+    throw new Error(`Invalid Jupiter priceImpactPct: "${priceImpactPct}"`)
+  }
+  if (Math.abs(impact) > maxPriceImpactRatio) {
+    throw new Error(
+      `Jupiter quote price impact (${(Math.abs(impact) * 100).toFixed(2)}%) exceeds maximum allowed (${(maxPriceImpactRatio * 100).toFixed(2)}%).`,
+    )
+  }
+}
+
+function computeImpliedInputBaseUnits(
+  requiredOutputBaseUnits: bigint,
+  inBig: bigint,
+  outBig: bigint,
+  slippageBps: number,
+): bigint {
+  // Keep the slippage margin plus a 1% headroom so otherAmountThreshold stays >= requiredOutputBaseUnits.
+  if (slippageBps < 10_000) {
+    const numerator = requiredOutputBaseUnits * inBig * 101n * 10_000n
+    const denominator = outBig * 100n * (10_000n - BigInt(slippageBps))
+    return ceilDivBigInt(numerator, denominator)
+  }
+  return ceilDivBigInt(requiredOutputBaseUnits * inBig, outBig)
+}
+
 /**
  * Payment flow — docs/TECHNICAL.md "Ödeme akışı" steps 2, 3, and 4:
  * 2. Giriş miktarı: CoinGecko fiyatıyla gereken token miktarı hesaplanır, %2 fazla pay eklenir.
  * 3. Teklif: Proxy üzerinden `GET /swap/v2/build` (`taker`, `slippageBps`, `maxAccounts=64`).
  * 4. Eşik kontrolü: `otherAmountThreshold` ödeme tutarının altındaysa fazla pay %1 artırılıp yeniden istenir.
+ *
+ * Stale-price guards:
+ * - If `outAmount` exceeds `requiredOutputBaseUnits` by >10%, re-sizes input using Jupiter's implied
+ *   rate (`inAmount / outAmount`, rounding UP with the existing slippage margin) and re-quotes once.
+ * - Rejects quotes whose `priceImpactPct` exceeds `maxPriceImpactRatio` (default 5%).
  */
 export async function quoteForToken(params: QuoteForTokenParams): Promise<TokenPaymentQuote> {
   assertValidAddress(params.taker, 'taker')
@@ -210,6 +247,11 @@ export async function quoteForToken(params: QuoteForTokenParams): Promise<TokenP
     throw new Error(`retryDelayMs must be a non-negative finite number, got ${retryDelayMs}`)
   }
 
+  const maxPriceImpactRatio = params.maxPriceImpactRatio ?? MAX_PRICE_IMPACT_RATIO
+  if (!Number.isFinite(maxPriceImpactRatio) || maxPriceImpactRatio <= 0 || maxPriceImpactRatio > 1) {
+    throw new Error(`maxPriceImpactRatio must be between 0 and 1, got ${maxPriceImpactRatio}`)
+  }
+
   const client = params.client ?? proxyClient
   const delayFn = params.delayFn ?? defaultDelay
   const nowFn = params.nowFn ?? Date.now
@@ -220,7 +262,38 @@ export async function quoteForToken(params: QuoteForTokenParams): Promise<TokenP
   const outputPrice = numberToRational(outputPriceUsd, 'outputPriceUsd')
   const baseBuffer = numberToRational(initialBufferPct, 'initialBufferPct')
 
+  const fetchAndValidateBuild = async (inputUnits: bigint) => {
+    const requestedAmount = inputUnits.toString()
+    const jupBuild = await client.buildSwap({
+      amount: requestedAmount,
+      inputMint: params.inputMint,
+      maxAccounts: String(maxAccounts),
+      outputMint: params.outputMint,
+      slippageBps: String(slippageBps),
+      taker: params.taker,
+    })
+
+    if (jupBuild.inputMint !== params.inputMint || jupBuild.outputMint !== params.outputMint) {
+      throw new Error(
+        `Jupiter build mint mismatch: expected ${params.inputMint} -> ${params.outputMint}, got ${jupBuild.inputMint} -> ${jupBuild.outputMint}`,
+      )
+    }
+
+    const inBig = parseUnsignedBigInt(jupBuild.inAmount, 'jupBuild.inAmount')
+    if (jupBuild.inAmount !== requestedAmount || inBig !== inputUnits) {
+      throw new Error(`Jupiter build inAmount mismatch: requested ${requestedAmount}, got ${jupBuild.inAmount}`)
+    }
+
+    const outBig = parseUnsignedBigInt(jupBuild.outAmount, 'jupBuild.outAmount')
+    const thresholdBig = parseUnsignedBigInt(jupBuild.otherAmountThreshold, 'jupBuild.otherAmountThreshold')
+    return { inBig, jupBuild, outBig, thresholdBig }
+  }
+
+  const isOversizedOutput = (outBig: bigint): boolean =>
+    outBig * 10_000n > params.requiredOutputBaseUnits * (10_000n + MAX_QUOTE_OVER_OUTPUT_BPS)
+
   let previousInputUnits = 0n
+  let lastFailedInputUnits = 0n
   let lastThreshold = 0n
   let lastBufferPct = initialBufferPct
 
@@ -258,47 +331,70 @@ export async function quoteForToken(params: QuoteForTokenParams): Promise<TokenP
     }
     previousInputUnits = rawInputUnits
 
-    const requestedAmount = rawInputUnits.toString()
-    const jupBuild = await client.buildSwap({
-      amount: requestedAmount,
-      inputMint: params.inputMint,
-      maxAccounts: String(maxAccounts),
-      outputMint: params.outputMint,
-      slippageBps: String(slippageBps),
-      taker: params.taker,
-    })
+    const first = await fetchAndValidateBuild(rawInputUnits)
+    lastThreshold = first.thresholdBig
 
-    if (jupBuild.inputMint !== params.inputMint || jupBuild.outputMint !== params.outputMint) {
-      throw new Error(
-        `Jupiter build mint mismatch: expected ${params.inputMint} -> ${params.outputMint}, got ${jupBuild.inputMint} -> ${jupBuild.outputMint}`,
-      )
-    }
+    if (first.thresholdBig >= params.requiredOutputBaseUnits) {
+      // Stale CoinGecko price too low -> outAmount > +10% above required: resize once via Jupiter's implied rate.
+      // Never shrink back to an input amount that already failed the threshold check on an earlier attempt.
+      if (first.outBig > 0n && isOversizedOutput(first.outBig)) {
+        const resizedInputUnits = computeImpliedInputBaseUnits(
+          params.requiredOutputBaseUnits,
+          first.inBig,
+          first.outBig,
+          slippageBps,
+        )
+        if (resizedInputUnits > lastFailedInputUnits && resizedInputUnits < first.inBig) {
+          await delayFn(retryDelayMs)
+          const resized = await fetchAndValidateBuild(resizedInputUnits)
+          assertAcceptablePriceImpact(resized.jupBuild.priceImpactPct, maxPriceImpactRatio)
+          if (resized.thresholdBig < params.requiredOutputBaseUnits) {
+            throw new Error(
+              `Jupiter resized quote minimum output (${resized.thresholdBig.toString()}) fell below required output (${params.requiredOutputBaseUnits.toString()})`,
+            )
+          }
+          if (resizedInputUnits > 1n && isOversizedOutput(resized.outBig)) {
+            throw new Error(
+              `Jupiter resized quote output (${resized.outBig.toString()}) still exceeds required output (${params.requiredOutputBaseUnits.toString()}) by more than 10%`,
+            )
+          }
+          const changeBig =
+            resized.outBig > params.requiredOutputBaseUnits ? resized.outBig - params.requiredOutputBaseUnits : 0n
+          return {
+            bufferPct: currentBufferPct,
+            estimatedChangeBaseUnits: changeBig.toString(),
+            expectedOutputBaseUnits: resized.jupBuild.outAmount,
+            inputAmountBaseUnits: resized.jupBuild.inAmount,
+            inputMint: params.inputMint,
+            jupBuild: resized.jupBuild,
+            maxAccounts,
+            minOutputBaseUnits: resized.jupBuild.otherAmountThreshold,
+            outputMint: params.outputMint,
+            quotedAtMs: nowFn(),
+          }
+        }
+      }
 
-    const inBig = parseUnsignedBigInt(jupBuild.inAmount, 'jupBuild.inAmount')
-    if (jupBuild.inAmount !== requestedAmount || inBig !== rawInputUnits) {
-      throw new Error(`Jupiter build inAmount mismatch: requested ${requestedAmount}, got ${jupBuild.inAmount}`)
-    }
-
-    const outBig = parseUnsignedBigInt(jupBuild.outAmount, 'jupBuild.outAmount')
-    const thresholdBig = parseUnsignedBigInt(jupBuild.otherAmountThreshold, 'jupBuild.otherAmountThreshold')
-
-    lastThreshold = thresholdBig
-
-    if (thresholdBig >= params.requiredOutputBaseUnits) {
-      const changeBig = outBig > params.requiredOutputBaseUnits ? outBig - params.requiredOutputBaseUnits : 0n
+      assertAcceptablePriceImpact(first.jupBuild.priceImpactPct, maxPriceImpactRatio)
+      const changeBig =
+        first.outBig > params.requiredOutputBaseUnits ? first.outBig - params.requiredOutputBaseUnits : 0n
       return {
         bufferPct: currentBufferPct,
         estimatedChangeBaseUnits: changeBig.toString(),
-        expectedOutputBaseUnits: jupBuild.outAmount,
-        inputAmountBaseUnits: jupBuild.inAmount,
+        expectedOutputBaseUnits: first.jupBuild.outAmount,
+        inputAmountBaseUnits: first.jupBuild.inAmount,
         inputMint: params.inputMint,
-        jupBuild,
+        jupBuild: first.jupBuild,
         maxAccounts,
-        minOutputBaseUnits: jupBuild.otherAmountThreshold,
+        minOutputBaseUnits: first.jupBuild.otherAmountThreshold,
         outputMint: params.outputMint,
         quotedAtMs: nowFn(),
       }
     }
+
+    lastFailedInputUnits = rawInputUnits
+    // Abort immediately if price impact is already above the cap; larger buffers will only worsen it.
+    assertAcceptablePriceImpact(first.jupBuild.priceImpactPct, maxPriceImpactRatio)
   }
 
   throw new Error(

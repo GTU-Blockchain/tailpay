@@ -49,6 +49,7 @@ export function quoteFromSplit(
       payUsd: leg.inputValueUsd,
       payUsdStr: formatUsd(leg.inputValueUsd),
       percent: leg.percent,
+      ...(leg.inputAmountBaseUnits ? { quotedInputAmountBaseUnits: leg.inputAmountBaseUnits } : {}),
       riskLevel: leg.riskLabel,
       shareBaseUnits: leg.shareBaseUnits.toString(),
       token,

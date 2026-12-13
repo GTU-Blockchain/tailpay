@@ -1,5 +1,5 @@
 import { ProxyApiError, ProxyClient } from '@/src/api/proxyClient'
-import { preselectCandidates } from '@/src/engine/rankTokens'
+import { preselectCandidates, swapCostRate } from '@/src/engine/rankTokens'
 import { JupiterCostResult, TokenMarketSnapshot, WalletTokenHolding } from '@/src/engine/types'
 import { quoteForToken } from '@/src/payment/paymentFlow'
 import { DEFAULT_JUPITER_RETRY_DELAY_MS, DelayFn } from '@/src/payment/types'
@@ -7,6 +7,12 @@ import { USDC_MAINNET_MINT } from '@/src/solanaPay/types'
 
 /** Max tokens quoted per token-list load: Jupiter free tier allows 1 request/second. */
 export const MAX_QUOTE_CANDIDATES = 5
+
+/**
+ * Max relative divergence (25%) between CoinGecko's reference price and Jupiter's implied price
+ * before ranking switches to Jupiter's rate so a stale price cannot yield a negative/winning cost.
+ */
+export const MAX_PRICE_DIVERGENCE_RATIO = 0.25
 
 /**
  * A candidate's balance must cover the payment plus this margin. The payment flow sells ~2% extra
@@ -68,6 +74,9 @@ function describeQuoteFailure(error: unknown): string {
   if (error instanceof ProxyApiError && (error.code === 'RATE_LIMITED' || error.code === 'UPSTREAM_RATE_LIMITED')) {
     return 'Jupiter rate limit hit; try again in a moment'
   }
+  if (error instanceof Error && /price impact/i.test(error.message)) {
+    return 'Price impact is too high for this payment'
+  }
   return 'Jupiter quote failed'
 }
 
@@ -113,14 +122,39 @@ export async function fetchJupiterCosts(params: FetchJupiterCostsParams): Promis
       })
 
       const inputAmountUi = Number(quote.inputAmountBaseUnits) / 10 ** holding.decimals
-      const inputValueUsd = inputAmountUi * priceUsd
+      const expectedOutputUsd = Number(quote.expectedOutputBaseUnits) / 10 ** USDC_DECIMALS
       const changeUsd = Number(quote.estimatedChangeBaseUnits) / 10 ** USDC_DECIMALS
+      const jupiterImpliedPriceUsd = inputAmountUi > 0 ? expectedOutputUsd / inputAmountUi : priceUsd
+      const priceDiverged =
+        Number.isFinite(jupiterImpliedPriceUsd) &&
+        jupiterImpliedPriceUsd > 0 &&
+        Math.abs(priceUsd - jupiterImpliedPriceUsd) / jupiterImpliedPriceUsd > MAX_PRICE_DIVERGENCE_RATIO
+
+      const rawImpact = Number(quote.jupBuild?.priceImpactPct ?? 0)
+      const impactRatio = Number.isFinite(rawImpact) && rawImpact > 0 ? rawImpact : 0
+
+      let inputValueUsd: number
+      let netCostUsd: number
+      if (priceDiverged) {
+        // CoinGecko reference price is stale relative to Jupiter: compute cost from Jupiter's implied rate
+        // plus liquidity/impact overhead so a stale price can never go negative or artificially win ranking.
+        inputValueUsd = inputAmountUi * jupiterImpliedPriceUsd
+        const spreadFloor = Math.max(impactRatio, swapCostRate(params.marketByMint[holding.mint]?.liquidityUsd ?? 0))
+        netCostUsd = Math.max(params.targetAmountUsd, inputValueUsd - changeUsd) * (1 + spreadFloor)
+      } else {
+        inputValueUsd = inputAmountUi * priceUsd
+        netCostUsd = Math.max(0, inputValueUsd - changeUsd)
+      }
+
       results[holding.mint] = {
         changeUsd,
+        inputAmountBaseUnits: quote.inputAmountBaseUnits,
         inputAmountUi,
         inputValueUsd,
-        netCostUsd: inputValueUsd - changeUsd,
+        jupiterImpliedPriceUsd,
+        netCostUsd,
         ok: true,
+        priceDiverged,
       }
     } catch (error) {
       results[holding.mint] = { ok: false, reason: describeQuoteFailure(error) }

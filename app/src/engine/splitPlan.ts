@@ -50,6 +50,8 @@ export type SplitPlan = SplitLeg[]
 
 export interface QuotedSplitLeg extends SplitLeg {
   inputAmountUi: number
+  /** Exact quoted integer input amount in base units (for sending re-quote drift checks). */
+  inputAmountBaseUnits?: string
   inputValueUsd: number
   /** USDC expected back on top of the share. */
   changeUsd: number
@@ -192,7 +194,10 @@ export function rateSplit(
   }
 }
 
-export type QuotedLegCost = Pick<QuotedSplitLeg, 'inputAmountUi' | 'inputValueUsd' | 'changeUsd'>
+export type QuotedLegCost = Pick<
+  QuotedSplitLeg,
+  'inputAmountUi' | 'inputAmountBaseUnits' | 'inputValueUsd' | 'changeUsd'
+>
 
 export interface FetchSplitQuoteParams {
   client: ProxyClient
@@ -237,6 +242,7 @@ export async function fetchSplitQuote(params: FetchSplitQuoteParams): Promise<Qu
         if (inputAmountUi > leg.holding.uiBalance) throw new Error(`Quote needs more ${leg.holding.symbol} than held`)
         costs.push({
           changeUsd: Number(quote.estimatedChangeBaseUnits) / USDC_SCALE,
+          inputAmountBaseUnits: quote.inputAmountBaseUnits,
           inputAmountUi,
           inputValueUsd: inputAmountUi * leg.priceUsd,
         })
@@ -361,6 +367,7 @@ export async function fetchUsdcTopUpQuote(
       plan,
       {
         changeUsd: Number(quote.estimatedChangeBaseUnits) / USDC_SCALE,
+        inputAmountBaseUnits: quote.inputAmountBaseUnits,
         inputAmountUi,
         inputValueUsd: inputAmountUi * coin.priceUsd,
       },

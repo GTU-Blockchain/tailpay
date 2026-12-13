@@ -27,6 +27,8 @@ export interface SplitQuoteLeg {
   riskLevel: RiskLabel
   /** USDC base units this coin pays for, as a string so the state stays serializable. */
   shareBaseUnits: string
+  /** Exact quoted integer input amount in base units, when backed by a real Jupiter quote. */
+  quotedInputAmountBaseUnits?: string
   token: SelectedToken
 }
 
@@ -55,6 +57,8 @@ export interface Quote {
   reasons?: string[]
   /** Cost is an estimate (the coin was not quoted); the payment quotes it fresh before signing. */
   estimated?: boolean
+  /** Exact quoted integer input amount in base units, when backed by a real Jupiter quote. */
+  quotedInputAmountBaseUnits?: string
   /** The ranked token behind a live quote; this is what the payment flow pays with. */
   token?: SelectedToken
   /**
