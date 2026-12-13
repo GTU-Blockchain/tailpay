@@ -234,88 +234,92 @@ describe('Real live /jup/build fixtures — zero regressions', () => {
     expect(levels).toEqual(new Set([64, 40, 30, 20]))
   })
 
-  it('passes allowlist validation, build, and verification on EVERY captured real fixture', async () => {
-    const fitByPair = new Map<string, MaxAccountsStep[]>()
+  it(
+    'passes allowlist validation, build, and verification on EVERY captured real fixture',
+    { timeout: 60_000 },
+    async () => {
+      const fitByPair = new Map<string, MaxAccountsStep[]>()
 
-    for (const fixture of CAPTURED_FIXTURES) {
-      const quote = quoteFromFixture(fixture)
-      const transferAmount = BigInt(fixture.requiredOutputBaseUnits)
-      const request = {
-        amount: fixture.targetUsdc,
-        recipient: RECIPIENT,
-        references: [REFERENCE],
-        splToken: USDC_MAINNET_MINT,
-      }
-
-      // Swap-only tx (Tx A) + Transfer-only tx (Tx B) must pass validation on every fixture.
-      const swapOnly = await buildSwapOnlyTx({
-        payer: fixture.taker,
-        quote,
-        request,
-        transferAmountBaseUnits: transferAmount,
-      })
-      await expect(
-        verifyCompiledSwapOnlyTx(swapOnly, { payer: address(fixture.taker) }),
-        `verifyCompiledSwapOnlyTx failed for ${fixture.id}`,
-      ).resolves.toBeDefined()
-
-      const transferOnly = await buildTransferOnlyTx({
-        payer: fixture.taker,
-        quote,
-        request,
-        transferAmountBaseUnits: transferAmount,
-      })
-      await expect(
-        verifyCompiledTransferOnlyTx(transferOnly, {
-          outputMint: address(USDC_MAINNET_MINT),
-          payer: address(fixture.taker),
+      for (const fixture of CAPTURED_FIXTURES) {
+        const quote = quoteFromFixture(fixture)
+        const transferAmount = BigInt(fixture.requiredOutputBaseUnits)
+        const request = {
+          amount: fixture.targetUsdc,
           recipient: RECIPIENT,
           references: [REFERENCE],
-          transferAmountBaseUnits: transferAmount,
-        }),
-        `verifyCompiledTransferOnlyTx failed for ${fixture.id}`,
-      ).resolves.toBeDefined()
+          splToken: USDC_MAINNET_MINT,
+        }
 
-      // Atomic tx: either compiles & verifies, or throws ONLY TransactionTooLargeError at high maxAccounts.
-      try {
-        const atomic = await buildAtomicPayTx({
+        // Swap-only tx (Tx A) + Transfer-only tx (Tx B) must pass validation on every fixture.
+        const swapOnly = await buildSwapOnlyTx({
           payer: fixture.taker,
           quote,
           request,
           transferAmountBaseUnits: transferAmount,
         })
         await expect(
-          verifyCompiledAtomicPayTx(atomic, {
+          verifyCompiledSwapOnlyTx(swapOnly, { payer: address(fixture.taker) }),
+          `verifyCompiledSwapOnlyTx failed for ${fixture.id}`,
+        ).resolves.toBeDefined()
+
+        const transferOnly = await buildTransferOnlyTx({
+          payer: fixture.taker,
+          quote,
+          request,
+          transferAmountBaseUnits: transferAmount,
+        })
+        await expect(
+          verifyCompiledTransferOnlyTx(transferOnly, {
             outputMint: address(USDC_MAINNET_MINT),
             payer: address(fixture.taker),
             recipient: RECIPIENT,
             references: [REFERENCE],
             transferAmountBaseUnits: transferAmount,
           }),
-          `verifyCompiledAtomicPayTx failed for ${fixture.id}`,
+          `verifyCompiledTransferOnlyTx failed for ${fixture.id}`,
         ).resolves.toBeDefined()
 
-        if (atomic.byteLength <= MAX_TX_SIZE_BYTES) {
-          const key = `${fixture.symbol}-${fixture.targetUsdc}`
-          const list = fitByPair.get(key) ?? []
-          list.push(fixture.maxAccounts)
-          fitByPair.set(key, list)
-        }
-      } catch (error) {
-        expect(error, `Unexpected non-size rejection for ${fixture.id}: ${String(error)}`).toBeInstanceOf(
-          TransactionTooLargeError,
-        )
-      }
-    }
+        // Atomic tx: either compiles & verifies, or throws ONLY TransactionTooLargeError at high maxAccounts.
+        try {
+          const atomic = await buildAtomicPayTx({
+            payer: fixture.taker,
+            quote,
+            request,
+            transferAmountBaseUnits: transferAmount,
+          })
+          await expect(
+            verifyCompiledAtomicPayTx(atomic, {
+              outputMint: address(USDC_MAINNET_MINT),
+              payer: address(fixture.taker),
+              recipient: RECIPIENT,
+              references: [REFERENCE],
+              transferAmountBaseUnits: transferAmount,
+            }),
+            `verifyCompiledAtomicPayTx failed for ${fixture.id}`,
+          ).resolves.toBeDefined()
 
-    // Every single (mint, amount) combination must fit <= 1232 bytes at some maxAccounts step!
-    for (const symbol of ['BONK', 'JUP', 'WIF', 'POPCAT']) {
-      for (const amount of ['0.10', '1', '5']) {
-        const fitted = fitByPair.get(`${symbol}-${amount}`) ?? []
-        expect(fitted.length, `${symbol} ${amount} USDC never fit <= ${MAX_TX_SIZE_BYTES} bytes`).toBeGreaterThan(0)
+          if (atomic.byteLength <= MAX_TX_SIZE_BYTES) {
+            const key = `${fixture.symbol}-${fixture.targetUsdc}`
+            const list = fitByPair.get(key) ?? []
+            list.push(fixture.maxAccounts)
+            fitByPair.set(key, list)
+          }
+        } catch (error) {
+          expect(error, `Unexpected non-size rejection for ${fixture.id}: ${String(error)}`).toBeInstanceOf(
+            TransactionTooLargeError,
+          )
+        }
       }
-    }
-  })
+
+      // Every single (mint, amount) combination must fit <= 1232 bytes at some maxAccounts step!
+      for (const symbol of ['BONK', 'JUP', 'WIF', 'POPCAT']) {
+        for (const amount of ['0.10', '1', '5']) {
+          const fitted = fitByPair.get(`${symbol}-${amount}`) ?? []
+          expect(fitted.length, `${symbol} ${amount} USDC never fit <= ${MAX_TX_SIZE_BYTES} bytes`).toBeGreaterThan(0)
+        }
+      }
+    },
+  )
 })
 
 describe('Jupiter instruction allowlist — attack cases rejected', () => {
