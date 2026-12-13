@@ -10,8 +10,8 @@ Ready-to-paste metadata for submitting **tailpay** on the [Solana Mobile Publish
 - **Website:** `https://tailpaysol.vercel.app/`
 - **Privacy policy URL:** `https://tailpaysol.vercel.app/privacy`
 - **Terms of Service URL:** `https://tailpaysol.vercel.app/terms`
-- **Support / issues URL:** `https://github.com/GTU-Blockchain/tap-swap-pay/issues`
-- **Source code:** `https://github.com/GTU-Blockchain/tap-swap-pay`
+- **Support / issues URL:** `https://github.com/GTU-Blockchain/tailpay/issues`
+- **Source code:** `https://github.com/GTU-Blockchain/tailpay`
 - **Store icon:** `proxy/assets/icon.png` (512×512 RGB PNG, no alpha channel; 1024×1024 source at `app/assets/images/icon.png`)
 - **Banner:** [`docs/store/banner-1200x600.png`](./store/banner-1200x600.png) (1200×600 RGB PNG, no transparency)
 
