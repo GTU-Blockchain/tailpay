@@ -240,7 +240,7 @@ export interface SendAndConfirmParams {
    * Defaults to `getDefaultSimulateOnly()` (`EXPO_PUBLIC_SIMULATE_ONLY`, default `true`).
    */
   simulateOnly?: boolean
-  /** Estimated leftover USDC ("üstü") in base units for UI display / fallback. */
+  /** Estimated leftover USDC (change) in base units for UI display / fallback. */
   estimatedChangeBaseUnits?: string
   /** Verified base58 payer signature expected to be returned by `sendTransaction`. */
   expectedSignature?: string
@@ -283,9 +283,9 @@ export interface PaymentExecutionResult {
   status: PaymentExecutionStatus
   signature: string | null
   solscanUrl: string | null
-  /** Estimated leftover USDC ("üstü") formatted for display. */
+  /** Estimated leftover USDC (change) formatted for display. */
   estimatedChangeUsdc: string
-  /** Actual leftover USDC ("üstü") from `getTransaction` balances, or `null` when unavailable/simulated. */
+  /** Actual leftover USDC (change) from `getTransaction` balances, or `null` when unavailable/simulated. */
   actualChangeUsdc?: string | null
   /** Actual leftover USDC in base units from `getTransaction`, or `null` when unavailable/simulated. */
   actualChangeBaseUnits?: string | null

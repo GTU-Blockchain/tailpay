@@ -543,7 +543,7 @@ export async function executeConfirmPayment(params: ExecuteConfirmPaymentParams)
 }
 
 /**
- * Two-transaction fallback flow (docs/TECHNICAL.md "İki işlemli yedek"):
+ * Two-transaction fallback flow (docs/TECHNICAL.md "Two-transaction fallback"):
  * Used ONLY after the atomic transaction fails to fit at `maxAccounts=20` and the user
  * explicitly confirms the non-atomic two-transaction warning.
  *

@@ -1,24 +1,24 @@
-# Proxy API Sözleşmesi
+# Proxy API Contract
 
-tailpay mobil uygulaması ile proxy sunucusu arasındaki HTTP sözleşmesi.
-Bu belgedeki tüm istek/yanıt tipleri [`proxy/src/contract.ts`](../proxy/src/contract.ts) ile bire bir aynıdır; birini değiştirirsen diğerini birlikte güncelle.
+HTTP contract between the tailpay mobile app and the proxy server.
+All request/response types in this document match [`proxy/src/contract.ts`](../proxy/src/contract.ts) 1:1; if you change one, update the other together.
 
-## Genel kurallar
+## General rules
 
-- **Taban adres (yerel):** `http://localhost:8787` (Android emülatör: `http://10.0.2.2:8787`).
-- **Anahtar güvenliği:** Mobil uygulama hiçbir API key göndermez. Proxy, CoinGecko, Jupiter ve Solana RPC anahtarlarını yalnızca sunucu ortam değişkenlerinden okur; istemciden gelen başlıkları (`Authorization`, `Cookie`, vb.) üst servislere **asla** iletmez.
-- **Eksik anahtar davranışı:** Bir üst servisin anahtarı tanımlı değilse sunucu yine de başlar; yalnızca o üst servise ihtiyaç duyan uçlar `503 UPSTREAM_NOT_CONFIGURED` döner.
-- **Zaman aşımı:** Tüm üst servis istekleri varsayılan **8 saniye** (`UPSTREAM_TIMEOUT_MS=8000`) zaman aşımına sahiptir; aşılırsa `504 UPSTREAM_TIMEOUT` döner.
-- **Hız sınırı:** `/cg/*`, `/jup/*` ve `/rpc` uçlarında IP başına dakikalık genel sınır uygulanır (`RATE_LIMIT_PER_MIN`, varsayılan `60`); `/jup/*` uçlarında ayrıca ayarlanabilir ayrı bir IP başına sınır (`JUP_RATE_LIMIT_PER_MIN`, varsayılan `60`; Vercel ortam değişkeniyle düşürülebilir) uygulanır. Yanıtlarda `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` başlıkları bulunur; aşımda `429 RATE_LIMITED` ve `Retry-After` döner. `/health` ve herkese açık sayfa/kimlik uçları (`/`, `/privacy`, `/terms`, `/icon.png`, `/.well-known/assetlinks.json`) hız sınırından muaftır. **Not:** Bellek içi hız sınırlayıcı sunucu örneği (**per-instance**) başınadır (Vercel sunucusuz örnekleri arasında durum paylaşılmaz ve soğuk başlangıçta sıfırlanır); küresel uç (edge) koruması için Vercel kontrol panelinden **Vercel Firewall** hız sınırı kuralları eklenebilir.
-- **Güvenlik başlıkları:** Tüm yanıtlar `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy: camera=(), microphone=(), geolocation=()` ve `X-Frame-Options: DENY` başlıklarını içerir. HTML sayfaları (`/`, `/privacy`, `/terms`) ayrıca katı bir `Content-Security-Policy` başlığı döner (`default-src 'none'`, sayfadaki satır içi `<script>` blokları için SHA-256 hash veya `'none'`, satır içi stiller ve Google Fonts, `'self'` + `raw.githubusercontent.com` görselleri, `frame-ancestors 'none'`).
-- **CORS:** `ALLOWED_ORIGINS` (virgülle ayrılmış) ile yönetilir. Boş bırakıldığında tarayıcı kaynakları yansıtılmaz (yerel mobil/emülatör istekleri etkilenmez).
-- **Önbellek:** Yalnızca CoinGecko uçları bellek içi TTL önbellekle çalışır ve `X-Cache: HIT | MISS` başlığı döndürür. `/jup/build` ve `/rpc` **asla** önbelleklenmez (`Cache-Control: no-store`).
+- **Base URL (local):** `http://localhost:8787` (Android emulator: `http://10.0.2.2:8787`).
+- **Key security:** The mobile app never sends any API key. The proxy reads CoinGecko, Jupiter, and Solana RPC keys solely from server environment variables; it **never** forwards client headers (`Authorization`, `Cookie`, etc.) to upstream services.
+- **Missing key behavior:** If an upstream service's key is not set, the server still starts; only endpoints requiring that upstream return `503 UPSTREAM_NOT_CONFIGURED`.
+- **Timeouts:** All upstream requests default to an **8-second** timeout (`UPSTREAM_TIMEOUT_MS=8000`); exceeding it returns `504 UPSTREAM_TIMEOUT`.
+- **Rate limiting:** `/cg/*`, `/jup/*`, and `/rpc` enforce a general per-IP per-minute limit (`RATE_LIMIT_PER_MIN`, default `60`); `/jup/*` endpoints also enforce a separate configurable per-IP limit (`JUP_RATE_LIMIT_PER_MIN`, default `60`; can be lowered via a Vercel environment variable). Responses include `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset` headers; exceeding the limit returns `429 RATE_LIMITED` and `Retry-After`. `/health` and public site/identity endpoints (`/`, `/privacy`, `/terms`, `/icon.png`, `/.well-known/assetlinks.json`) are exempt from rate limiting. **Note:** The in-memory rate limiter is **per-instance** (state is not shared across Vercel serverless instances and resets on cold start); for global edge protection, **Vercel Firewall** rate-limit rules can be added in the Vercel dashboard.
+- **Security headers:** All responses include `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`, and `X-Frame-Options: DENY`. HTML pages (`/`, `/privacy`, `/terms`) also return a strict `Content-Security-Policy` header (`default-src 'none'`, SHA-256 hash or `'none'` for inline `<script>` blocks, inline styles and Google Fonts, `'self'` + `raw.githubusercontent.com` images, `frame-ancestors 'none'`).
+- **CORS:** Controlled via `ALLOWED_ORIGINS` (comma-separated). When left empty, browser origins are not reflected (native mobile/emulator requests are unaffected).
+- **Caching:** Only CoinGecko endpoints use an in-memory TTL cache and return an `X-Cache: HIT | MISS` header. `/jup/build` and `/rpc` are **never** cached (`Cache-Control: no-store`).
 
 ---
 
-## Hata biçimi
+## Error format
 
-Tüm `4xx` ve `5xx` proxy hataları aşağıdaki JSON biçiminde döner (`ApiErrorResponse`):
+All `4xx` and `5xx` proxy errors are returned in the following JSON shape (`ApiErrorResponse`):
 
 ```json
 {
@@ -29,30 +29,30 @@ Tüm `4xx` ve `5xx` proxy hataları aşağıdaki JSON biçiminde döner (`ApiErr
 }
 ```
 
-| HTTP | `error.code` | Açıklama |
-|---|---|---|
-| `400` | `BAD_REQUEST` | Eksik veya geçersiz sorgu/gövde parametresi (ör. geçersiz base58 adres, `ExactOut`, limit aşımı). |
-| `400` | `INVALID_JSON` | `/rpc` istek gövdesi geçerli JSON değil. |
-| `400` | `UPSTREAM_BAD_REQUEST` | Üst servis isteği `400` ile reddetti (ör. Jupiter `"No routes found"`). |
-| `403` | `RPC_METHOD_FORBIDDEN` | `/rpc` çağrısında izin listesinde olmayan bir JSON-RPC metodu istendi. |
-| `404` | `NOT_FOUND` | Tanımlı olmayan uç (ör. `/jup/order` bilerek kapalıdır). |
-| `413` | `PAYLOAD_TOO_LARGE` | `/rpc` istek gövdesi azami `64 KB` (`65536` bayt) boyut sınırını aştı. |
-| `429` | `RATE_LIMITED` | İstemci IP'si proxy hız sınırını aştı. |
-| `429` | `UPSTREAM_RATE_LIMITED` | Üst servis hız sınırına takıldı. |
-| `500` | `INTERNAL_ERROR` | Beklenmeyen proxy hatası. |
-| `502` | `UPSTREAM_ERROR` | Üst servis erişilemiyor, kimlik doğrulaması başarısız ya da `5xx` döndü. |
-| `503` | `UPSTREAM_NOT_CONFIGURED` | İlgili üst servisin ortam değişkeni (`COINGECKO_API_KEY`, `JUPITER_API_KEY` veya `SOLANA_RPC_URL`) ayarlı değil. |
-| `504` | `UPSTREAM_TIMEOUT` | Üst servis 8 saniye içinde yanıt vermedi. |
+| HTTP  | `error.code`              | Description                                                                                                            |
+| ----- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `400` | `BAD_REQUEST`             | Missing or invalid query/body parameter (e.g. invalid base58 address, `ExactOut`, limit exceeded).                     |
+| `400` | `INVALID_JSON`            | `/rpc` request body is not valid JSON.                                                                                 |
+| `400` | `UPSTREAM_BAD_REQUEST`    | Upstream service rejected the request with `400` (e.g. Jupiter `"No routes found"`).                                   |
+| `403` | `RPC_METHOD_FORBIDDEN`    | `/rpc` call requested a JSON-RPC method not on the allowlist.                                                          |
+| `404` | `NOT_FOUND`               | Undefined endpoint (e.g. `/jup/order` is intentionally disabled).                                                      |
+| `413` | `PAYLOAD_TOO_LARGE`       | `/rpc` request body exceeded the `64 KB` (`65536` bytes) maximum size limit.                                           |
+| `429` | `RATE_LIMITED`            | Client IP exceeded the proxy rate limit.                                                                               |
+| `429` | `UPSTREAM_RATE_LIMITED`   | Upstream service hit its rate limit.                                                                                   |
+| `500` | `INTERNAL_ERROR`          | Unexpected proxy error.                                                                                                |
+| `502` | `UPSTREAM_ERROR`          | Upstream service is unreachable, authentication failed, or it returned `5xx`.                                          |
+| `503` | `UPSTREAM_NOT_CONFIGURED` | Environment variable for the required upstream (`COINGECKO_API_KEY`, `JUPITER_API_KEY`, or `SOLANA_RPC_URL`) is unset. |
+| `504` | `UPSTREAM_TIMEOUT`        | Upstream service did not respond within 8 seconds.                                                                     |
 
 ---
 
-## Uçlar
+## Endpoints
 
 ### 1. `GET /health`
 
-Sunucunun ayakta olduğunu ve hangi üst servislerin yapılandırıldığını döndürür. Anahtar değerlerini ya da RPC URL'sini asla göstermez.
+Returns server liveness and which upstream services are configured. Never exposes key values or the RPC URL.
 
-**Örnek yanıt (`200 OK`):**
+**Example response (`200 OK`):**
 
 ```json
 {
@@ -70,26 +70,26 @@ Sunucunun ayakta olduğunu ve hangi üst servislerin yapılandırıldığını d
 
 ### 2. `GET /cg/prices`
 
-Solana SPL token mint adresleri için toplu anlık USD fiyatı ve temel onchain piyasa verilerini getirir.
+Fetches batch spot USD prices and basic onchain market data for Solana SPL token mint addresses.
 
-- **Üst servis:** `GET /onchain/simple/networks/solana/token_price/{addresses}?include_24hr_vol=true&include_24hr_price_change=true&include_total_reserve_in_usd=true` (etkin olmayan havuzlardan bayat fiyat dönmemesi için `include_inactive_source` gönderilmez)
-- **Doğrulanan doküman:** `https://docs.coingecko.com/reference/onchain-simple-price` (`https://docs.coingecko.com/demo/reference/onchain-simple-price`)
-- **Neden `/simple/token_price/solana` yerine onchain ucu?** `/simple/token_price/solana` yalnızca CoinGecko ana dizininde resmi olarak listelenmiş token'ları kapsar. Long-tail Solana memecoin ve yeni DEX token'larının çoğu ana dizinde listeli değildir. GeckoTerminal destekli `/onchain/simple/networks/solana/token_price/{addresses}` ise aktif DEX havuzu olan tüm Solana token'larını tek çağrıda fiyatlar ve hem Demo (`api.coingecko.com/api/v3`, `x-cg-demo-api-key`) hem Pro (`pro-api.coingecko.com/api/v3`, `x-cg-pro-api-key`) planında çalışır.
-- **Önbellek:** `CACHE_TTL_PRICES` (varsayılan `10` sn). Adres listesi sıralanıp tekilleştirilerek önbellek anahtarı oluşturulur.
+- **Upstream:** `GET /onchain/simple/networks/solana/token_price/{addresses}?include_24hr_vol=true&include_24hr_price_change=true&include_total_reserve_in_usd=true` (`include_inactive_source` is omitted so stale prices from inactive pools are not returned)
+- **Verified docs:** `https://docs.coingecko.com/reference/onchain-simple-price` (`https://docs.coingecko.com/demo/reference/onchain-simple-price`)
+- **Why the onchain endpoint instead of `/simple/token_price/solana`?** `/simple/token_price/solana` covers only tokens officially listed in CoinGecko's main catalog. Most long-tail Solana memecoins and new DEX tokens are not listed there. The GeckoTerminal-backed `/onchain/simple/networks/solana/token_price/{addresses}` prices any Solana token with an active DEX pool in a single call and works on both Demo (`api.coingecko.com/api/v3`, `x-cg-demo-api-key`) and Pro (`pro-api.coingecko.com/api/v3`, `x-cg-pro-api-key`) plans.
+- **Cache:** `CACHE_TTL_PRICES` (default `10` s). The address list is sorted and deduplicated to form the cache key.
 
-**Sorgu parametreleri (`CgPricesQuery`):**
+**Query parameters (`CgPricesQuery`):**
 
-| Parametre | Zorunlu | Açıklama |
-|---|---|---|
-| `addresses` | Evet | Virgülle ayrılmış base58 Solana token mint adresleri. En fazla `30` (Demo) veya `100` (Pro). |
+| Parameter   | Required | Description                                                                           |
+| ----------- | -------- | ------------------------------------------------------------------------------------- |
+| `addresses` | Yes      | Comma-separated base58 Solana token mint addresses. Up to `30` (Demo) or `100` (Pro). |
 
-**Örnek istek:**
+**Example request:**
 
 ```http
 GET /cg/prices?addresses=EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm,DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263
 ```
 
-**Örnek yanıt (`200 OK`, `CgPricesResponse`):**
+**Example response (`200 OK`, `CgPricesResponse`):**
 
 ```json
 {
@@ -110,28 +110,28 @@ GET /cg/prices?addresses=EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm,DezXAZ8z7P
 
 ### 3. `GET /cg/pools`
 
-Solana token mint adresleri için en likit havuz verilerini (likidite `reserve_in_usd`, 24s hacim, havuz oluşturulma tarihi, fiyat değişimi ve CoinGecko listelenme ID'si) tek toplu çağrıda döndürür.
+Returns top-pool data (liquidity `reserve_in_usd`, 24h volume, pool creation timestamp, price change, and CoinGecko listing ID) for Solana token mint addresses in a single batch call.
 
-- **Üst servis:** `GET /onchain/networks/solana/tokens/multi/{addresses}?include=top_pools&include_inactive_source=true`
-- **Doğrulanan doküman:** `https://docs.coingecko.com/reference/tokens-data-contract-addresses` (`https://docs.coingecko.com/demo/reference/tokens-data-contract-addresses`)
-- **Neden `tokens/multi?include=top_pools`?** `/tokens/{address}/pools` her token için ayrı bir API çağrısı gerektirir. `tokens/multi/{addresses}?include=top_pools` ise tek çağrıda 30 (Demo) / 50 (Pro) token'ın hem `coingecko_coin_id` bilgisini hem de en likit havuzunun (`reserve_in_usd`, `volume_usd.h24`, `pool_created_at`, `price_change_percentage`) verilerini döndürerek CoinGecko çağrı bütçesini korur.
-- **7g trend notu:** CoinGecko Onchain API havuz öznitelikleri yalnızca `m5`, `m15`, `m30`, `h1`, `h6`, `h24` aralıklarını içerir; bu uçta `priceChangePercentage.d7` her zaman `null` döner. 7 günlük değişim gerekirse havuz OHLCV ucu (`/onchain/networks/solana/pools/{pool_address}/ohlcv/day`) veya listeli token'lar için `/coins/markets` ayrıca eklenmelidir.
-- **Görsel URL güvenliği (`imageUrl`):** Yalnızca `https:` protokolüne sahip ve `coin-images.coingecko.com` veya `assets.coingecko.com` ana bilgisayarından gelen görsel URL'leri geçirilir; diğerleri `null` olarak döndürülür.
-- **Önbellek:** `CACHE_TTL_POOLS` (varsayılan `180` sn).
+- **Upstream:** `GET /onchain/networks/solana/tokens/multi/{addresses}?include=top_pools&include_inactive_source=true`
+- **Verified docs:** `https://docs.coingecko.com/reference/tokens-data-contract-addresses` (`https://docs.coingecko.com/demo/reference/tokens-data-contract-addresses`)
+- **Why `tokens/multi?include=top_pools`?** `/tokens/{address}/pools` requires a separate API call per token. `tokens/multi/{addresses}?include=top_pools` returns both `coingecko_coin_id` and top-pool data (`reserve_in_usd`, `volume_usd.h24`, `pool_created_at`, `price_change_percentage`) for 30 (Demo) / 50 (Pro) tokens in one call, preserving the CoinGecko call budget.
+- **7d trend note:** CoinGecko Onchain API pool attributes include only `m5`, `m15`, `m30`, `h1`, `h6`, and `h24` intervals; `priceChangePercentage.d7` always returns `null` on this endpoint. If 7-day change is needed, the pool OHLCV endpoint (`/onchain/networks/solana/pools/{pool_address}/ohlcv/day`) or `/coins/markets` for listed tokens must be added separately.
+- **Image URL safety (`imageUrl`):** Only `https:` image URLs hosted on `coin-images.coingecko.com` or `assets.coingecko.com` are passed through; all others are returned as `null`.
+- **Cache:** `CACHE_TTL_POOLS` (default `180` s).
 
-**Sorgu parametreleri (`CgPoolsQuery`):**
+**Query parameters (`CgPoolsQuery`):**
 
-| Parametre | Zorunlu | Açıklama |
-|---|---|---|
-| `addresses` | Evet | Virgülle ayrılmış base58 Solana token mint adresleri. En fazla `30` (Demo) veya `50` (Pro). |
+| Parameter   | Required | Description                                                                          |
+| ----------- | -------- | ------------------------------------------------------------------------------------ |
+| `addresses` | Yes      | Comma-separated base58 Solana token mint addresses. Up to `30` (Demo) or `50` (Pro). |
 
-**Örnek istek:**
+**Example request:**
 
 ```http
 GET /cg/pools?addresses=EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm
 ```
 
-**Örnek yanıt (`200 OK`, `CgPoolsResponse`):**
+**Example response (`200 OK`, `CgPoolsResponse`):**
 
 ```json
 {
@@ -176,25 +176,25 @@ GET /cg/pools?addresses=EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm
 
 ### 4. `GET /cg/fiat`
 
-USDC (`usd-coin`) için istenen fiat para birimlerindeki kurları döndürür.
+Returns exchange rates for USDC (`usd-coin`) in the requested fiat currencies.
 
-- **Üst servis:** `GET /simple/price?ids=usd-coin&vs_currencies={vs}&include_last_updated_at=true`
-- **Doğrulanan doküman:** `https://docs.coingecko.com/reference/simple-price`
-- **Önbellek:** `CACHE_TTL_FIAT` (varsayılan `300` sn).
+- **Upstream:** `GET /simple/price?ids=usd-coin&vs_currencies={vs}&include_last_updated_at=true`
+- **Verified docs:** `https://docs.coingecko.com/reference/simple-price`
+- **Cache:** `CACHE_TTL_FIAT` (default `300` s).
 
-**Sorgu parametreleri (`CgFiatQuery`):**
+**Query parameters (`CgFiatQuery`):**
 
-| Parametre | Zorunlu | Açıklama |
-|---|---|---|
-| `vs` | Hayır | Virgülle ayrılmış izinli fiat para birimi kodları (`usd`, `eur`, `try`). Varsayılan: `usd,eur,try`. İzin listesi dışındaki kodlar `400 BAD_REQUEST` ile reddedilir. |
+| Parameter | Required | Description                                                                                                                          |
+| --------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `vs`      | No       | Comma-separated allowlisted fiat currency codes (`usd`, `eur`, `try`). Default: `usd,eur,try`. Other codes return `400 BAD_REQUEST`. |
 
-**Örnek istek:**
+**Example request:**
 
 ```http
 GET /cg/fiat?vs=usd,eur,try
 ```
 
-**Örnek yanıt (`200 OK`, `CgFiatResponse`):**
+**Example response (`200 OK`, `CgFiatResponse`):**
 
 ```json
 {
@@ -213,31 +213,31 @@ GET /cg/fiat?vs=usd,eur,try
 
 ### 5. `GET /jup/build`
 
-Jupiter Swap V2 `/build` ucundan ham swap talimatlarını ve teklif bilgilerini iletir. Yalnızca `ExactIn` desteklenir. `/order` ve `/execute` uçları uygulanmaz.
+Forwards raw swap instructions and quote details from the Jupiter Swap V2 `/build` endpoint. Only `ExactIn` is supported. `/order` and `/execute` are not implemented.
 
-- **Üst servis:** `GET https://api.jup.ag/swap/v2/build` (`x-api-key` başlığı ile)
-- **Doğrulanan doküman:** `https://developers.jup.ag/docs/api-reference/swap/build` ve `https://developers.jup.ag/docs/swap/build`
-- **Önbellek:** Yok (`Cache-Control: no-store`).
-- **Hız sınırı:** Genel IP sınırına ek olarak `JUP_RATE_LIMIT_PER_MIN` (varsayılan `60` istek/dk/IP) uygulanır.
+- **Upstream:** `GET https://api.jup.ag/swap/v2/build` (with `x-api-key` header)
+- **Verified docs:** `https://developers.jup.ag/docs/api-reference/swap/build` and `https://developers.jup.ag/docs/swap/build`
+- **Cache:** None (`Cache-Control: no-store`).
+- **Rate limit:** In addition to the general per-IP limit, enforces `JUP_RATE_LIMIT_PER_MIN` (default `60` req/min/IP).
 
-**Sorgu parametreleri (`JupBuildQuery`):**
+**Query parameters (`JupBuildQuery`):**
 
-| Parametre | Zorunlu | Açıklama |
-|---|---|---|
-| `taker` | Evet | Swap'ı başlatan cüzdanın base58 açık adresi. |
-| `inputMint` | Evet | Harcanacak token mint adresi (base58, `outputMint` ile aynı olamaz). |
-| `outputMint` | Evet | Yalnızca mainnet USDC (`EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`). Diğer mint'ler `400 BAD_REQUEST` döner. |
-| `amount` | Evet | Harcanacak miktar (en küçük birim, pozitif tam sayı string, azami `u64` = `18446744073709551615`). |
-| `slippageBps` | Hayır | Kayma toleransı baz puan tam sayısı (`0..500`). `"rtse"` ve `500` üstü değerler `400 BAD_REQUEST` döner. |
-| `maxAccounts` | Hayır | Rota için en fazla hesap sayısı; yalnızca uygulamanın boyut merdiveni değerleri (`20`, `30`, `40`, `64`). |
+| Parameter     | Required | Description                                                                                                      |
+| ------------- | -------- | ---------------------------------------------------------------------------------------------------------------- |
+| `taker`       | Yes      | Base58 public address of the wallet initiating the swap.                                                         |
+| `inputMint`   | Yes      | Mint address of the token to spend (base58; cannot equal `outputMint`).                                          |
+| `outputMint`  | Yes      | Mainnet USDC only (`EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`). Other mints return `400 BAD_REQUEST`.        |
+| `amount`      | Yes      | Input amount to spend (base units, positive integer string, max `u64` = `18446744073709551615`).                 |
+| `slippageBps` | No       | Slippage tolerance integer in basis points (`0..500`). `"rtse"` and values above `500` return `400 BAD_REQUEST`. |
+| `maxAccounts` | No       | Maximum accounts for the route; only the app's size-ladder values (`20`, `30`, `40`, `64`).                      |
 
-**Örnek istek:**
+**Example request:**
 
 ```http
 GET /jup/build?taker=GkwFnmMDvn3HGMpJpWBg8tgJxr3NxNvg3AXxvXVPbRGJ&inputMint=EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm&outputMint=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v&amount=1000000&slippageBps=100&maxAccounts=64
 ```
 
-**Örnek yanıt (`200 OK`, `JupBuildResponse`):**
+**Example response (`200 OK`, `JupBuildResponse`):**
 
 ```json
 {
@@ -273,24 +273,24 @@ GET /jup/build?taker=GkwFnmMDvn3HGMpJpWBg8tgJxr3NxNvg3AXxvXVPbRGJ&inputMint=EKpQ
 
 ### 6. `POST /rpc`
 
-Yalnızca izin listesindeki Solana JSON-RPC 2.0 metotlarını `SOLANA_RPC_URL` adresine iletir.
+Forwards only allowlisted Solana JSON-RPC 2.0 methods to `SOLANA_RPC_URL`.
 
-- **Üst servis:** `POST {SOLANA_RPC_URL}`
-- **Önbellek:** Yok (`Cache-Control: no-store`).
-- **Gövde boyut sınırı:** En fazla `64 KB` (`65536` bayt). Aşımda `413 PAYLOAD_TOO_LARGE` döner.
-- **Batch desteği:** Kapalı. JSON-RPC batch dizileri `400 BAD_REQUEST` ile reddedilir; yalnızca tekil JSON-RPC 2.0 nesneleri kabul edilir.
-- **Parametre doğrulaması:** Her izinli metot için parametre biçimi ve üst sınırlar doğrulanır; geçersiz parametreler `400 BAD_REQUEST` döner:
+- **Upstream:** `POST {SOLANA_RPC_URL}`
+- **Cache:** None (`Cache-Control: no-store`).
+- **Body size limit:** Max `64 KB` (`65536` bytes). Exceeding it returns `413 PAYLOAD_TOO_LARGE`.
+- **Batch support:** Disabled. JSON-RPC batch arrays are rejected with `400 BAD_REQUEST`; only single JSON-RPC 2.0 objects are accepted.
+- **Parameter validation:** Parameter shapes and upper bounds are validated per allowlisted method; invalid parameters return `400 BAD_REQUEST`:
   - `getBalance`: `[address, { commitment?, minContextSlot? }?]`
-  - `getBlockHeight` / `getLatestBlockhash`: `[{ commitment?, minContextSlot? }?]` (veya boş)
-  - `getTokenAccountsByOwner`: `[owner, filter, { commitment?, encoding?, minContextSlot? }?]` — `filter` yalnızca `{ programId: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA" }` veya `{ mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" }` olabilir.
-  - `simulateTransaction`: `[txBase64 (<= 4096 karakter), { commitment?, encoding: "base64"?, sigVerify?, replaceRecentBlockhash?, innerInstructions?, minContextSlot? }?]` (`accounts` vb. desteklenmez)
-  - `sendTransaction`: `[signedTxBase64 (<= 4096 karakter), { encoding: "base64"?, skipPreflight?, preflightCommitment?, maxRetries (0..5)?, minContextSlot? }?]`
-  - `getSignaturesForAddress`: `[address, { limit (zorunlu, 1..20), commitment?, before?, until?, minContextSlot? }]`
+  - `getBlockHeight` / `getLatestBlockhash`: `[{ commitment?, minContextSlot? }?]` (or empty)
+  - `getTokenAccountsByOwner`: `[owner, filter, { commitment?, encoding?, minContextSlot? }?]` — `filter` may only be `{ programId: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA" }` or `{ mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" }`.
+  - `simulateTransaction`: `[txBase64 (<= 4096 chars), { commitment?, encoding: "base64"?, sigVerify?, replaceRecentBlockhash?, innerInstructions?, minContextSlot? }?]` (`accounts` etc. are not supported)
+  - `sendTransaction`: `[signedTxBase64 (<= 4096 chars), { encoding: "base64"?, skipPreflight?, preflightCommitment?, maxRetries (0..5)?, minContextSlot? }?]`
+  - `getSignaturesForAddress`: `[address, { limit (required, 1..20), commitment?, before?, until?, minContextSlot? }]`
   - `getTransaction`: `[signature, { commitment?, encoding?, maxSupportedTransactionVersion: 0? }?]`
-  - `getSignatureStatuses`: `[[signature, ...] (1..10 imza), { searchTransactionHistory? }?]`
-  - `getMultipleAccounts`: `[[address, ...] (1..10 adres), { commitment?, encoding?, dataSlice?, minContextSlot? }?]` (ALT hesapları için)
+  - `getSignatureStatuses`: `[[signature, ...] (1..10 signatures), { searchTransactionHistory? }?]`
+  - `getMultipleAccounts`: `[[address, ...] (1..10 addresses), { commitment?, encoding?, dataSlice?, minContextSlot? }?]` (for ALT accounts)
 
-**İzin verilen metotlar (`ALLOWED_RPC_METHODS`):**
+**Allowed methods (`ALLOWED_RPC_METHODS`):**
 
 - `getBalance`
 - `getBlockHeight`
@@ -300,10 +300,10 @@ Yalnızca izin listesindeki Solana JSON-RPC 2.0 metotlarını `SOLANA_RPC_URL` a
 - `sendTransaction`
 - `getSignaturesForAddress`
 - `getTransaction`
-- `getMultipleAccounts` (ALT hesapları dahil, en fazla 10 anahtar)
+- `getMultipleAccounts` (including ALT accounts, up to 10 keys)
 - `getSignatureStatuses`
 
-**Örnek istek (`RpcRequestBody`):**
+**Example request (`RpcRequestBody`):**
 
 ```http
 POST /rpc
@@ -317,7 +317,7 @@ Content-Type: application/json
 }
 ```
 
-**Örnek yanıt (`200 OK`, `RpcResponseBody`):**
+**Example response (`200 OK`, `RpcResponseBody`):**
 
 ```json
 {
@@ -330,7 +330,7 @@ Content-Type: application/json
 }
 ```
 
-**İzin dışı metot yanıtı (`403 Forbidden`):**
+**Disallowed method response (`403 Forbidden`):**
 
 ```json
 {
@@ -343,14 +343,14 @@ Content-Type: application/json
 
 ---
 
-### 7. Herkese açık mağaza ve cüzdan kimliği uçları (hız sınırından muaf)
+### 7. Public store and wallet identity endpoints (exempt from rate limiting)
 
-Solana dApp Store listelemesi, Mobile Wallet Adapter (MWA) kimlik doğrulaması ve Android App Links için sunulan statik/kamusal uçlardır. Hiçbir üst servis anahtarı gerektirmez ve hız sınırından muaftır.
+Static/public endpoints served for the Solana dApp Store listing, Mobile Wallet Adapter (MWA) identity verification, and Android App Links. They require no upstream keys and are exempt from rate limiting.
 
-| Uç | `Content-Type` | Açıklama |
-|---|---|---|
-| `GET /` | `text/html; charset=UTF-8` | Kısa tailpay tanıtım sayfası (`/privacy`, `/terms` ve GitHub bağlantılarıyla). |
-| `GET /privacy` | `text/html; charset=UTF-8` | Mobil uyumlu gizlilik politikası sayfası (kök dizindeki `PRIVACY.md` ile aynı kaynaktan üretilir). |
-| `GET /terms` | `text/html; charset=UTF-8` | Mobil uyumlu kullanım koşulları sayfası (kök dizindeki `TERMS.md` ile aynı kaynaktan üretilir). |
-| `GET /icon.png` | `image/png` | MWA cüzdan onay ekranında ve sekme simgesinde kullanılan 512×512 tailpay uygulama ikonu. |
-| `GET /.well-known/assetlinks.json` | `application/json` | `com.gtublockchain.tailpay` için Android Digital Asset Links bildirimi (`delegate_permission/common.handle_all_urls` ilişkisi ve `ANDROID_RELEASE_CERT_SHA256` sabitiyle). |
+| Endpoint                           | `Content-Type`             | Description                                                                                                                                                  |
+| ---------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /`                            | `text/html; charset=UTF-8` | Short tailpay landing page (with links to `/privacy`, `/terms`, and GitHub).                                                                                 |
+| `GET /privacy`                     | `text/html; charset=UTF-8` | Mobile-friendly privacy policy page (generated from the same source as root `PRIVACY.md`).                                                                   |
+| `GET /terms`                       | `text/html; charset=UTF-8` | Mobile-friendly terms of use page (generated from the same source as root `TERMS.md`).                                                                       |
+| `GET /icon.png`                    | `image/png`                | 512×512 tailpay app icon used in the MWA wallet approval screen and browser favicon.                                                                         |
+| `GET /.well-known/assetlinks.json` | `application/json`         | Android Digital Asset Links statement for `com.gtublockchain.tailpay` (with `delegate_permission/common.handle_all_urls` and `ANDROID_RELEASE_CERT_SHA256`). |

@@ -1,5 +1,5 @@
 /**
- * Payments that use the payer's own USDC (docs/TECHNICAL.md "USDC ile ödeme"). Both are one atomic
+ * Payments that use the payer's own USDC (docs/TECHNICAL.md "Paying with USDC"). Both are one atomic
  * transaction, so a failure never leaves a payment half done.
  *
  * - Direct: the wallet holds enough USDC; a plain transfer, no swap.

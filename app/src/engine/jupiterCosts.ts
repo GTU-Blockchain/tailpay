@@ -83,7 +83,7 @@ function describeQuoteFailure(error: unknown): string {
 /**
  * Gets a real Jupiter `/build` quote for each candidate (sequentially, spaced for the 1 req/s
  * limit) using the payment flow's own `quoteForToken`, and turns it into a net USD cost:
- * `inAmount × CoinGecko price − expected change` (docs/TECHNICAL.md "Değerlendirme motoru").
+ * `inAmount × CoinGecko price − expected change` (docs/TECHNICAL.md "Evaluation engine").
  *
  * Per-token failures are returned as `{ ok: false }`, never thrown, so one bad token cannot hide
  * the others. These quotes are for comparison only; the confirm screen re-quotes before signing.

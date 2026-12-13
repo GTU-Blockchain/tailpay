@@ -1,7 +1,7 @@
 /**
  * CoinGecko call budget: how many `/cg/*` proxy calls each tailpay screen makes.
  * Runs the screens' real data functions against a fake proxy that counts calls.
- * The numbers are written up in docs/TECHNICAL.md "CoinGecko çağrı bütçesi".
+ * The numbers are written up in docs/TECHNICAL.md "CoinGecko call budget".
  */
 import { describe, expect, it, vi } from 'vitest'
 import type { CgFiatResponse, CgPoolsResponse, CgPricesResponse, JupBuildQuery } from '@/src/api/contract'

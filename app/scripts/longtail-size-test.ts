@@ -1,5 +1,5 @@
 /**
- * Read-only measurement script for "Long-tail token ödeme testi" (docs/TODO.md).
+ * Read-only measurement script for "Long-tail token payment test" (docs/TODO.md).
  *
  * Measures whether a Jupiter Swap V2 `/build` swap + exact USDC transferChecked +
  * idempotent recipient ATA creation + Solana Pay reference fits inside a single

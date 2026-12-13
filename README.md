@@ -80,7 +80,7 @@ Android app ──MWA──> Wallet (Phantom / Seed Vault / other MWA wallets)
 - **App (`app/`):** Expo + React Native, TypeScript, Solana Kit, MWA. It knows only the proxy URL.
 - **Proxy (`proxy/`):** Node + TypeScript (Hono), deployed on Vercel. It holds the API keys, forwards only allowlisted requests, caches CoinGecko responses and rate-limits. It never signs transactions and has no access to funds.
 
-More detail: [docs/TECHNICAL.md](docs/TECHNICAL.md) (in Turkish).
+More detail: [docs/TECHNICAL.md](docs/TECHNICAL.md).
 
 ## Setup
 
@@ -174,8 +174,9 @@ tailpay never holds keys or funds. Your wallet signs every transaction. Before r
 - [docs/TEAM.md](docs/TEAM.md): team workflow, module map, rate limits
 - [docs/DEPLOY.md](docs/DEPLOY.md): proxy (Vercel) and release APK
 - [docs/proxy-api.md](docs/proxy-api.md): app ↔ proxy API contract
-- [docs/TECHNICAL.md](docs/TECHNICAL.md): architecture and payment flow (Turkish)
-- [docs/TODO.md](docs/TODO.md): task list (Turkish)
+- [docs/TECHNICAL.md](docs/TECHNICAL.md): architecture and payment flow
+- [docs/ROADMAP.md](docs/ROADMAP.md): roadmap
+- [docs/TODO.md](docs/TODO.md): hackathon task log
 
 ---
 

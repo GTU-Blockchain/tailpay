@@ -1,5 +1,5 @@
 /**
- * Split recommendation (docs/TECHNICAL.md "Bölünmüş ödeme"): when no single coin covers the
+ * Split recommendation (docs/TECHNICAL.md "Split payment"): when no single coin covers the
  * payment, finds the cheapest two coins that cover it together, or three when no two do.
  */
 import type { ProxyClient } from '@/src/api/proxyClient'

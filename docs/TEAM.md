@@ -18,7 +18,7 @@ The repo skeleton, the deployed proxy, and CI are already in place, so neither o
 
 ### Nazan's tasks (in order)
 
-Start here: follow [`docs/DEVELOPMENT.md`](./DEVELOPMENT.md) to set up the emulator, then read "Değerlendirme motoru" in [`docs/TECHNICAL.md`](./TECHNICAL.md). The ranking code is in `app/src/engine/rankTokens.ts`, where the unfinished parts are marked `STUB`.
+Start here: follow [`docs/DEVELOPMENT.md`](./DEVELOPMENT.md) to set up the emulator, then read "Evaluation engine" in [`docs/TECHNICAL.md`](./TECHNICAL.md). The ranking code is in `app/src/engine/rankTokens.ts`, where the unfinished parts are marked `STUB`.
 
 1. [ ] Read real wallet balances through the proxy `/rpc` and replace `MOCK_WALLET_HOLDINGS` / `MOCK_MARKET_SNAPSHOTS` with live data on the token screen
 2. [ ] Ranking: real payment cost (Jupiter quote × CoinGecko price), risk labels, locked tokens, "cheapest way" recommendation with visible reasons
@@ -34,7 +34,7 @@ Start here: follow [`docs/DEVELOPMENT.md`](./DEVELOPMENT.md) to set up the emula
 1. [ ] `buildAtomicPayTx`: compile the real v0 transaction in the fixed instruction order (swap + recipient account + exact USDC transfer + `reference`)
 2. [ ] `quoteForToken`: raise the buffer and re-quote when the threshold is below the payment amount
 3. [ ] MWA signing on the confirm screen, with a fresh quote right before signing
-4. [ ] `sendAndConfirm`: live send and confirmation, Solscan link, and change ("üstü") on the paid screen; keep simulate-only as the default
+4. [ ] `sendAndConfirm`: live send and confirmation, Solscan link, and change on the paid screen; keep simulate-only as the default
 5. [ ] Check the `maxAccounts` 64 → 40 → 30 → 20 fallback with real transactions
 6. [ ] Fund the test wallet, then run the first real $0.10 payment, the long-tail token test, and the `/build` vs `/order` comparison
 7. [ ] Clean-emulator install test of the signed release APK (the repo admin builds it, see [`docs/RELEASE.md`](./RELEASE.md))
