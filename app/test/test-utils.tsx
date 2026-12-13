@@ -78,7 +78,7 @@ export function createSeekerWalletMock({
     },
     connect: vi.fn(() => Promise.resolve({ address: TEST_ADDRESS, label: 'Test Wallet' })),
     disconnect: vi.fn(),
-    identity: { name: 'tailpay', uri: 'https://proxy-murex-pi.vercel.app', icon: 'icon.png' },
+    identity: { name: 'tailpay', uri: 'https://tailpaysol.vercel.app', icon: 'icon.png' },
     sendTransactions: vi.fn((_instructions: Instruction[]) => Promise.resolve('SignatureFromMockedWallet')),
     signIn: vi.fn(),
     signMessages: vi.fn((_message: Uint8Array) => Promise.resolve([])),

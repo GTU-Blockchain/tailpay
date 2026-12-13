@@ -72,7 +72,7 @@ describe('AppConfig.identity', () => {
   it('uses tailpay MWA identity metadata with relative icon path', () => {
     expect(AppConfig.identity).toEqual({
       name: 'tailpay',
-      uri: 'https://proxy-murex-pi.vercel.app',
+      uri: 'https://tailpaysol.vercel.app',
       icon: 'icon.png',
     })
   })
@@ -92,7 +92,7 @@ describe('AppConfig.identity', () => {
     const localMod = await import('@/constants/app-config')
     expect(localMod.AppConfig.identity).toEqual({
       name: 'tailpay',
-      uri: 'https://proxy-murex-pi.vercel.app',
+      uri: 'https://tailpaysol.vercel.app',
       icon: 'icon.png',
     })
   })

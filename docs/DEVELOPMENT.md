@@ -2,7 +2,7 @@
 
 Goal: clone the repository and run **tailpay** on an Android emulator (with either the deployed proxy or a local proxy) in ~15 minutes.
 
-> **Architecture overview:** `app/` is an Expo + React Native + TypeScript native Android app (`expo-kit-minimal` template). `proxy/` is a Hono + TypeScript backend deployed on Vercel at `https://proxy-murex-pi.vercel.app`. All API keys live strictly in `proxy/` — never in `app/`.
+> **Architecture overview:** `app/` is an Expo + React Native + TypeScript native Android app (`expo-kit-minimal` template). `proxy/` is a Hono + TypeScript backend deployed on Vercel at `https://tailpaysol.vercel.app`. All API keys live strictly in `proxy/` — never in `app/`.
 
 ---
 
@@ -62,7 +62,7 @@ Choose how the app talks to the proxy:
 
 - **App-only work (fastest — no API keys needed):** point `EXPO_PUBLIC_PROXY_URL` to the deployed Vercel proxy:
   ```env
-  EXPO_PUBLIC_PROXY_URL=https://proxy-murex-pi.vercel.app
+  EXPO_PUBLIC_PROXY_URL=https://tailpaysol.vercel.app
   EXPO_PUBLIC_SOLANA_CLUSTER=mainnet-beta
   EXPO_PUBLIC_SIMULATE_ONLY=true
   EXPO_PUBLIC_USE_MOCKS=true
@@ -207,7 +207,7 @@ Run these from the repository root:
 | **Gradle fails with Java / JVM toolchain error** | React Native 0.88 / Gradle 9 requires **JDK 17**. Install OpenJDK 17 and point `JAVA_HOME` to it. |
 | **MWA association times out when multiple wallets are installed** | Android opens an intent chooser. Disable extra wallets with `adb shell pm disable-user --user 0 <package>`. |
 | **Build fails after adding a native dependency** | Native changes require a fresh prebuild & compile: `cd app && npx expo prebuild --clean -p android && npm run android`. |
-| **Proxy returns `503 UPSTREAM_NOT_CONFIGURED`** | One or more of `COINGECKO_API_KEY`, `JUPITER_API_KEY`, or `SOLANA_RPC_URL` is missing in `proxy/.env`. Check `npm run doctor` or point `app/.env` to `https://proxy-murex-pi.vercel.app`. |
+| **Proxy returns `503 UPSTREAM_NOT_CONFIGURED`** | One or more of `COINGECKO_API_KEY`, `JUPITER_API_KEY`, or `SOLANA_RPC_URL` is missing in `proxy/.env`. Check `npm run doctor` or point `app/.env` to `https://tailpaysol.vercel.app`. |
 | **`adb` shows device as `unauthorized`** | Unlock the physical phone, accept the USB debugging prompt, and re-run `adb devices`. |
 
 ---

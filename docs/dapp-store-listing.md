@@ -7,9 +7,9 @@ Ready-to-paste metadata for submitting **tailpay** on the [Solana Mobile Publish
 - **App name:** `tailpay`
 - **Android package ID:** `com.gtublockchain.tailpay`
 - **Category:** `Finance`
-- **Website:** `https://proxy-murex-pi.vercel.app/`
-- **Privacy policy URL:** `https://proxy-murex-pi.vercel.app/privacy`
-- **Terms of Service URL:** `https://proxy-murex-pi.vercel.app/terms`
+- **Website:** `https://tailpaysol.vercel.app/`
+- **Privacy policy URL:** `https://tailpaysol.vercel.app/privacy`
+- **Terms of Service URL:** `https://tailpaysol.vercel.app/terms`
 - **Support / issues URL:** `https://github.com/GTU-Blockchain/tap-swap-pay/issues`
 - **Source code:** `https://github.com/GTU-Blockchain/tap-swap-pay`
 - **Store icon:** `proxy/assets/icon.png` (512×512 RGB PNG, no alpha channel; 1024×1024 source at `app/assets/images/icon.png`)

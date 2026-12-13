@@ -11,7 +11,7 @@ import { writeFile } from 'node:fs/promises'
 import { getBase64Encoder, getCompiledTransactionMessageDecoder, getTransactionDecoder } from '@solana/kit'
 import type { CgPoolsResponse, CgPricesResponse, JupBuildResponse } from '../src/api/contract'
 
-const DEFAULT_PROXY_URL = 'https://proxy-murex-pi.vercel.app'
+const DEFAULT_PROXY_URL = 'https://tailpaysol.vercel.app'
 const JUPITER_ORDER_URL = 'https://api.jup.ag/swap/v2/order'
 const TAKER = '4yfXpcyBXeqm6aA1FHoNxnXLfrDRGgdSWkikH4TxeXEs'
 const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'

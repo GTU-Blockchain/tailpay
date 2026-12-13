@@ -20,7 +20,7 @@ Görevi alan yanına adını yazar, bitince kutuyu işaretler. Teslim: **15 Aral
 - [x] CoinGecko çağrı bütçesi ölçümü: bir ödeme ekranı kaç çağrı harcıyor (11 Aralık 2026, `app/src/tailpay/services/coingeckoBudget.test.ts`, sonuçlar `docs/TECHNICAL.md`) — **Nazan**
 
 ## Proxy ve altyapı
-- [x] Proxy iskeleti ve barındırma (Vercel: https://proxy-murex-pi.vercel.app)
+- [x] Proxy iskeleti ve barındırma (Vercel: https://tailpaysol.vercel.app)
 - [x] CoinGecko ve Jupiter uçları, önbellek, hız sınırı
 - [x] Proxy ile uygulama arasındaki veri biçimini yazılı sabitle (`docs/proxy-api.md`)
 - [x] Proxy'yi yayına al, hata ve zaman aşımı davranışı

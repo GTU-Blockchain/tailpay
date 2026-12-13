@@ -95,7 +95,7 @@ describe('proxyClient', () => {
 
 describe('proxyClient when the network drops', () => {
   const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
-  const offline = () => Promise.reject(new TypeError('Unable to resolve host "proxy-murex-pi.vercel.app"'))
+  const offline = () => Promise.reject(new TypeError('Unable to resolve host "tailpaysol.vercel.app"'))
   const waits: number[] = []
   const client = (fetchFn: typeof fetch, requestTimeoutMs?: number) =>
     createProxyClient({
@@ -147,7 +147,7 @@ describe('proxyClient when the network drops', () => {
 })
 
 describe('proxyClient never resends a transaction by itself', () => {
-  const offline = () => Promise.reject(new TypeError('Unable to resolve host "proxy-murex-pi.vercel.app"'))
+  const offline = () => Promise.reject(new TypeError('Unable to resolve host "tailpaysol.vercel.app"'))
   const client = (fetchFn: typeof fetch, requestTimeoutMs?: number) =>
     createProxyClient({
       baseUrl: 'https://proxy.test',
