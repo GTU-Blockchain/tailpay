@@ -99,7 +99,7 @@ export function PaidScreen({ navigation, route }: ScreenProps<'Paid'>) {
       )}
 
       <Lines>
-        <Line label="Shop received" value={formatUsdc(r.amountUsdc)} />
+        <Line label="They received" value={formatUsdc(r.amountUsdc)} />
         <Line label="Paid with" value={r.twoStep ? r.paidAmountStr + ' in two steps' : r.paidAmountStr} />
         {showChange ? <Line label="Change back" value={r.changeUsdcStr} /> : null}
         <Line label="Recipient" value={r.recipientShort} />

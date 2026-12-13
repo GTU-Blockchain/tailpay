@@ -468,8 +468,8 @@ function TwoStepBody({ quote, navigation }: { quote: Quote; navigation: Nav }) {
             This coin needs two steps
           </Txt>
           <Txt size={14} muted lh={1.48} style={{ marginTop: 8 }}>
-            First we swap your {quote.name} to USDC, then we pay {request.label}. If the second step fails, the shop isn
-            {'’'}t paid, but you keep the USDC.
+            First we swap your {quote.name} to USDC, then we pay {request.label}. If the second step fails, the
+            recipient isn{'’'}t paid, but you keep the USDC.
           </Txt>
           <Txt size={14} muted lh={1.48} style={{ marginTop: 8 }} testID="two-step-reason">
             Why: this coin{'’'}s swap route is too large to fit in one transaction with the payment. Its risk rating is

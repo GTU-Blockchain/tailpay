@@ -29,9 +29,7 @@ export function EmptyWalletView({ onSettings, onRequest }: { onSettings: () => v
       <View style={[styles.body, { borderTopColor: t.hairline }]}>
         <View>
           <SectionTitle>Your wallet is empty</SectionTitle>
-          <BodyCopy>
-            Send any Solana coin to your address to start paying at shops. Keep a little SOL for network fees.
-          </BodyCopy>
+          <BodyCopy>Send any Solana coin to your address to start paying. Keep a little SOL for network fees.</BodyCopy>
         </View>
         <View style={[styles.addr, { backgroundColor: t.surfacePanel }]}>
           <Txt size={14} muted lh={1.3}>

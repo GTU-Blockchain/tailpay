@@ -126,7 +126,7 @@ describe('after a split payment', () => {
       { split: { legs: [] }, twoTxFallback: { userKeepsUsdc: true } } as unknown as PaymentExecutionResult,
       null,
     )
-    expect(text).toMatch(/shop wasn’t paid.*weren’t swapped were not spent/)
+    expect(text).toMatch(/recipient wasn’t paid.*weren’t swapped were not spent/)
   })
 })
 

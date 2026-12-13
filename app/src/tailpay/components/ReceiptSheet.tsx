@@ -57,7 +57,7 @@ export function ReceiptSheet({
       </View>
 
       <View style={[styles.box, { borderColor: t.hairline }]}>
-        <Line label={it.type === 'received' ? 'From' : 'Shop'} value={it.title} />
+        <Line label={it.type === 'received' ? 'From' : 'To'} value={it.title} />
         <Line label="Address" value={it.address} />
         <Line
           label={it.type === 'received' ? 'Received' : 'Coin spent'}
