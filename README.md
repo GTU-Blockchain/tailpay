@@ -28,13 +28,17 @@ To pay with Solana Pay, you need enough of the exact token the recipient asks fo
 
 ## Screenshots
 
-> Screenshots will be added after the app is tried on a device.
+|                                              Home                                              |                                                     Choose a coin                                                      |                                           Confirm                                            |                                              Paid                                               |                                               Request                                                |
+| :--------------------------------------------------------------------------------------------: | :--------------------------------------------------------------------------------------------------------------------: | :------------------------------------------------------------------------------------------: | :---------------------------------------------------------------------------------------------: | :--------------------------------------------------------------------------------------------------: |
+| <img src="docs/store/01-home.png" width="160" alt="Home: wallet tokens with CoinGecko prices"> | <img src="docs/store/02-choose-recommended.png" width="160" alt="Choose: recommended coin with cost and risk reasons"> | <img src="docs/store/03-confirm.png" width="160" alt="Confirm: push the card into the slot"> | <img src="docs/store/04-paid.png" width="160" alt="Paid: exact USDC received, change returned"> | <img src="docs/store/05-request-qr.png" width="160" alt="Request: Solana Pay QR from a fiat amount"> |
 
 ## Demo
 
-- **APK (GitHub Release):** _coming soon_ ([GitHub Releases](https://github.com/GTU-Blockchain/tailpay/releases))
+- **Website:** [tailpaysol.vercel.app](https://tailpaysol.vercel.app) · [Privacy](https://tailpaysol.vercel.app/privacy) · [Terms](https://tailpaysol.vercel.app/terms)
+- **APK (GitHub Release):** _coming soon_ ([GitHub Releases](https://github.com/GTU-Blockchain/tailpay/releases)); signed release build, package `com.gtublockchain.tailpay`
+- **Solana dApp Store:** _coming soon_
 - **Demo video (≤3 min):** _coming soon_
-- **Real mainnet payment:** _Solscan link coming soon_
+- **Real mainnet payment:** [0.25 USDC paid with BONK on Solscan](https://solscan.io/tx/61zPRtgqSgVLvny6zFaU8xpDyqgcHjG1kjLuC2pVbs1FCM1azXi4dXbLxEmvFou1VVSEzxQxBjAmYy8iySUTzXhS): one v0 transaction with the Jupiter swap (BONK → USDC) and the exact `transferChecked` of 0.25 USDC to the recipient, approved with one Phantom signature. The 0.005 USDC change came back to the payer.
 
 > **Practice mode is on when the app starts.** Your wallet still opens and signs, and the payment is simulated on mainnet with real quotes, but nothing is sent. To make a real payment, turn off **Settings → Practice mode**. A real payment is capped at 1 USDC. Practice mode turns back on each time the app is opened, so nothing is ever spent by accident.
 
@@ -113,7 +117,7 @@ Both `.env.example` files contain example values only; the repository holds no k
 ## Test environment
 
 - **Real device:** Samsung Galaxy A55 with Phantom. A real 0.10 USDC mainnet payment (BONK → USDC) was made from a scanned QR code, in one transaction with one Phantom signature.
-- **Emulator:** Android emulator with Fake Wallet and Phantom.
+- **Emulator:** Android emulator with Fake Wallet and Phantom. Before release, single-coin (JUP), direct USDC and USDC + coin payments were run end to end in Practice mode with Phantom, against live Jupiter quotes.
 - **Long-tail tokens:** 11 tokens were measured on mainnet, from $4M down to $22k liquidity. All 10 tokens with a Jupiter route fit into one transaction (see [docs/TECHNICAL.md](docs/TECHNICAL.md)).
 - **Automated tests:** `npm test` runs the proxy and app test suites (Vitest).
 
@@ -135,9 +139,30 @@ The default payment amount is about $0.10, and the app starts in simulate-only m
 | Pay with SKR (opt-in in Settings)                        | Built, not yet tried with a real payment  |
 | Genesis Token perks                                      | Not planned                               |
 
+## Security
+
+tailpay never holds keys or funds. Your wallet signs every transaction. Before release we ran a security review and hardened both sides:
+
+- **The app checks every transaction before you sign it.**
+  - Jupiter's instructions must come from an allowlist of programs (Jupiter v6, Compute Budget, Associated Token Account, SPL Token, System). Token transfers, approvals or authority changes on accounts that are not yours are rejected, and so is Token-2022.
+  - Priority fees and compute units are capped.
+  - The recipient, the USDC accounts and the `reference` must be plain accounts in the transaction, not loaded from an address lookup table, so a lookup table cannot swap in a different recipient.
+- **The app checks what the wallet signed.** The signed message must match what the app built. The only change allowed is the one Phantom makes: it appends read-only Lighthouse guard instructions on accounts that are already in the payment.
+- **The app guards against bad prices.**
+  - If a quote returns far more USDC than needed, which means the price data was stale, the app re-sizes the swap using Jupiter's rate.
+  - Quotes with a price impact above 5% are rejected.
+  - If the price moves more than 5% between your review and the send, the payment stops and asks you to review again.
+- **The app protects your data and screen.**
+  - Android backup of app data is disabled.
+  - Solana Pay labels are cleaned of control characters and right-to-left override characters, and the recipient's short address is always shown next to the label.
+- **The proxy only lets the app's own calls through.**
+  - It forwards only the RPC methods the app uses, checks their parameters, accepts only USDC-output Jupiter builds with capped slippage, limits body size and request rate, and sends strict security headers (CSP) on the website.
+  - It never signs anything.
+
 ## Known limitations
 
 - **Seed Vault** on Seeker uses the same MWA protocol but has not been tested on a device yet. Tested wallets: Phantom and Fake Wallet.
+- **Phantom notices:** Phantom shows "This domain is new" on the confirm screen because the app's domain was registered recently. This notice is Phantom's domain reputation check and fades as the domain ages.
 - **Out of scope:** Token-2022 tokens (including xStocks), ExactOut swaps, NFC.
 
 > Note: In many countries, spending a token can count as a taxable disposal.
