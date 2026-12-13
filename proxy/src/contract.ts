@@ -6,6 +6,7 @@
 export type ApiErrorCode =
   | 'BAD_REQUEST'
   | 'INVALID_JSON'
+  | 'PAYLOAD_TOO_LARGE'
   | 'RPC_METHOD_FORBIDDEN'
   | 'NOT_FOUND'
   | 'RATE_LIMITED'
@@ -99,6 +100,7 @@ export interface TokenPoolsData {
   name: string | null
   symbol: string | null
   decimals: number | null
+  /** HTTPS image URL from coin-images.coingecko.com or assets.coingecko.com, else null. */
   imageUrl: string | null
   coingeckoCoinId: string | null
   priceUsd: string | null
@@ -119,7 +121,7 @@ export interface CgPoolsResponse {
 /* -------------------------------------------------------------------------- */
 
 export interface CgFiatQuery {
-  /** Comma-separated fiat currency codes (defaults to "usd,eur,try"). */
+  /** Comma-separated fiat currency codes from the allowlist ("usd", "eur", "try"). Defaults to "usd,eur,try". */
   vs?: string
 }
 
@@ -138,15 +140,15 @@ export interface CgFiatResponse {
 export interface JupBuildQuery {
   /** Wallet public key initiating the swap (base58). */
   taker: string
-  /** Input token mint address (base58). */
+  /** Input token mint address (base58, must differ from outputMint). */
   inputMint: string
-  /** Output token mint address (base58). */
+  /** Output token mint address (must be mainnet USDC: EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v). */
   outputMint: string
-  /** Input amount in base units (positive integer string). */
+  /** Input amount in base units (positive integer string <= u64 max). */
   amount: string
-  /** Slippage tolerance in basis points (0..10000) or "rtse". */
+  /** Slippage tolerance in basis points (integer 0..500). */
   slippageBps?: string
-  /** Maximum accounts for swap route (1..64). */
+  /** Maximum accounts for swap route (one of: 20, 30, 40, 64). */
   maxAccounts?: string
 }
 
@@ -218,7 +220,8 @@ export interface JupBuildResponse {
 
 /**
  * Solana JSON-RPC methods allowed by the proxy.
- * Note: Address Lookup Table (ALT) reads use `getAccountInfo` / `getMultipleAccounts`.
+ * Note: Address Lookup Table (ALT) reads use `getMultipleAccounts` (capped at 10 keys).
+ * Batch JSON-RPC requests are rejected; only single JSON-RPC 2.0 requests are accepted.
  */
 export const ALLOWED_RPC_METHODS = [
   'getBalance',
@@ -230,7 +233,6 @@ export const ALLOWED_RPC_METHODS = [
   'getSignaturesForAddress',
   'getTransaction',
   'getMultipleAccounts',
-  'getAccountInfo',
   'getSignatureStatuses',
 ] as const
 
@@ -240,12 +242,10 @@ export interface JsonRpcRequest {
   jsonrpc: '2.0'
   id: string | number | null
   method: AllowedRpcMethod
-  params?: unknown[] | Record<string, unknown>
+  params?: unknown[]
 }
 
-export type JsonRpcBatchRequest = JsonRpcRequest[]
-
-export type RpcRequestBody = JsonRpcRequest | JsonRpcBatchRequest
+export type RpcRequestBody = JsonRpcRequest
 
 export interface JsonRpcSuccessResponse {
   jsonrpc: '2.0'
@@ -267,4 +267,4 @@ export interface JsonRpcErrorResponse {
 
 export type JsonRpcResponse = JsonRpcSuccessResponse | JsonRpcErrorResponse
 
-export type RpcResponseBody = JsonRpcResponse | JsonRpcResponse[]
+export type RpcResponseBody = JsonRpcResponse

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -16,6 +17,7 @@ import {
   renderTermsOfServiceMarkdown,
 } from '../src/terms-of-service.js'
 import { ANDROID_PACKAGE_NAME, ANDROID_RELEASE_CERT_SHA256 } from '../src/routes/public.js'
+import { buildHtmlCsp } from '../src/security-headers.js'
 import { COINGECKO_URL, SITE_RELEASES_URL, SITE_REPO_URL, SITE_X_URL } from '../src/site-layout.js'
 
 const PNG_MAGIC_BYTES = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
@@ -136,7 +138,7 @@ describe('public store and wallet identity routes', () => {
     const body = (await res.json()) as unknown
     expect(body).toEqual([
       {
-        relation: ['delegate_permission/common.handle_all_urls', 'delegate_permission/common.get_login_creds'],
+        relation: ['delegate_permission/common.handle_all_urls'],
         target: {
           namespace: 'android_app',
           package_name: ANDROID_PACKAGE_NAME,
@@ -145,6 +147,54 @@ describe('public store and wallet identity routes', () => {
       },
     ])
     expect(ANDROID_PACKAGE_NAME).toBe('com.gtublockchain.tailpay')
+  })
+
+  it('sets security headers on all public routes and a strict CSP on HTML pages', async () => {
+    const app = createApp(loadConfig({}))
+    const htmlPaths = ['/', '/privacy', '/terms']
+
+    for (const path of htmlPaths) {
+      const res = await app.request(path)
+      expect(res.status).toBe(200)
+      expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff')
+      expect(res.headers.get('Referrer-Policy')).toBe('no-referrer')
+      expect(res.headers.get('Permissions-Policy')).toBe('camera=(), microphone=(), geolocation=()')
+      expect(res.headers.get('X-Frame-Options')).toBe('DENY')
+
+      const csp = res.headers.get('Content-Security-Policy')
+      expect(csp).not.toBeNull()
+      expect(csp).toContain("default-src 'none'")
+      expect(csp).toContain("style-src 'unsafe-inline' https://fonts.googleapis.com")
+      expect(csp).toContain('font-src https://fonts.gstatic.com')
+      expect(csp).toContain("img-src 'self' https://raw.githubusercontent.com")
+      expect(csp).toContain("frame-ancestors 'none'")
+      expect(csp).not.toContain("script-src 'unsafe-inline'")
+      if (path === '/') {
+        expect(csp).toMatch(/script-src 'sha256-[A-Za-z0-9+/=]+'/)
+      } else {
+        expect(csp).toContain("script-src 'none'")
+      }
+    }
+
+    for (const path of ['/icon.png', '/.well-known/assetlinks.json']) {
+      const res = await app.request(path)
+      expect(res.status).toBe(200)
+      expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff')
+      expect(res.headers.get('Referrer-Policy')).toBe('no-referrer')
+      expect(res.headers.get('Permissions-Policy')).toBe('camera=(), microphone=(), geolocation=()')
+      expect(res.headers.get('X-Frame-Options')).toBe('DENY')
+    }
+  })
+
+  it('computes exact SHA-256 script-src hashes for inline scripts without unsafe-inline', () => {
+    const noScriptCsp = buildHtmlCsp('<!doctype html><html><body><p>Hello</p></body></html>')
+    expect(noScriptCsp).toContain("script-src 'none'")
+
+    const scriptBody = '(function () { console.log("demo"); })();'
+    const expectedHash = createHash('sha256').update(scriptBody, 'utf8').digest('base64')
+    const withScriptCsp = buildHtmlCsp(`<!doctype html><html><body><script>${scriptBody}</script></body></html>`)
+    expect(withScriptCsp).toContain(`script-src 'sha256-${expectedHash}'`)
+    expect(withScriptCsp).not.toContain("script-src 'unsafe-inline'")
   })
 
   it('serves public routes outside the rate limiter', async () => {

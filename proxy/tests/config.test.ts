@@ -8,6 +8,7 @@ describe('loadConfig', () => {
     expect(config.port).toBe(8787)
     expect(config.allowedOrigins).toEqual([])
     expect(config.rateLimitPerMin).toBe(60)
+    expect(config.jupRateLimitPerMin).toBe(30)
     expect(config.coingeckoKeyType).toBe('demo')
     expect(config.coingeckoApiBase).toBe(COINGECKO_DEMO_BASE)
     expect(config.coingeckoAuthHeader).toBe('x-cg-demo-api-key')
@@ -65,6 +66,7 @@ describe('loadConfig', () => {
   it('rejects invalid port, key type, TTL, and URL values without leaking secrets', () => {
     expect(() => loadConfig({ PORT: '0' })).toThrow(/PORT/)
     expect(() => loadConfig({ PORT: 'not-a-port' })).toThrow(/PORT/)
+    expect(() => loadConfig({ JUP_RATE_LIMIT_PER_MIN: '0' })).toThrow(/JUP_RATE_LIMIT_PER_MIN/)
     expect(() => loadConfig({ COINGECKO_KEY_TYPE: 'enterprise' })).toThrow(/COINGECKO_KEY_TYPE/)
     expect(() => loadConfig({ CACHE_TTL_PRICES: '-5' })).toThrow(/CACHE_TTL_PRICES/)
 

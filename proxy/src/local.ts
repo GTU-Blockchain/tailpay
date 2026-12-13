@@ -3,21 +3,12 @@ import { serve } from '@hono/node-server'
 import { getConnInfo } from '@hono/node-server/conninfo'
 import { createApp } from './create-app.js'
 import { loadConfig } from './config.js'
-import { defaultClientIpResolver } from './rate-limit.js'
+import { createLocalClientIpResolver } from './rate-limit.js'
 
 const config = loadConfig()
 
 const app = createApp(config, {
-  getClientIp: (c) => {
-    const headerIp = defaultClientIpResolver(c)
-    if (headerIp !== 'unknown') return headerIp
-    try {
-      const info = getConnInfo(c)
-      return info.remote.address ?? 'unknown'
-    } catch {
-      return 'unknown'
-    }
-  },
+  getClientIp: createLocalClientIpResolver((c) => getConnInfo(c).remote.address),
 })
 
 serve(

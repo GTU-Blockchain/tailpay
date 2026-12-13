@@ -9,6 +9,7 @@ import { createHealthRoutes } from './routes/health.js'
 import { createJupiterRoutes } from './routes/jupiter.js'
 import { createPublicRoutes } from './routes/public.js'
 import { createRpcRoutes } from './routes/rpc.js'
+import { createSecurityHeadersMiddleware } from './security-headers.js'
 import type { FetchLike } from './upstream.js'
 
 export interface AppDependencies {
@@ -17,6 +18,7 @@ export interface AppDependencies {
   now?: () => number
   cache?: TtlCache
   rateLimiter?: RateLimiter
+  jupRateLimiter?: RateLimiter
   getClientIp?: ClientIpResolver
 }
 
@@ -26,9 +28,12 @@ export function createApp(config: ProxyConfig, deps: AppDependencies = {}): Hono
   const startedAtMs = now()
   const cache = deps.cache ?? new TtlCache({ now })
   const rateLimiter = deps.rateLimiter ?? new RateLimiter({ limitPerMin: config.rateLimitPerMin, now })
+  const jupRateLimiter = deps.jupRateLimiter ?? new RateLimiter({ limitPerMin: config.jupRateLimitPerMin, now })
   const getClientIp = deps.getClientIp ?? defaultClientIpResolver
 
   const app = deps.app ?? new Hono()
+
+  app.use('*', createSecurityHeadersMiddleware())
 
   app.use(
     '*',
@@ -44,8 +49,10 @@ export function createApp(config: ProxyConfig, deps: AppDependencies = {}): Hono
   )
 
   const rateLimitMiddleware = createRateLimitMiddleware(rateLimiter, getClientIp)
+  const jupRateLimitMiddleware = createRateLimitMiddleware(jupRateLimiter, getClientIp)
   app.use('/cg/*', rateLimitMiddleware)
   app.use('/jup/*', rateLimitMiddleware)
+  app.use('/jup/*', jupRateLimitMiddleware)
   app.use('/rpc', rateLimitMiddleware)
 
   app.route('/', createPublicRoutes())

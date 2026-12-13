@@ -4,10 +4,11 @@ import type { JupBuildResponse } from '../contract.js'
 import { ProxyError } from '../errors.js'
 import { type FetchLike, fetchUpstreamJson } from '../upstream.js'
 import {
-  assertPositiveIntegerString,
   assertSolanaAddress,
+  assertU64PositiveIntegerString,
   parseOptionalMaxAccounts,
   parseOptionalSlippageBps,
+  USDC_MAINNET_MINT,
 } from '../validation.js'
 
 export interface JupiterRouteDeps {
@@ -20,7 +21,7 @@ export function createJupiterRoutes({ config, fetchFn }: JupiterRouteDeps): Hono
 
   /**
    * GET /jup/build
-   * Forwards to Jupiter Swap V2 GET /swap/v2/build (ExactIn only, never cached).
+   * Forwards to Jupiter Swap V2 GET /swap/v2/build (ExactIn to mainnet USDC only, never cached).
    * /order is intentionally not exposed.
    */
   app.get('/jup/build', async (c) => {
@@ -36,7 +37,13 @@ export function createJupiterRoutes({ config, fetchFn }: JupiterRouteDeps): Hono
     const taker = assertSolanaAddress(c.req.query('taker'), 'taker')
     const inputMint = assertSolanaAddress(c.req.query('inputMint'), 'inputMint')
     const outputMint = assertSolanaAddress(c.req.query('outputMint'), 'outputMint')
-    const amount = assertPositiveIntegerString(c.req.query('amount'), 'amount')
+    if (outputMint !== USDC_MAINNET_MINT) {
+      throw new ProxyError(400, 'BAD_REQUEST', `outputMint must be mainnet USDC (${USDC_MAINNET_MINT})`)
+    }
+    if (inputMint === outputMint) {
+      throw new ProxyError(400, 'BAD_REQUEST', 'inputMint must differ from outputMint')
+    }
+    const amount = assertU64PositiveIntegerString(c.req.query('amount'), 'amount')
     const slippageBps = parseOptionalSlippageBps(c.req.query('slippageBps'))
     const maxAccounts = parseOptionalMaxAccounts(c.req.query('maxAccounts'))
 

@@ -9,7 +9,8 @@ Bu belgedeki tüm istek/yanıt tipleri [`proxy/src/contract.ts`](../proxy/src/co
 - **Anahtar güvenliği:** Mobil uygulama hiçbir API key göndermez. Proxy, CoinGecko, Jupiter ve Solana RPC anahtarlarını yalnızca sunucu ortam değişkenlerinden okur; istemciden gelen başlıkları (`Authorization`, `Cookie`, vb.) üst servislere **asla** iletmez.
 - **Eksik anahtar davranışı:** Bir üst servisin anahtarı tanımlı değilse sunucu yine de başlar; yalnızca o üst servise ihtiyaç duyan uçlar `503 UPSTREAM_NOT_CONFIGURED` döner.
 - **Zaman aşımı:** Tüm üst servis istekleri varsayılan **8 saniye** (`UPSTREAM_TIMEOUT_MS=8000`) zaman aşımına sahiptir; aşılırsa `504 UPSTREAM_TIMEOUT` döner.
-- **Hız sınırı:** `/cg/*`, `/jup/*` ve `/rpc` uçlarında IP başına dakikalık sınır uygulanır (`RATE_LIMIT_PER_MIN`, varsayılan `60`). Yanıtlarda `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` başlıkları bulunur; aşımda `429 RATE_LIMITED` ve `Retry-After` döner. `/health` ve herkese açık sayfa/kimlik uçları (`/`, `/privacy`, `/icon.png`, `/.well-known/assetlinks.json`) hız sınırından muaftır.
+- **Hız sınırı:** `/cg/*`, `/jup/*` ve `/rpc` uçlarında IP başına dakikalık genel sınır uygulanır (`RATE_LIMIT_PER_MIN`, varsayılan `60`); `/jup/*` uçlarında ayrıca daha sıkı bir IP başına sınır (`JUP_RATE_LIMIT_PER_MIN`, varsayılan `30`) uygulanır. Yanıtlarda `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` başlıkları bulunur; aşımda `429 RATE_LIMITED` ve `Retry-After` döner. `/health` ve herkese açık sayfa/kimlik uçları (`/`, `/privacy`, `/terms`, `/icon.png`, `/.well-known/assetlinks.json`) hız sınırından muaftır. **Not:** Bellek içi hız sınırlayıcı sunucu örneği (**per-instance**) başınadır (Vercel sunucusuz örnekleri arasında durum paylaşılmaz ve soğuk başlangıçta sıfırlanır); küresel uç (edge) koruması için Vercel kontrol panelinden **Vercel Firewall** hız sınırı kuralları eklenebilir.
+- **Güvenlik başlıkları:** Tüm yanıtlar `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy: camera=(), microphone=(), geolocation=()` ve `X-Frame-Options: DENY` başlıklarını içerir. HTML sayfaları (`/`, `/privacy`, `/terms`) ayrıca katı bir `Content-Security-Policy` başlığı döner (`default-src 'none'`, sayfadaki satır içi `<script>` blokları için SHA-256 hash veya `'none'`, satır içi stiller ve Google Fonts, `'self'` + `raw.githubusercontent.com` görselleri, `frame-ancestors 'none'`).
 - **CORS:** `ALLOWED_ORIGINS` (virgülle ayrılmış) ile yönetilir. Boş bırakıldığında tarayıcı kaynakları yansıtılmaz (yerel mobil/emülatör istekleri etkilenmez).
 - **Önbellek:** Yalnızca CoinGecko uçları bellek içi TTL önbellekle çalışır ve `X-Cache: HIT | MISS` başlığı döndürür. `/jup/build` ve `/rpc` **asla** önbelleklenmez (`Cache-Control: no-store`).
 
@@ -33,8 +34,9 @@ Tüm `4xx` ve `5xx` proxy hataları aşağıdaki JSON biçiminde döner (`ApiErr
 | `400` | `BAD_REQUEST` | Eksik veya geçersiz sorgu/gövde parametresi (ör. geçersiz base58 adres, `ExactOut`, limit aşımı). |
 | `400` | `INVALID_JSON` | `/rpc` istek gövdesi geçerli JSON değil. |
 | `400` | `UPSTREAM_BAD_REQUEST` | Üst servis isteği `400` ile reddetti (ör. Jupiter `"No routes found"`). |
-| `403` | `RPC_METHOD_FORBIDDEN` | `/rpc` çağrısında (tekil ya da batch içinde) izin listesinde olmayan bir JSON-RPC metodu istendi. |
+| `403` | `RPC_METHOD_FORBIDDEN` | `/rpc` çağrısında izin listesinde olmayan bir JSON-RPC metodu istendi. |
 | `404` | `NOT_FOUND` | Tanımlı olmayan uç (ör. `/jup/order` bilerek kapalıdır). |
+| `413` | `PAYLOAD_TOO_LARGE` | `/rpc` istek gövdesi azami `64 KB` (`65536` bayt) boyut sınırını aştı. |
 | `429` | `RATE_LIMITED` | İstemci IP'si proxy hız sınırını aştı. |
 | `429` | `UPSTREAM_RATE_LIMITED` | Üst servis hız sınırına takıldı. |
 | `500` | `INTERNAL_ERROR` | Beklenmeyen proxy hatası. |
@@ -70,7 +72,7 @@ Sunucunun ayakta olduğunu ve hangi üst servislerin yapılandırıldığını d
 
 Solana SPL token mint adresleri için toplu anlık USD fiyatı ve temel onchain piyasa verilerini getirir.
 
-- **Üst servis:** `GET /onchain/simple/networks/solana/token_price/{addresses}?include_24hr_vol=true&include_24hr_price_change=true&include_total_reserve_in_usd=true&include_inactive_source=true`
+- **Üst servis:** `GET /onchain/simple/networks/solana/token_price/{addresses}?include_24hr_vol=true&include_24hr_price_change=true&include_total_reserve_in_usd=true` (etkin olmayan havuzlardan bayat fiyat dönmemesi için `include_inactive_source` gönderilmez)
 - **Doğrulanan doküman:** `https://docs.coingecko.com/reference/onchain-simple-price` (`https://docs.coingecko.com/demo/reference/onchain-simple-price`)
 - **Neden `/simple/token_price/solana` yerine onchain ucu?** `/simple/token_price/solana` yalnızca CoinGecko ana dizininde resmi olarak listelenmiş token'ları kapsar. Long-tail Solana memecoin ve yeni DEX token'larının çoğu ana dizinde listeli değildir. GeckoTerminal destekli `/onchain/simple/networks/solana/token_price/{addresses}` ise aktif DEX havuzu olan tüm Solana token'larını tek çağrıda fiyatlar ve hem Demo (`api.coingecko.com/api/v3`, `x-cg-demo-api-key`) hem Pro (`pro-api.coingecko.com/api/v3`, `x-cg-pro-api-key`) planında çalışır.
 - **Önbellek:** `CACHE_TTL_PRICES` (varsayılan `10` sn). Adres listesi sıralanıp tekilleştirilerek önbellek anahtarı oluşturulur.
@@ -114,6 +116,7 @@ Solana token mint adresleri için en likit havuz verilerini (likidite `reserve_i
 - **Doğrulanan doküman:** `https://docs.coingecko.com/reference/tokens-data-contract-addresses` (`https://docs.coingecko.com/demo/reference/tokens-data-contract-addresses`)
 - **Neden `tokens/multi?include=top_pools`?** `/tokens/{address}/pools` her token için ayrı bir API çağrısı gerektirir. `tokens/multi/{addresses}?include=top_pools` ise tek çağrıda 30 (Demo) / 50 (Pro) token'ın hem `coingecko_coin_id` bilgisini hem de en likit havuzunun (`reserve_in_usd`, `volume_usd.h24`, `pool_created_at`, `price_change_percentage`) verilerini döndürerek CoinGecko çağrı bütçesini korur.
 - **7g trend notu:** CoinGecko Onchain API havuz öznitelikleri yalnızca `m5`, `m15`, `m30`, `h1`, `h6`, `h24` aralıklarını içerir; bu uçta `priceChangePercentage.d7` her zaman `null` döner. 7 günlük değişim gerekirse havuz OHLCV ucu (`/onchain/networks/solana/pools/{pool_address}/ohlcv/day`) veya listeli token'lar için `/coins/markets` ayrıca eklenmelidir.
+- **Görsel URL güvenliği (`imageUrl`):** Yalnızca `https:` protokolüne sahip ve `coin-images.coingecko.com` veya `assets.coingecko.com` ana bilgisayarından gelen görsel URL'leri geçirilir; diğerleri `null` olarak döndürülür.
 - **Önbellek:** `CACHE_TTL_POOLS` (varsayılan `180` sn).
 
 **Sorgu parametreleri (`CgPoolsQuery`):**
@@ -183,7 +186,7 @@ USDC (`usd-coin`) için istenen fiat para birimlerindeki kurları döndürür.
 
 | Parametre | Zorunlu | Açıklama |
 |---|---|---|
-| `vs` | Hayır | Virgülle ayrılmış fiat para birimi kodları (en fazla 10). Varsayılan: `usd,eur,try`. |
+| `vs` | Hayır | Virgülle ayrılmış izinli fiat para birimi kodları (`usd`, `eur`, `try`). Varsayılan: `usd,eur,try`. İzin listesi dışındaki kodlar `400 BAD_REQUEST` ile reddedilir. |
 
 **Örnek istek:**
 
@@ -215,17 +218,18 @@ Jupiter Swap V2 `/build` ucundan ham swap talimatlarını ve teklif bilgilerini 
 - **Üst servis:** `GET https://api.jup.ag/swap/v2/build` (`x-api-key` başlığı ile)
 - **Doğrulanan doküman:** `https://developers.jup.ag/docs/api-reference/swap/build` ve `https://developers.jup.ag/docs/swap/build`
 - **Önbellek:** Yok (`Cache-Control: no-store`).
+- **Hız sınırı:** Genel IP sınırına ek olarak `JUP_RATE_LIMIT_PER_MIN` (varsayılan `30` istek/dk/IP) uygulanır.
 
 **Sorgu parametreleri (`JupBuildQuery`):**
 
 | Parametre | Zorunlu | Açıklama |
 |---|---|---|
 | `taker` | Evet | Swap'ı başlatan cüzdanın base58 açık adresi. |
-| `inputMint` | Evet | Harcanacak token mint adresi (base58). |
-| `outputMint` | Evet | Alınacak token mint adresi (base58, genellikle USDC). |
-| `amount` | Evet | Harcanacak miktar (en küçük birim, pozitif tam sayı string). |
-| `slippageBps` | Hayır | Kayma toleransı baz puan (`0..10000`) veya `"rtse"`. |
-| `maxAccounts` | Hayır | Rota için en fazla hesap sayısı (`1..64`; boyut kontrolü: `64 -> 40 -> 30 -> 20`). |
+| `inputMint` | Evet | Harcanacak token mint adresi (base58, `outputMint` ile aynı olamaz). |
+| `outputMint` | Evet | Yalnızca mainnet USDC (`EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`). Diğer mint'ler `400 BAD_REQUEST` döner. |
+| `amount` | Evet | Harcanacak miktar (en küçük birim, pozitif tam sayı string, azami `u64` = `18446744073709551615`). |
+| `slippageBps` | Hayır | Kayma toleransı baz puan tam sayısı (`0..500`). `"rtse"` ve `500` üstü değerler `400 BAD_REQUEST` döner. |
+| `maxAccounts` | Hayır | Rota için en fazla hesap sayısı; yalnızca uygulamanın boyut merdiveni değerleri (`20`, `30`, `40`, `64`). |
 
 **Örnek istek:**
 
@@ -273,7 +277,18 @@ Yalnızca izin listesindeki Solana JSON-RPC 2.0 metotlarını `SOLANA_RPC_URL` a
 
 - **Üst servis:** `POST {SOLANA_RPC_URL}`
 - **Önbellek:** Yok (`Cache-Control: no-store`).
-- **Batch desteği:** En fazla `20` elemanlı JSON-RPC batch dizisi desteklenir. Dizi içinde izinli olmayan **tek bir metot** bile varsa tüm istek `403 RPC_METHOD_FORBIDDEN` ile reddedilir ve üst servise iletilmez.
+- **Gövde boyut sınırı:** En fazla `64 KB` (`65536` bayt). Aşımda `413 PAYLOAD_TOO_LARGE` döner.
+- **Batch desteği:** Kapalı. JSON-RPC batch dizileri `400 BAD_REQUEST` ile reddedilir; yalnızca tekil JSON-RPC 2.0 nesneleri kabul edilir.
+- **Parametre doğrulaması:** Her izinli metot için parametre biçimi ve üst sınırlar doğrulanır; geçersiz parametreler `400 BAD_REQUEST` döner:
+  - `getBalance`: `[address, { commitment?, minContextSlot? }?]`
+  - `getBlockHeight` / `getLatestBlockhash`: `[{ commitment?, minContextSlot? }?]` (veya boş)
+  - `getTokenAccountsByOwner`: `[owner, filter, { commitment?, encoding?, minContextSlot? }?]` — `filter` yalnızca `{ programId: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA" }` veya `{ mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" }` olabilir.
+  - `simulateTransaction`: `[txBase64 (<= 4096 karakter), { commitment?, encoding: "base64"?, sigVerify?, replaceRecentBlockhash?, innerInstructions?, minContextSlot? }?]` (`accounts` vb. desteklenmez)
+  - `sendTransaction`: `[signedTxBase64 (<= 4096 karakter), { encoding: "base64"?, skipPreflight?, preflightCommitment?, maxRetries (0..5)?, minContextSlot? }?]`
+  - `getSignaturesForAddress`: `[address, { limit (zorunlu, 1..20), commitment?, before?, until?, minContextSlot? }]`
+  - `getTransaction`: `[signature, { commitment?, encoding?, maxSupportedTransactionVersion: 0? }?]`
+  - `getSignatureStatuses`: `[[signature, ...] (1..10 imza), { searchTransactionHistory? }?]`
+  - `getMultipleAccounts`: `[[address, ...] (1..10 adres), { commitment?, encoding?, dataSlice?, minContextSlot? }?]` (ALT hesapları için)
 
 **İzin verilen metotlar (`ALLOWED_RPC_METHODS`):**
 
@@ -285,8 +300,7 @@ Yalnızca izin listesindeki Solana JSON-RPC 2.0 metotlarını `SOLANA_RPC_URL` a
 - `sendTransaction`
 - `getSignaturesForAddress`
 - `getTransaction`
-- `getMultipleAccounts` (ALT hesapları dahil)
-- `getAccountInfo` (ALT hesapları dahil)
+- `getMultipleAccounts` (ALT hesapları dahil, en fazla 10 anahtar)
 - `getSignatureStatuses`
 
 **Örnek istek (`RpcRequestBody`):**
@@ -339,4 +353,4 @@ Solana dApp Store listelemesi, Mobile Wallet Adapter (MWA) kimlik doğrulaması 
 | `GET /privacy` | `text/html; charset=UTF-8` | Mobil uyumlu gizlilik politikası sayfası (kök dizindeki `PRIVACY.md` ile aynı kaynaktan üretilir). |
 | `GET /terms` | `text/html; charset=UTF-8` | Mobil uyumlu kullanım koşulları sayfası (kök dizindeki `TERMS.md` ile aynı kaynaktan üretilir). |
 | `GET /icon.png` | `image/png` | MWA cüzdan onay ekranında ve sekme simgesinde kullanılan 512×512 tailpay uygulama ikonu. |
-| `GET /.well-known/assetlinks.json` | `application/json` | `com.gtublockchain.tailpay` için Android Digital Asset Links bildirimi (`ANDROID_RELEASE_CERT_SHA256` sabitiyle). |
+| `GET /.well-known/assetlinks.json` | `application/json` | `com.gtublockchain.tailpay` için Android Digital Asset Links bildirimi (`delegate_permission/common.handle_all_urls` ilişkisi ve `ANDROID_RELEASE_CERT_SHA256` sabitiyle). |

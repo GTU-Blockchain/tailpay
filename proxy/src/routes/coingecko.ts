@@ -11,7 +11,7 @@ import type {
 } from '../contract.js'
 import { ProxyError } from '../errors.js'
 import { type FetchLike, fetchUpstreamJson } from '../upstream.js'
-import { parseFiatCurrencies, parseSolanaAddressList } from '../validation.js'
+import { parseFiatCurrencies, parseSolanaAddressList, sanitizeCoinGeckoImageUrl } from '../validation.js'
 
 interface UpstreamOnchainSimplePriceResponse {
   data?: {
@@ -139,7 +139,6 @@ export function createCoinGeckoRoutes({ config, cache, fetchFn }: CoinGeckoRoute
       include_24hr_vol: 'true',
       include_24hr_price_change: 'true',
       include_total_reserve_in_usd: 'true',
-      include_inactive_source: 'true',
     })
     const url = `${config.coingeckoApiBase}/onchain/simple/networks/solana/token_price/${encodedAddresses}?${searchParams.toString()}`
 
@@ -258,7 +257,7 @@ export function createCoinGeckoRoutes({ config, cache, fetchFn }: CoinGeckoRoute
         name: asNullableString(attrs.name),
         symbol: asNullableString(attrs.symbol),
         decimals: typeof attrs.decimals === 'number' ? attrs.decimals : null,
-        imageUrl: asNullableString(attrs.image_url),
+        imageUrl: sanitizeCoinGeckoImageUrl(attrs.image_url),
         coingeckoCoinId: asNullableString(attrs.coingecko_coin_id),
         priceUsd: asNullableString(attrs.price_usd),
         totalReserveInUsd: asNullableString(attrs.total_reserve_in_usd),
