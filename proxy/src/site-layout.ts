@@ -641,7 +641,7 @@ ${options.bodyHtml}
               ${renderWordmarkSvg()}
             </a>
             ${renderFiveDashMotif()}
-            <p class="footer-tagline">Pay any shop with any coin in your wallet.</p>
+            <p class="footer-tagline">Pay anyone with any coin in your wallet.</p>
           </div>
           <nav class="footer-links" aria-label="Footer">
             <a href="/privacy">Privacy</a>

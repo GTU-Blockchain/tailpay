@@ -50,7 +50,7 @@ const STEPS: readonly StepItem[] = [
   {
     number: '04',
     colorClass: 'step-yellow',
-    title: 'Shop gets exact USDC',
+    title: 'They get exact USDC',
     body: 'Swap and payment execute in one atomic transaction, with leftover change returned to you.',
   },
 ]
@@ -65,7 +65,7 @@ const FEATURES: readonly FeatureItem[] = [
   },
   {
     title: 'Swap + payment in one atomic transaction',
-    body: 'Routes through Jupiter to convert your chosen coin and deliver exact USDC to the shop in a single on-chain transaction.',
+    body: 'Routes through Jupiter to convert your chosen coin and deliver exact USDC to the recipient in a single on-chain transaction.',
     iconBg: '#1A5DC8',
     iconSvg:
       '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>',
@@ -891,7 +891,7 @@ export function renderLandingHtml(): string {
               <span class="eyebrow-dot" aria-hidden="true"></span>
               <span>Built on Solana for Seeker</span>
             </div>
-            <h1>Pay any shop with any coin in your wallet.</h1>
+            <h1>Pay anyone with any coin in your wallet.</h1>
             ${renderFiveDashMotif('tail-dashes hero-dashes')}
             <p class="hero-lead">
               Scan a Solana Pay QR code. tailpay picks the cheapest coin using CoinGecko data, swaps via Jupiter, and
@@ -955,7 +955,7 @@ export function renderLandingHtml(): string {
             <h2 class="section-title">Scan, pick, push into the slot.</h2>
             <p class="section-sub">
               Every step is transparent before you sign: what you spend, why it ranked first, and the exact USDC the
-              shop receives.
+              recipient receives.
             </p>
           </div>
           <div class="steps-grid">
@@ -1060,7 +1060,7 @@ ${shotsHtml}
       </section>`
 
   return renderSiteDocument({
-    title: 'tailpay — Pay any shop with any coin in your wallet.',
+    title: 'tailpay — Pay anyone with any coin in your wallet.',
     description:
       'Scan a Solana Pay QR code. tailpay picks the cheapest coin using CoinGecko data, swaps via Jupiter, and pays exact USDC in one transaction on Solana Seeker.',
     activePath: '/',

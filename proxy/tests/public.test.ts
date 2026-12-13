@@ -29,7 +29,7 @@ describe('public store and wallet identity routes', () => {
     expect(res.headers.get('content-type')).toContain('text/html')
     const html = await res.text()
     expect(html).toContain('tailpay')
-    expect(html).toContain('Pay any shop with any coin in your wallet.')
+    expect(html).toContain('Pay anyone with any coin in your wallet.')
     expect(html).toContain('href="/privacy"')
     expect(html).toContain('href="/terms"')
     expect(html).toContain(`href="${SITE_REPO_URL}"`)
