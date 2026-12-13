@@ -37,7 +37,7 @@ To pay with Solana Pay, you need enough of the exact token the recipient asks fo
 - **Website:** [tailpaysol.vercel.app](https://tailpaysol.vercel.app) · [Privacy](https://tailpaysol.vercel.app/privacy) · [Terms](https://tailpaysol.vercel.app/terms)
 - **APK (GitHub Release):** _coming soon_ ([GitHub Releases](https://github.com/GTU-Blockchain/tailpay/releases)); signed release build, package `com.gtublockchain.tailpay`
 - **Solana dApp Store:** _coming soon_
-- **Demo video (≤3 min):** _coming soon_
+- **Demo video (1:25):** [youtu.be/1-jZ71aBTdQ](https://youtu.be/1-jZ71aBTdQ). It includes the real 0.25 USDC mainnet payment below.
 - **Real mainnet payment:** [0.25 USDC paid with BONK on Solscan](https://solscan.io/tx/61zPRtgqSgVLvny6zFaU8xpDyqgcHjG1kjLuC2pVbs1FCM1azXi4dXbLxEmvFou1VVSEzxQxBjAmYy8iySUTzXhS): one v0 transaction with the Jupiter swap (BONK → USDC) and the exact `transferChecked` of 0.25 USDC to the recipient, approved with one Phantom signature. The 0.005 USDC change came back to the payer.
 
 > **Practice mode is on when the app starts.** Your wallet still opens and signs, and the payment is simulated on mainnet with real quotes, but nothing is sent. To make a real payment, turn off **Settings → Practice mode**. A real payment is capped at 1 USDC. Practice mode turns back on each time the app is opened, so nothing is ever spent by accident.
