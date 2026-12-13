@@ -40,6 +40,37 @@ describe('public store and wallet identity routes', () => {
     expect(html).toContain('CoinGecko')
   })
 
+  it('GET / renders the interactive coin-card slot demo with card buttons, push button, and aria-live region', async () => {
+    const app = createApp(loadConfig({}))
+    const res = await app.request('/')
+
+    expect(res.status).toBe(200)
+    const html = await res.text()
+
+    expect(html).toContain('data-slot-demo')
+    expect(html).toContain('class="slot-housing"')
+    expect(html).toContain('Push card up into slot')
+    expect(html).not.toContain('<div class="card-deck-panel" aria-hidden="true">')
+
+    const cardButtons = html.match(/<button[^>]*data-slot-card[^>]*>/g) ?? []
+    expect(cardButtons).toHaveLength(3)
+    expect(cardButtons.some((tag) => tag.includes('data-coin="USDC"') && tag.includes('type="button"'))).toBe(true)
+    expect(cardButtons.some((tag) => tag.includes('data-coin="BONK"') && tag.includes('aria-pressed="true"'))).toBe(
+      true,
+    )
+    expect(cardButtons.some((tag) => tag.includes('data-coin="JUP"') && tag.includes('type="button"'))).toBe(true)
+
+    expect(html).toMatch(/<button[^>]*data-slot-push[^>]*>[\s\S]*?Push[\s\S]*?into slot[\s\S]*?<\/button>/)
+    expect(html).toMatch(/<button[^>]*data-slot-reset[^>]*>[\s\S]*?Try another card[\s\S]*?<\/button>/)
+    expect(html).toMatch(/aria-live="polite"[^>]*data-slot-live/)
+
+    const deckStart = html.indexOf('data-slot-demo')
+    const deckEnd = html.indexOf('class="features-grid"')
+    expect(deckStart).toBeGreaterThan(-1)
+    expect(deckEnd).toBeGreaterThan(deckStart)
+    expect(html.slice(deckStart, deckEnd)).not.toContain('coin-watermark')
+  })
+
   it('GET /privacy renders the privacy policy HTML and matches PRIVACY.md', async () => {
     const app = createApp(loadConfig({}))
     const res = await app.request('/privacy')

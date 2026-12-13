@@ -590,6 +590,7 @@ export interface SiteDocumentOptions {
   activePath: ActiveSitePath
   bodyHtml: string
   extraCss?: string
+  extraScript?: string
 }
 
 export function renderSiteDocument(options: SiteDocumentOptions): string {
@@ -657,7 +658,7 @@ ${options.bodyHtml}
           <p class="footer-meta">Built for Solana Mobile · CoinGecko × Superteam Long Tail · Istanbul</p>
         </div>
       </div>
-    </footer>
+    </footer>${options.extraScript ? `\n    <script>${options.extraScript}</script>` : ''}
   </body>
 </html>
 `
