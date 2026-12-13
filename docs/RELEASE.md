@@ -39,7 +39,7 @@ GitHub → repo **Settings → Secrets and variables → Actions → New reposit
 
 1. Before any new store release, bump **both** `expo.version` and `expo.android.versionCode` in `app/app.json`. Every store update must increment `versionCode`, bump `version`, and be signed with the exact same `tailpay-release.keystore`.
 2. Repo → **Actions → Release APK → Run workflow** (on `main`).
-3. It builds a signed APK (`:app:assembleRelease`, never `.aab`) for `arm64-v8a` (phones, Seeker) and `x86_64` (Intel/Windows emulators), against the deployed proxy `https://tailpaysol.vercel.app`, with `SIMULATE_ONLY=true`, and checks the signature with `apksigner`.
+3. It builds a signed APK (`:app:assembleRelease`, never `.aab`) for `arm64-v8a` only (phones, Seeker, Apple Silicon emulators; Intel/Windows x86 emulators should use a debug build), against the deployed proxy `https://tailpaysol.vercel.app`, with `SIMULATE_ONLY=true`, and checks the signature with `apksigner`.
 4. The APK is attached to a **draft** GitHub Release.
 
 ## 4. Before publishing the release
