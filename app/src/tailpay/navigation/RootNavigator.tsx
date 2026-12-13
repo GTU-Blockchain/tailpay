@@ -81,7 +81,13 @@ export function TailpayStack() {
             <Stack.Screen name="CoinDetail" component={CoinDetailScreen} options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="Activity" component={ActivityScreen} options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="Settings" component={SettingsScreen} options={{ animation: 'slide_from_right' }} />
-            <Stack.Screen name="DevGallery" component={DevGalleryScreen} options={{ animation: 'slide_from_right' }} />
+            {__DEV__ ? (
+              <Stack.Screen
+                name="DevGallery"
+                component={DevGalleryScreen}
+                options={{ animation: 'slide_from_right' }}
+              />
+            ) : null}
 
             <Stack.Screen name="Scan" component={ScanScreen} options={{ animation: 'slide_from_bottom' }} />
             <Stack.Screen name="CamDenied" component={CamDeniedScreen} />

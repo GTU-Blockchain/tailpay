@@ -1,6 +1,7 @@
 import { address, type Address } from '@solana/kit'
 import { proxyClient, ProxyClient } from '@/src/api/proxyClient'
 import { MOCK_MARKET_SNAPSHOTS, MOCK_WALLET_HOLDINGS } from '@/src/engine'
+import { isLockedToken } from '@/src/engine/constants'
 import { formatBaseUnitsDecimal } from '@/src/payment/balanceMath'
 import {
   assertWithinLiveUsdcCap,
@@ -343,6 +344,10 @@ export async function executeConfirmPayment(params: ExecuteConfirmPaymentParams)
     assertWithinLiveUsdcCap(resolvedRequest.transferAmountBaseUnits, params.maxLiveUsdc)
   }
 
+  if (isLockedToken(params.selectedTokenMint)) {
+    throw new Error(`${params.selectedTokenMint} is locked and cannot be spent.`)
+  }
+
   const tokenMeta = resolveSelectedTokenMetadata(params.selectedTokenMint, {
     liveMetadata: params.tokenMetadata,
     useMocks: params.useMocks,
@@ -586,6 +591,10 @@ export async function executeTwoTxFallbackPayment(params: ExecuteTwoTxFallbackPa
   const resolvedRequest = resolveUsdcPaymentRequest(params.request)
   if (!simulateOnly) {
     assertWithinLiveUsdcCap(resolvedRequest.transferAmountBaseUnits, params.maxLiveUsdc)
+  }
+
+  if (isLockedToken(params.selectedTokenMint)) {
+    throw new Error(`${params.selectedTokenMint} is locked and cannot be spent.`)
   }
 
   const tokenMeta = resolveSelectedTokenMetadata(params.selectedTokenMint, {

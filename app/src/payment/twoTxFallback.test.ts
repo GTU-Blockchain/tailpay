@@ -25,6 +25,7 @@ import {
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createProxyClient, MOCK_MINTS, ProxyClient } from '@/src/api'
 import { JupBuildQuery, JupBuildResponse, JupInstruction } from '@/src/api/contract'
+import { NATIVE_SOL_MINT, setSkrSpendable, SKR_MINT, WSOL_MINT } from '@/src/engine/constants'
 import {
   buildSwapOnlyTx,
   buildTransferOnlyTx,
@@ -854,5 +855,52 @@ describe('executeTwoTxFallbackPayment — signing, verification, simulate-only, 
     expect(result.twoTxFallback?.transferStep.status).toBe('expired')
     expect(result.twoTxFallback?.userKeepsUsdc).toBe(true)
     expect(result.errorMessage).toMatch(/blockhash expired/i)
+  })
+
+  it('rejects locked tokens (SOL, wSOL, locked SKR) before quoting or signing, and allows unlocked SKR', async () => {
+    const buildSwap = vi.fn(async (query: JupBuildQuery) => makeJupBuildForQuery(query))
+    const signTransactions = vi.fn(async (payloads: Uint8Array[]) =>
+      Promise.all(payloads.map(async (p) => (await signWire(p)).signedBytes)),
+    )
+    const client = {
+      ...createProxyClient({ useMocks: true }),
+      buildSwap,
+      rpc: vi.fn(async (method: string) => {
+        if (method === 'simulateTransaction') return { context: { slot: 1 }, value: { err: null, logs: [] } }
+        throw new Error(`Unexpected RPC method: ${method}`)
+      }),
+    } as unknown as ProxyClient
+
+    const base = {
+      client,
+      delayFn: noDelay,
+      request: validRequest,
+      simulateOnly: true,
+      useMocks: true,
+      wallet: {
+        account: { address: throwawayPayer, label: 'Throwaway' },
+        chain: REQUIRED_WALLET_CHAIN,
+        signTransactions,
+      },
+    }
+
+    setSkrSpendable(false)
+    try {
+      for (const mint of [NATIVE_SOL_MINT, WSOL_MINT, SKR_MINT]) {
+        await expect(executeTwoTxFallbackPayment({ ...base, selectedTokenMint: mint })).rejects.toThrow(/locked/i)
+      }
+      expect(buildSwap).not.toHaveBeenCalled()
+      expect(signTransactions).not.toHaveBeenCalled()
+
+      // Unlocking SKR in settings permits two-tx fallback spending of SKR normally.
+      setSkrSpendable(true)
+      const result = await executeTwoTxFallbackPayment({ ...base, selectedTokenMint: SKR_MINT })
+      expect(result.status).toBe('confirmed')
+      expect(result.simulatedOnly).toBe(true)
+      expect(buildSwap).toHaveBeenCalled()
+      expect(signTransactions).toHaveBeenCalledTimes(1)
+    } finally {
+      setSkrSpendable(false)
+    }
   })
 })

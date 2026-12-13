@@ -12,6 +12,7 @@ import {
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { createProxyClient, MOCK_MINTS, ProxyClient } from '@/src/api'
 import { JupBuildQuery, JupBuildResponse } from '@/src/api/contract'
+import { NATIVE_SOL_MINT, setSkrSpendable, SKR_MINT, WSOL_MINT } from '@/src/engine/constants'
 import {
   assertIdenticalTransactionMessageBytes,
   buildAtomicPayTx,
@@ -748,5 +749,52 @@ describe('executeConfirmPayment', () => {
     expect(() => assertIdenticalTransactionMessageBytes(new Uint8Array([1, 2, 3]), new Uint8Array([1, 2, 4]))).toThrow(
       /first difference at byte 2/,
     )
+  })
+
+  it('rejects locked tokens (SOL, wSOL, locked SKR) before quoting or signing, and allows unlocked SKR', async () => {
+    const buildSwap = vi.fn(async (query: JupBuildQuery) => makeJupBuildForQuery(query))
+    const signTransactions = vi.fn(async (payloads: Uint8Array[]) =>
+      Promise.all(payloads.map((wire) => signWireTransaction(wire, throwawayKeyPair, throwawayPayer))),
+    )
+    const client = {
+      ...createProxyClient({ useMocks: true }),
+      buildSwap,
+      rpc: vi.fn(async (method: string) => {
+        if (method === 'simulateTransaction') return { context: { slot: 1 }, value: { err: null, logs: [] } }
+        throw new Error(`Unexpected RPC method: ${method}`)
+      }),
+    } as unknown as ProxyClient
+
+    const base = {
+      client,
+      delayFn: noDelay,
+      request: { amount: '0.10', recipient: RECIPIENT, references: [testAddress(92)], splToken: USDC_MAINNET_MINT },
+      simulateOnly: true,
+      useMocks: true,
+      wallet: {
+        account: { address: throwawayPayer, label: 'Throwaway' },
+        chain: REQUIRED_WALLET_CHAIN,
+        signTransactions,
+      },
+    }
+
+    setSkrSpendable(false)
+    try {
+      for (const mint of [NATIVE_SOL_MINT, WSOL_MINT, SKR_MINT]) {
+        await expect(executeConfirmPayment({ ...base, selectedTokenMint: mint })).rejects.toThrow(/locked/i)
+      }
+      expect(buildSwap).not.toHaveBeenCalled()
+      expect(signTransactions).not.toHaveBeenCalled()
+
+      // Unlocking SKR in settings permits spending SKR normally.
+      setSkrSpendable(true)
+      const result = await executeConfirmPayment({ ...base, selectedTokenMint: SKR_MINT })
+      expect(result.status).toBe('confirmed')
+      expect(result.simulatedOnly).toBe(true)
+      expect(buildSwap).toHaveBeenCalled()
+      expect(signTransactions).toHaveBeenCalledTimes(1)
+    } finally {
+      setSkrSpendable(false)
+    }
   })
 })
