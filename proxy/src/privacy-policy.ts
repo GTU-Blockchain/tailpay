@@ -1,3 +1,7 @@
+import { escapeHtml, renderLegalDocument } from './site-layout.js'
+
+export { renderLandingHtml } from './landing-page.js'
+
 export const APP_NAME = 'tailpay'
 export const PRIVACY_POLICY_UPDATED = '13 December 2026'
 export const REPO_URL = 'https://github.com/GTU-Blockchain/tap-swap-pay'
@@ -55,15 +59,6 @@ export const PRIVACY_POLICY_SECTIONS: readonly PrivacyPolicySection[] = [
   },
 ]
 
-function escapeHtml(text: string): string {
-  return text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;')
-}
-
 function linkifyHtml(text: string): string {
   const escaped = escapeHtml(text)
   return escaped.replaceAll(
@@ -94,206 +89,17 @@ export function renderPrivacyPolicyMarkdown(): string {
 
 export function renderPrivacyPolicyHtml(): string {
   const sectionsHtml = PRIVACY_POLICY_SECTIONS.map((section) => {
-    const itemsHtml = section.items.map((item) => `        <li>${linkifyHtml(item)}</li>`).join('\n')
-    return `      <section>\n        <h2>${escapeHtml(section.heading)}</h2>\n        <ul>\n${itemsHtml}\n        </ul>\n      </section>`
+    const itemsHtml = section.items.map((item) => `              <li>${linkifyHtml(item)}</li>`).join('\n')
+    return `          <section class="legal-section">\n            <h2>${escapeHtml(section.heading)}</h2>\n            <ul>\n${itemsHtml}\n            </ul>\n          </section>`
   }).join('\n')
 
-  return `<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Privacy Policy — ${APP_NAME}</title>
-    <link rel="icon" type="image/png" href="/icon.png" />
-    <style>
-      :root {
-        color-scheme: light dark;
-      }
-      body {
-        margin: 0;
-        padding: 24px 16px 48px;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-        line-height: 1.6;
-        color: #14171c;
-        background: #f5f6f8;
-      }
-      @media (prefers-color-scheme: dark) {
-        body {
-          color: #eef1f5;
-          background: #14171c;
-        }
-        main {
-          background: #1c2028;
-          border-color: #2b313d;
-        }
-        .meta,
-        footer {
-          color: #9ba4b4;
-        }
-        a {
-          color: #ff9a4d;
-        }
-      }
-      main {
-        max-width: 680px;
-        margin: 0 auto;
-        padding: 28px 24px;
-        background: #ffffff;
-        border: 1px solid #e1e5eb;
-        border-radius: 16px;
-      }
-      header {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        margin-bottom: 12px;
-      }
-      header img {
-        width: 40px;
-        height: 40px;
-        border-radius: 10px;
-      }
-      h1 {
-        margin: 0;
-        font-size: 1.5rem;
-        line-height: 1.25;
-      }
-      h2 {
-        margin: 24px 0 8px;
-        font-size: 1.1rem;
-      }
-      .meta {
-        margin: 0 0 16px;
-        font-size: 0.9rem;
-        color: #5a6475;
-      }
-      ul {
-        margin: 0;
-        padding-left: 20px;
-      }
-      li {
-        margin-bottom: 8px;
-      }
-      a {
-        color: #c95200;
-        word-break: break-word;
-      }
-      footer {
-        margin-top: 28px;
-        padding-top: 16px;
-        border-top: 1px solid #e1e5eb;
-        font-size: 0.9rem;
-        color: #5a6475;
-      }
-    </style>
-  </head>
-  <body>
-    <main>
-      <header>
-        <img src="/icon.png" alt="${APP_NAME} icon" width="40" height="40" />
-        <h1>Privacy Policy — ${APP_NAME}</h1>
-      </header>
-      <p class="meta">Last updated: ${escapeHtml(PRIVACY_POLICY_UPDATED)}</p>
-      <p>${escapeHtml(PRIVACY_POLICY_INTRO)}</p>
-${sectionsHtml}
-      <footer>
-        <a href="/">Home</a> · <a href="${escapeHtml(REPO_URL)}" rel="noopener noreferrer">GitHub</a>
-      </footer>
-    </main>
-  </body>
-</html>
-`
-}
-
-export function renderLandingHtml(): string {
-  return `<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>${APP_NAME}</title>
-    <link rel="icon" type="image/png" href="/icon.png" />
-    <style>
-      :root {
-        color-scheme: light dark;
-      }
-      body {
-        margin: 0;
-        min-height: 100vh;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 24px 16px;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-        line-height: 1.5;
-        color: #14171c;
-        background: #f5f6f8;
-      }
-      @media (prefers-color-scheme: dark) {
-        body {
-          color: #eef1f5;
-          background: #14171c;
-        }
-        main {
-          background: #1c2028;
-          border-color: #2b313d;
-        }
-        p {
-          color: #b4bdcc;
-        }
-        a {
-          color: #ff9a4d;
-        }
-      }
-      main {
-        max-width: 460px;
-        width: 100%;
-        padding: 32px 24px;
-        text-align: center;
-        background: #ffffff;
-        border: 1px solid #e1e5eb;
-        border-radius: 16px;
-      }
-      img {
-        width: 72px;
-        height: 72px;
-        border-radius: 16px;
-        margin-bottom: 12px;
-      }
-      h1 {
-        margin: 0 0 8px;
-        font-size: 1.75rem;
-      }
-      p {
-        margin: 0 0 20px;
-        color: #4a5363;
-      }
-      nav {
-        display: flex;
-        justify-content: center;
-        gap: 18px;
-        font-weight: 500;
-      }
-      a {
-        color: #c95200;
-        text-decoration: none;
-      }
-      a:hover {
-        text-decoration: underline;
-      }
-    </style>
-  </head>
-  <body>
-    <main>
-      <img src="/icon.png" alt="${APP_NAME} icon" width="72" height="72" />
-      <h1>${APP_NAME}</h1>
-      <p>Pay any Solana Pay QR code with any coin in your wallet — swap and exact USDC payment in one signature.</p>
-      <nav>
-        <a href="/privacy">Privacy Policy</a>
-        <a href="${escapeHtml(REPO_URL)}" rel="noopener noreferrer">GitHub</a>
-      </nav>
-    </main>
-  </body>
-</html>
-`
+  return renderLegalDocument({
+    pageTitle: `Privacy Policy — ${APP_NAME}`,
+    heading: `Privacy Policy — ${APP_NAME}`,
+    updated: PRIVACY_POLICY_UPDATED,
+    introHtml: escapeHtml(PRIVACY_POLICY_INTRO),
+    sectionsHtml,
+    activePath: '/privacy',
+    description: PRIVACY_POLICY_INTRO,
+  })
 }

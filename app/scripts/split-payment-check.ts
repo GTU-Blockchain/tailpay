@@ -35,7 +35,7 @@ const PAIRS: [CoinName, CoinName][] = [
 ]
 
 const client = createProxyClient({
-  baseUrl: process.env.PROXY_URL?.trim() || 'https://proxy-murex-pi.vercel.app',
+  baseUrl: process.env.PROXY_URL?.trim() || 'https://tailpaysol.vercel.app',
   useMocks: false,
 })
 

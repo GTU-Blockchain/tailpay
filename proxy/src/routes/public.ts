@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { APP_ICON_PNG_BYTES } from '../icon-data.js'
 import { renderLandingHtml, renderPrivacyPolicyHtml } from '../privacy-policy.js'
+import { renderTermsOfServiceHtml } from '../terms-of-service.js'
 
 export const ANDROID_PACKAGE_NAME = 'com.gtublockchain.tailpay'
 
@@ -44,6 +45,11 @@ export function createPublicRoutes(): Hono {
   app.get('/privacy', (c) => {
     c.header('Cache-Control', 'public, max-age=300')
     return c.html(renderPrivacyPolicyHtml(), 200)
+  })
+
+  app.get('/terms', (c) => {
+    c.header('Cache-Control', 'public, max-age=300')
+    return c.html(renderTermsOfServiceHtml(), 200)
   })
 
   app.get('/icon.png', () => {

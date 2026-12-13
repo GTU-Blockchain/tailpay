@@ -7,10 +7,19 @@ Ready-to-paste metadata for submitting **tailpay** on the [Solana Mobile Publish
 - **App name:** `tailpay`
 - **Android package ID:** `com.gtublockchain.tailpay`
 - **Category:** `Finance`
-- **Website:** `https://github.com/GTU-Blockchain/tap-swap-pay`
-- **Privacy policy URL:** `https://proxy-murex-pi.vercel.app/privacy`
+- **Website:** `https://tailpaysol.vercel.app/`
+- **Privacy policy URL:** `https://tailpaysol.vercel.app/privacy`
+- **Terms of Service URL:** `https://tailpaysol.vercel.app/terms`
 - **Support / issues URL:** `https://github.com/GTU-Blockchain/tap-swap-pay/issues`
-- **App icon:** `proxy/assets/icon.png` (512×512 PNG; 1024×1024 source at `app/assets/images/icon.png`)
+- **Source code:** `https://github.com/GTU-Blockchain/tap-swap-pay`
+- **Store icon:** `proxy/assets/icon.png` (512×512 RGB PNG, no alpha channel; 1024×1024 source at `app/assets/images/icon.png`)
+- **Banner:** [`docs/store/banner-1200x600.png`](./store/banner-1200x600.png) (1200×600 RGB PNG, no transparency)
+
+## Subtitle (50 characters max)
+
+```text
+Pay anyone with any coin in your wallet.
+```
 
 ## Short description (75 / 80 characters)
 
@@ -21,14 +30,14 @@ Pay any Solana Pay QR with any coin you hold. Swap + USDC in one signature.
 ## Long description
 
 ```text
-Pay any Solana Pay QR code with any coin in your wallet — the recipient always receives the exact USDC amount.
+Pay any Solana Pay QR code with any coin in your wallet: a shop, a friend, anyone. The recipient always receives the exact USDC amount.
 
 With tailpay, you don't need to leave checkout to swap memecoins or long-tail tokens into USDC. Scan a Solana Pay QR code (or paste a payment link), review which coin makes the most sense to spend, and confirm once in your wallet.
 
 What tailpay does:
 • Pay with any token you hold: Automatically evaluates the tokens in your connected Solana Mobile wallet against live Jupiter swap quotes.
 • CoinGecko-powered ranking & risk labels: Every spendable token shows its real net payment cost plus a clear Low / Medium / High risk label based on CoinGecko onchain liquidity, 24h price movement, and listing status — with the full reasoning on screen so you stay in control.
-• Atomic swap + USDC payment in one transaction: Jupiter swap instructions and the exact USDC transferChecked to the merchant are bundled into a single Solana transaction signed once via Mobile Wallet Adapter. If the swap doesn't cover the payment, nothing is sent.
+• Atomic swap + USDC payment in one transaction: Jupiter swap instructions and the exact USDC transferChecked to the recipient are bundled into a single Solana transaction signed once via Mobile Wallet Adapter. If the swap doesn't cover the payment, nothing is sent.
 • Practice mode on by default: Starts in practice mode so you can try the full connect, quote, and wallet-signing flow with real mainnet quotes and simulation without sending funds. Turn off Practice mode in Settings whenever you are ready to make real payments.
 • Request money in local currency: Enter an amount in USD, EUR, or TRY, convert to USDC using live CoinGecko rates, and display a Solana Pay QR code that automatically detects when payment arrives.
 • Non-custodial & private: No accounts, no trackers, and your private keys never leave your wallet app. SOL stays protected for fees, and SKR stays locked unless you explicitly enable it in Settings.

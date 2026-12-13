@@ -11,7 +11,7 @@ export class AppConfig {
     name: 'tailpay',
     uri: process.env.EXPO_PUBLIC_PROXY_URL?.trim().startsWith('https://')
       ? process.env.EXPO_PUBLIC_PROXY_URL.trim().replace(/\/+$/, '')
-      : 'https://proxy-murex-pi.vercel.app',
+      : 'https://tailpaysol.vercel.app',
     icon: 'icon.png',
   }
   static networks: SolanaCluster[] = getConfiguredNetworks(process.env.EXPO_PUBLIC_SOLANA_CLUSTER, DEFAULT_MAINNET)
