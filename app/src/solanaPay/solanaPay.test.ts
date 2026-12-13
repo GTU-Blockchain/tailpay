@@ -4,7 +4,9 @@ import {
   generateReference,
   isValidSolanaAddress,
   isValidSolanaPayAmount,
+  MAX_SOLANA_PAY_TEXT_LENGTH,
   parseSolanaPayUrl,
+  sanitizeSolanaPayText,
   SolanaPayBuildError,
   USDC_MAINNET_MINT,
 } from '@/src/solanaPay'
@@ -184,6 +186,31 @@ describe('parseSolanaPayUrl', () => {
       ok: false,
       type: 'error',
     })
+  })
+
+  it('sanitizes control chars, newlines, and BiDi overrides from label and message and caps at 64 chars', () => {
+    const spoofLabel = encodeURIComponent(
+      '  \u202ECafe\u0000\r\nFake 0.01\u202A\u202B\u202C\u202D\u2066\u2067\u2068\u2069\x1B\x7F  ',
+    )
+    const longMsg = encodeURIComponent('☕'.repeat(80) + '\n\u202Ehidden')
+    const res = parseSolanaPayUrl(`solana:${RECIPIENT}?amount=1.00&label=${spoofLabel}&message=${longMsg}`)
+
+    expect(res.ok).toBe(true)
+    if (!res.ok) return
+    expect(res.request.label).toBe('CafeFake 0.01')
+    expect(Array.from(res.request.message ?? '')).toHaveLength(MAX_SOLANA_PAY_TEXT_LENGTH)
+    expect(res.request.message).toBe('☕'.repeat(64))
+
+    // Label containing only control/BiDi/whitespace chars is dropped so UI falls back to recipient address.
+    const emptySpoof = encodeURIComponent('\u202E\r\n\t\x00   ')
+    const resEmpty = parseSolanaPayUrl(`solana:${RECIPIENT}?label=${emptySpoof}&message=${emptySpoof}`)
+    expect(resEmpty.ok).toBe(true)
+    if (!resEmpty.ok) return
+    expect(resEmpty.request.label).toBeUndefined()
+    expect(resEmpty.request.message).toBeUndefined()
+
+    // Normal international text and emoji stay intact.
+    expect(sanitizeSolanaPayText('  Kadıköy Kahve ☕  ')).toBe('Kadıköy Kahve ☕')
   })
 })
 

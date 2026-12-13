@@ -1,3 +1,4 @@
+import { sanitizeSolanaPayText } from '@/src/solanaPay/parser'
 import type { SolanaPayTransferRequest } from '@/src/solanaPay/types'
 import { USDC_MINT } from '../data/mock'
 import { shortAddress } from './format'
@@ -46,7 +47,7 @@ export function parseSolanaPayUrl(raw: string): PaymentRequest | null {
     recipient,
     recipientShort: shortAddress(recipient),
     amount,
-    label: params.label || shortAddress(recipient),
+    label: (params.label ? sanitizeSolanaPayText(params.label) : '') || shortAddress(recipient),
     splToken: params['spl-token'],
   }
 }

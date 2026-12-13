@@ -121,7 +121,7 @@ export function ChooseScreen({ navigation }: ScreenProps<'Choose'>) {
       <TopBar>
         <BackButton onPress={() => navigation.goBack()} />
       </TopBar>
-      <Hero label={request.label + ' gets'}>
+      <Hero label={request.label + ' gets'} sub={request.recipientShort} subFull={request.recipient}>
         <HeroAmount whole={parts.whole} cents={parts.cents} unit="USDC" />
       </Hero>
 
@@ -223,7 +223,7 @@ function SplitChoose({
         showsVerticalScrollIndicator={false}
         bounces={false}
       >
-        <Hero label={request.label + ' gets'}>
+        <Hero label={request.label + ' gets'} sub={request.recipientShort} subFull={request.recipient}>
           <HeroAmount whole={parts.whole} cents={parts.cents} unit="USDC" />
         </Hero>
         <View style={styles.split} testID="choose-split">

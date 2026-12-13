@@ -4,6 +4,25 @@ import { isValidSolanaAddress, isValidSolanaPayAmount } from '@/src/solanaPay/va
 const HTTP_LINK_REGEX = /^https?:\/\//i
 const ENCODED_HTTP_LINK_REGEX = /^https?%3A%2F%2F/i
 
+/** Maximum display length (in Unicode code points) for Solana Pay `label` and `message`. */
+export const MAX_SOLANA_PAY_TEXT_LENGTH = 64
+
+// Strips C0/C1 control characters (including \r, \n, \t, \0, DEL), Unicode line/paragraph
+// separators (U+2028, U+2029), and BiDi override/isolate/directional marks (U+202A–U+202E,
+// U+2066–U+2069, U+200E, U+200F, U+061C).
+const UNSAFE_DISPLAY_CHARS_REGEX =
+  /[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069]/g
+
+/**
+ * Sanitizes untrusted Solana Pay display text (`label`, `message`) so QR payloads cannot inject
+ * newlines, control characters, BiDi spoofing overrides, or oversized strings into payment UI.
+ */
+export function sanitizeSolanaPayText(raw: string, maxLength = MAX_SOLANA_PAY_TEXT_LENGTH): string {
+  const stripped = raw.replace(UNSAFE_DISPLAY_CHARS_REGEX, '').trim()
+  const codePoints = Array.from(stripped)
+  return codePoints.length > maxLength ? codePoints.slice(0, maxLength).join('').trim() : stripped
+}
+
 function errorResult(code: SolanaPayErrorCode, message: string): ParseSolanaPayResult {
   return { code, message, ok: false, type: 'error' }
 }
@@ -160,7 +179,10 @@ export function parseSolanaPayUrl(rawInput: string): ParseSolanaPayResult {
         if (decoded === null) {
           return errorResult('INVALID_QUERY', 'Malformed URL encoding in "label" parameter')
         }
-        request.label = decoded
+        const sanitized = sanitizeSolanaPayText(decoded)
+        if (sanitized.length > 0) {
+          request.label = sanitized
+        }
         break
       }
 
@@ -173,7 +195,10 @@ export function parseSolanaPayUrl(rawInput: string): ParseSolanaPayResult {
         if (decoded === null) {
           return errorResult('INVALID_QUERY', 'Malformed URL encoding in "message" parameter')
         }
-        request.message = decoded
+        const sanitized = sanitizeSolanaPayText(decoded)
+        if (sanitized.length > 0) {
+          request.message = sanitized
+        }
         break
       }
 
