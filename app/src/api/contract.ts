@@ -220,7 +220,7 @@ export interface JupBuildResponse {
 
 /**
  * Solana JSON-RPC methods allowed by the proxy.
- * Note: Address Lookup Table (ALT) reads use `getAccountInfo` / `getMultipleAccounts`.
+ * Mirrors `proxy/src/contract.ts`; any other method is rejected with 403 by the proxy.
  */
 export const ALLOWED_RPC_METHODS = [
   'getBalance',
@@ -232,7 +232,6 @@ export const ALLOWED_RPC_METHODS = [
   'getSignaturesForAddress',
   'getTransaction',
   'getMultipleAccounts',
-  'getAccountInfo',
   'getSignatureStatuses',
 ] as const
 

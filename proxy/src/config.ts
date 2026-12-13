@@ -36,7 +36,7 @@ const envSchema = z.object({
   PORT: positiveInt(8787, 65535),
   ALLOWED_ORIGINS: z.string().optional().default(''),
   RATE_LIMIT_PER_MIN: positiveInt(60),
-  JUP_RATE_LIMIT_PER_MIN: positiveInt(30),
+  JUP_RATE_LIMIT_PER_MIN: positiveInt(60),
   COINGECKO_KEY_TYPE: z.preprocess(emptyToUndefined, z.enum(['demo', 'pro']).default('demo')),
   COINGECKO_API_BASE: optionalHttpUrl,
   COINGECKO_API_KEY: optionalTrimmedString,
