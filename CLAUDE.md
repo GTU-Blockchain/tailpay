@@ -58,7 +58,7 @@ docs/     TECHNICAL.md, ROADMAP.md, TODO.md, proxy API contract
 ## How we work
 
 - Branch names: `feat/...`, `fix/...`, `docs/...`. Small PRs.
-- Commit messages should be short (Turkish or English).
+- Commit messages and PRs: short, in English.
 - If you decide on an `[Open]` topic, update `docs/TECHNICAL.md`.
-- When taking a task, put your name next to it in `docs/TODO.md` and check it off when done.
+- Plans live in `docs/ROADMAP.md`; when an item ships, move it to "Shipped". `docs/TODO.md` is the archived hackathon task log; don't add new tasks there.
 - When uncertain, do not guess — ask.
