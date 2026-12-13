@@ -16,11 +16,12 @@ import {
   renderTermsOfServiceMarkdown,
 } from '../src/terms-of-service.js'
 import { ANDROID_PACKAGE_NAME, ANDROID_RELEASE_CERT_SHA256 } from '../src/routes/public.js'
+import { COINGECKO_URL, SITE_RELEASES_URL, SITE_REPO_URL, SITE_X_URL } from '../src/site-layout.js'
 
 const PNG_MAGIC_BYTES = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
 
 describe('public store and wallet identity routes', () => {
-  it('GET / renders a landing HTML page with links to /privacy, /terms, and GitHub', async () => {
+  it('GET / renders a landing HTML page with links to /privacy, /terms, GitHub, X, and CoinGecko attribution', async () => {
     const app = createApp(loadConfig({}))
     const res = await app.request('/')
 
@@ -28,9 +29,15 @@ describe('public store and wallet identity routes', () => {
     expect(res.headers.get('content-type')).toContain('text/html')
     const html = await res.text()
     expect(html).toContain('tailpay')
+    expect(html).toContain('Pay any shop with any coin in your wallet.')
     expect(html).toContain('href="/privacy"')
     expect(html).toContain('href="/terms"')
-    expect(html).toContain(`href="${REPO_URL}"`)
+    expect(html).toContain(`href="${SITE_REPO_URL}"`)
+    expect(html).toContain(`href="${SITE_RELEASES_URL}"`)
+    expect(html).toContain(`href="${SITE_X_URL}"`)
+    expect(html).toContain(`href="${COINGECKO_URL}"`)
+    expect(html).toContain('Data by')
+    expect(html).toContain('CoinGecko')
   })
 
   it('GET /privacy renders the privacy policy HTML and matches PRIVACY.md', async () => {

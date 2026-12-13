@@ -1,4 +1,5 @@
 import { APP_NAME, ISSUES_URL, REPO_URL } from './privacy-policy.js'
+import { escapeHtml, renderLegalDocument } from './site-layout.js'
 
 export const TERMS_OF_SERVICE_UPDATED = '13 December 2026'
 
@@ -61,15 +62,6 @@ export const TERMS_OF_SERVICE_SECTIONS: readonly TermsSection[] = [
   },
 ]
 
-function escapeHtml(text: string): string {
-  return text
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;')
-}
-
 function linkifyHtml(text: string): string {
   const urls = [ISSUES_URL, REPO_URL]
   const pattern = new RegExp(urls.map((u) => u.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g')
@@ -108,113 +100,17 @@ export function renderTermsOfServiceMarkdown(): string {
 
 export function renderTermsOfServiceHtml(): string {
   const sectionsHtml = TERMS_OF_SERVICE_SECTIONS.map((section) => {
-    const itemsHtml = section.items.map((item) => `        <li>${linkifyHtml(item)}</li>`).join('\n')
-    return `      <section>\n        <h2>${escapeHtml(section.heading)}</h2>\n        <ul>\n${itemsHtml}\n        </ul>\n      </section>`
+    const itemsHtml = section.items.map((item) => `              <li>${linkifyHtml(item)}</li>`).join('\n')
+    return `          <section class="legal-section">\n            <h2>${escapeHtml(section.heading)}</h2>\n            <ul>\n${itemsHtml}\n            </ul>\n          </section>`
   }).join('\n')
 
-  return `<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Terms of Service — ${APP_NAME}</title>
-    <link rel="icon" type="image/png" href="/icon.png" />
-    <style>
-      :root {
-        color-scheme: light dark;
-      }
-      body {
-        margin: 0;
-        padding: 24px 16px 48px;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-        line-height: 1.6;
-        color: #14171c;
-        background: #f5f6f8;
-      }
-      @media (prefers-color-scheme: dark) {
-        body {
-          color: #eef1f5;
-          background: #14171c;
-        }
-        main {
-          background: #1c2028;
-          border-color: #2b313d;
-        }
-        .meta,
-        footer {
-          color: #9ba4b4;
-        }
-        a {
-          color: #ff9a4d;
-        }
-      }
-      main {
-        max-width: 680px;
-        margin: 0 auto;
-        padding: 28px 24px;
-        background: #ffffff;
-        border: 1px solid #e1e5eb;
-        border-radius: 16px;
-      }
-      header {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        margin-bottom: 12px;
-      }
-      header img {
-        width: 40px;
-        height: 40px;
-        border-radius: 10px;
-      }
-      h1 {
-        margin: 0;
-        font-size: 1.5rem;
-        line-height: 1.25;
-      }
-      h2 {
-        margin: 24px 0 8px;
-        font-size: 1.1rem;
-      }
-      .meta {
-        margin: 0 0 16px;
-        font-size: 0.9rem;
-        color: #5a6475;
-      }
-      ul {
-        margin: 0;
-        padding-left: 20px;
-      }
-      li {
-        margin-bottom: 8px;
-      }
-      a {
-        color: #c95200;
-        word-break: break-word;
-      }
-      footer {
-        margin-top: 28px;
-        padding-top: 16px;
-        border-top: 1px solid #e1e5eb;
-        font-size: 0.9rem;
-        color: #5a6475;
-      }
-    </style>
-  </head>
-  <body>
-    <main>
-      <header>
-        <img src="/icon.png" alt="${APP_NAME} icon" width="40" height="40" />
-        <h1>Terms of Service — ${APP_NAME}</h1>
-      </header>
-      <p class="meta">Last updated: ${escapeHtml(TERMS_OF_SERVICE_UPDATED)}</p>
-      <p>${linkifyHtml(TERMS_OF_SERVICE_INTRO)}</p>
-${sectionsHtml}
-      <footer>
-        <a href="/">Home</a> · <a href="/privacy">Privacy Policy</a> · <a href="${escapeHtml(REPO_URL)}" rel="noopener noreferrer">GitHub</a>
-      </footer>
-    </main>
-  </body>
-</html>
-`
+  return renderLegalDocument({
+    pageTitle: `Terms of Service — ${APP_NAME}`,
+    heading: `Terms of Service — ${APP_NAME}`,
+    updated: TERMS_OF_SERVICE_UPDATED,
+    introHtml: linkifyHtml(TERMS_OF_SERVICE_INTRO),
+    sectionsHtml,
+    activePath: '/terms',
+    description: 'Terms of Service for tailpay, a free, open-source, non-custodial Solana Mobile payment app.',
+  })
 }
