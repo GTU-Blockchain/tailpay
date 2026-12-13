@@ -4,7 +4,7 @@ import { render } from '@testing-library/react-native'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TailpayStack } from './RootNavigator'
 
-const noopScreen = () => null
+const { noopScreen } = vi.hoisted(() => ({ noopScreen: () => null }))
 
 vi.mock('@react-navigation/native-stack', () => ({
   createNativeStackNavigator: () => ({

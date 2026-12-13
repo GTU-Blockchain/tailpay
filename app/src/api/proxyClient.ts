@@ -22,6 +22,8 @@ import {
 } from '@/src/api/mockFixtures'
 
 export const DEFAULT_PROXY_URL = 'http://10.0.2.2:8787'
+/** Production proxy used by release builds when `EXPO_PUBLIC_PROXY_URL` is not set. */
+export const RELEASE_PROXY_URL = 'https://tailpaysol.vercel.app'
 
 export interface ProxyClientOptions {
   /** Proxy base URL without trailing slash. Defaults to EXPO_PUBLIC_PROXY_URL. */
@@ -102,7 +104,7 @@ function isDevRuntime(): boolean {
 function resolveProxyBaseUrl(explicitBaseUrl: string | undefined, useMocks: boolean): string {
   const isDev = isDevRuntime()
   const raw = (explicitBaseUrl ?? process.env.EXPO_PUBLIC_PROXY_URL)?.trim()
-  const normalized = raw && raw.length > 0 ? raw.replace(/\/+$/, '') : isDev ? DEFAULT_PROXY_URL : ''
+  const normalized = raw && raw.length > 0 ? raw.replace(/\/+$/, '') : isDev ? DEFAULT_PROXY_URL : RELEASE_PROXY_URL
 
   if (useMocks) {
     return normalized

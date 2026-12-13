@@ -790,7 +790,7 @@ describe('executeConfirmPayment', () => {
       setSkrSpendable(true)
       const result = await executeConfirmPayment({ ...base, selectedTokenMint: SKR_MINT })
       expect(result.status).toBe('confirmed')
-      expect(result.simulatedOnly).toBe(true)
+      expect(result.simulated).toBe(true)
       expect(buildSwap).toHaveBeenCalled()
       expect(signTransactions).toHaveBeenCalledTimes(1)
     } finally {

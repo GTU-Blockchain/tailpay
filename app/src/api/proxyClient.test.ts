@@ -227,11 +227,11 @@ describe('proxyClient release HTTPS and dev fallback policy', () => {
     expect(customHttp.baseUrl).toBe('http://localhost:8787')
   })
 
-  it('rejects missing proxy URL in release builds instead of falling back to 10.0.2.2', () => {
+  it('falls back to the https production proxy (never 10.0.2.2) when the URL is missing in release builds', () => {
     vi.stubGlobal('__DEV__', false)
     delete process.env.EXPO_PUBLIC_PROXY_URL
 
-    expect(() => createProxyClient({ useMocks: false })).toThrow(/EXPO_PUBLIC_PROXY_URL/i)
+    expect(createProxyClient({ useMocks: false }).baseUrl).toBe('https://tailpaysol.vercel.app')
   })
 
   it('rejects non-https proxy URLs in release builds', () => {
@@ -263,6 +263,6 @@ describe('proxyClient release HTTPS and dev fallback policy', () => {
     delete process.env.EXPO_PUBLIC_PROXY_URL
     const mockRelease = createProxyClient({ useMocks: true })
     expect(mockRelease.useMocks).toBe(true)
-    expect(mockRelease.baseUrl).toBe('')
+    expect(mockRelease.baseUrl).toBe('https://tailpaysol.vercel.app')
   })
 })
