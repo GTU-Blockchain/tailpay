@@ -150,7 +150,7 @@ function sumOwnerMintBalances(
 }
 
 /**
- * Computes actual USDC change ("üstü": post - pre) and actual input token spent (pre - post)
+ * Computes actual USDC change (post - pre) and actual input token spent (pre - post)
  * from a `getTransaction` (`jsonParsed`) RPC response for the payer's token accounts.
  *
  * When `outputTokenAccount` is provided (e.g. a derived recipient USDC ATA in `validateTransfer`),

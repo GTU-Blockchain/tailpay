@@ -195,10 +195,10 @@ function computeImpliedInputBaseUnits(
 }
 
 /**
- * Payment flow — docs/TECHNICAL.md "Ödeme akışı" steps 2, 3, and 4:
- * 2. Giriş miktarı: CoinGecko fiyatıyla gereken token miktarı hesaplanır, %2 fazla pay eklenir.
- * 3. Teklif: Proxy üzerinden `GET /swap/v2/build` (`taker`, `slippageBps`, `maxAccounts=64`).
- * 4. Eşik kontrolü: `otherAmountThreshold` ödeme tutarının altındaysa fazla pay %1 artırılıp yeniden istenir.
+ * Payment flow — docs/TECHNICAL.md "Payment flow" steps 2, 3, and 4:
+ * 2. Input amount: compute the required token amount using the CoinGecko price and add a 2% buffer.
+ * 3. Quote: `GET /swap/v2/build` through the proxy (`taker`, `slippageBps`, `maxAccounts=64`).
+ * 4. Threshold check: if `otherAmountThreshold` is below the payment amount, raise the buffer by 1% and re-quote.
  *
  * Stale-price guards:
  * - If `outAmount` exceeds `requiredOutputBaseUnits` by >10%, re-sizes input using Jupiter's implied
@@ -680,20 +680,20 @@ function compileAndEncodeV0Message(params: {
 }
 
 /**
- * Payment flow — docs/TECHNICAL.md "Ödeme akışı" step 5:
- * 5. İşlemi kur: Talimatlar aşağıdaki sırayla birleştirilip v0 işlem derlenir.
+ * Payment flow — docs/TECHNICAL.md "Payment flow" step 5:
+ * 5. Build transaction: combine instructions in the order below and compile a v0 transaction.
  *
- * Talimat sırası (docs/TECHNICAL.md — DO NOT REORDER):
- * | Sıra | Talimat                                              | Kaynak   |
- * |------|------------------------------------------------------|----------|
- * | 1    | Compute unit limit                                   | Jupiter / App default |
- * | 2    | Compute unit fiyatı                                  | Jupiter  |
- * | 3    | Setup                                                | Jupiter  |
- * | 4    | Swap                                                 | Jupiter  |
- * | 5    | Alıcının USDC hesabını oluştur (idempotent)          | Uygulama |
- * | 6    | Alıcıya tam tutarda USDC `transferChecked` + `reference` | Uygulama |
- * | 7    | Cleanup                                              | Jupiter  |
- * | 8    | `otherInstructions`, `tipInstruction` (varsa)        | Jupiter  |
+ * Instruction order (docs/TECHNICAL.md — DO NOT REORDER):
+ * | Order | Instruction                                         | Source                |
+ * |-------|-----------------------------------------------------|-----------------------|
+ * | 1     | Compute unit limit                                  | Jupiter / App default |
+ * | 2     | Compute unit price                                  | Jupiter               |
+ * | 3     | Setup                                               | Jupiter               |
+ * | 4     | Swap                                                | Jupiter               |
+ * | 5     | Create recipient's USDC account (idempotent)        | App                   |
+ * | 6     | Exact-amount USDC `transferChecked` + `reference`   | App                   |
+ * | 7     | Cleanup                                             | Jupiter               |
+ * | 8     | `otherInstructions`, `tipInstruction` (if present)  | Jupiter               |
  */
 export async function buildAtomicPayTx(params: BuildAtomicPayTxParams): Promise<CompiledAtomicPayTx> {
   const parts = await validateAndExtractSwapParts(params)
@@ -942,8 +942,8 @@ async function shrinkWithBuilder(
 }
 
 /**
- * Payment flow — docs/TECHNICAL.md "Ödeme akışı" step 6:
- * 6. Boyut kontrolü: 1232 baytı aşarsa `maxAccounts` 64 → 40 → 30 → 20 düşürülür.
+ * Payment flow — docs/TECHNICAL.md "Payment flow" step 6:
+ * 6. Size check: if it exceeds 1232 bytes, reduce `maxAccounts` 64 → 40 → 30 → 20.
  *
  * Walks `MAX_ACCOUNTS_LADDER` on real serialized wire sizes (and recovers when Kit throws
  * an oversized/too-many-accounts compile error), spacing re-quotes to respect Jupiter's rate limit.
@@ -961,8 +961,8 @@ export async function shrinkSwapOnlyIfTooLarge(params: ShrinkIfTooLargeParams): 
 }
 
 /**
- * Payment flow — docs/TECHNICAL.md "Ödeme akışı" step 7:
- * 7. İmza: Tek MWA imzası. Onayda beklenirse teklif tazelenir.
+ * Payment flow — docs/TECHNICAL.md "Payment flow" step 7:
+ * 7. Sign: single MWA signature. Refresh the quote if the user waits on confirmation.
  */
 export async function refreshQuoteBeforeSign(params: RefreshQuoteParams): Promise<TokenPaymentQuote> {
   const maxAgeMs = params.maxAgeMs ?? 15_000
@@ -1028,8 +1028,8 @@ function parseSignatureStatusEntry(response: unknown): SignatureStatusEntry | nu
 }
 
 /**
- * Payment flow — docs/TECHNICAL.md "Ödeme akışı" step 8:
- * 8. Gönder: Onaydan sonra "Ödendi", Solscan linki ve artan USDC ("üstü") gösterilir.
+ * Payment flow — docs/TECHNICAL.md "Payment flow" step 8:
+ * 8. Send: after confirmation, show "Paid", Solscan link, and leftover USDC (change).
  *
  * SAFETY GUARD:
  * - When `simulateOnly` (default `true`) is enabled, ONLY calls `simulateTransaction`

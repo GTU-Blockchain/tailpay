@@ -153,10 +153,10 @@ export function preselectCandidates(
     .slice(0, max)
 }
 
-/** Net cost above the payment amount (%) that turns the label yellow. `[Açık]`: tune with mainnet data. */
+/** Net cost above the payment amount (%) that turns the label yellow. `[Open]`: tune with mainnet data. */
 export const COST_OVERHEAD_YELLOW_PCT = 3
 
-/** Net cost above the payment amount (%) that turns the label red. `[Açık]`: tune with mainnet data. */
+/** Net cost above the payment amount (%) that turns the label red. `[Open]`: tune with mainnet data. */
 export const COST_OVERHEAD_RED_PCT = 10
 
 /** Divergence threshold (25%) between CoinGecko price and Jupiter's implied price. */
@@ -185,7 +185,7 @@ export function formatSignedPct(pct: number | null | undefined): string {
 /**
  * Pool liquidity (CoinGecko total reserve) at or above which a coin counts as easy to swap: green.
  * Measured on mainnet in Dec 2026, coins like BONK and POPCAT sit at $1–5M, so a higher bar
- * labelled well-traded coins "Medium risk". `[Açık]`: tune with more mainnet data.
+ * labelled well-traded coins "Medium risk". `[Open]`: tune with more mainnet data.
  */
 export const DEEP_LIQUIDITY_USD = 1_000_000
 
@@ -259,7 +259,7 @@ function estimateCostFromLiquidity(targetAmountUsd: number, liquidityUsd: number
 
 /**
  * Ranks wallet tokens by payment cost + factual holding-risk signals (docs/TECHNICAL.md
- * "Değerlendirme motoru").
+ * "Evaluation engine").
  *
  * Payment cost:
  * - Quoted tokens (`jupiterCostByMint`): real Jupiter `/build` quote × CoinGecko price, net of the

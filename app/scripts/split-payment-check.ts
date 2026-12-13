@@ -1,5 +1,5 @@
 /**
- * Read-only mainnet check of the split payment (docs/TECHNICAL.md "Bölünmüş ödeme").
+ * Read-only mainnet check of the split payment (docs/TECHNICAL.md "Split payment").
  *
  * For pairs of real coins: gets live Jupiter quotes and reports the size of both transactions
  * (Tx 1: first swap, Tx 2: second swap + exact USDC payment).

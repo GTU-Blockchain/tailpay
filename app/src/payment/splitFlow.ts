@@ -1,5 +1,5 @@
 /**
- * Pays one request with two or three coins (docs/TECHNICAL.md "Bölünmüş ödeme").
+ * Pays one request with two or three coins (docs/TECHNICAL.md "Split payment").
  *
  * - Every coin but the last: a swap to USDC, into the payer's own account.
  * - The last coin: its swap AND the full payment to the recipient, atomically.

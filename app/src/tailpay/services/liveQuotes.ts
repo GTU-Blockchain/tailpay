@@ -3,7 +3,7 @@
  * fresh wallet data → top candidates → Jupiter `/build` quotes → `rankTokens`. Paying from the wallet's
  * USDC when it has enough; when no single coin can pay, the USDC plus one coin (`fetchUsdcTopUpQuote`),
  * else two or three coins (`fetchSplitQuote`).
- * See docs/TECHNICAL.md "Ödeme maliyeti hesabı".
+ * See docs/TECHNICAL.md "Payment cost calculation".
  */
 import type { ProxyClient } from '@/src/api/proxyClient'
 import { USDC_MINT } from '@/src/engine/constants'

@@ -1,5 +1,5 @@
 /**
- * Token evaluation engine types (docs/TECHNICAL.md "Değerlendirme motoru").
+ * Token evaluation engine types (docs/TECHNICAL.md "Evaluation engine").
  */
 
 export type RiskLabel = 'green' | 'yellow' | 'red'
