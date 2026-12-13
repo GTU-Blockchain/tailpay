@@ -23,12 +23,18 @@ import {
 } from '../components/Layout'
 import { SlotHousing, SlotUpperLip } from '../components/Slot'
 import { Txt } from '../components/Txt'
-import type { CoinId } from '../data/coins'
 import { CONFIG } from '../data/mock'
 import { formatBalance, formatFixed, formatUsd, formatUsdc, splitDecimalParts } from '../lib/format'
 import { useBackToHome } from '../lib/useBackToHome'
 import type { ScreenProps } from '../navigation/types'
-import { failureText, liveCapUsdc, splitSpentText } from '../services/livePayment'
+import {
+  failedResultCards,
+  failureText,
+  liveCapUsdc,
+  practiceResultCards,
+  splitSpentText,
+  type ResultCardItem,
+} from '../services/livePayment'
 import { solscanTxUrl, spentText } from '../services/payments'
 import { LIVE_WALLET } from '../services/useLiveWallet'
 import { coinOf, useAppState } from '../state/AppState'
@@ -42,24 +48,49 @@ function useHeroParts() {
   return { request, parts: splitDecimalParts(request.amount) }
 }
 
-/** A static card resting under the slot (Failed / Practice result). */
-function RestingCard({ coinId, subline }: { coinId: CoinId; subline: string }) {
+/** Static card(s) for Failed and Practice result: slot for a single coin, compact stack for a split. */
+function RestingCards({ items }: { items: ResultCardItem[] }) {
   const { state } = useAppState()
-  const def = coinOf(state, coinId)
-  return (
-    <View style={{ marginTop: 22 }}>
-      <SlotHousing />
-      <View style={styles.runway}>
-        <CoinCard
-          coinId={coinId}
-          height={196}
-          name={def.name}
-          fiat={formatUsd(state.usds[coinId] ?? 0)}
-          figure={formatBalance(def, state.balances[coinId] ?? 0)}
-          subline={subline}
-        />
+  if (items.length === 1) {
+    const [{ coinId, subline }] = items
+    const def = coinOf(state, coinId)
+    return (
+      <View style={{ marginTop: 22 }}>
+        <SlotHousing />
+        <View style={styles.runway}>
+          <CoinCard
+            coinId={coinId}
+            height={196}
+            name={def.name}
+            fiat={formatUsd(state.usds[coinId] ?? 0)}
+            figure={formatBalance(def, state.balances[coinId] ?? 0)}
+            subline={subline}
+          />
+        </View>
+        <SlotUpperLip />
       </View>
-      <SlotUpperLip />
+    )
+  }
+  const height = items.length > 2 ? 104 : 116
+  return (
+    <View style={styles.splitCards} testID="result-split-cards">
+      {items.map(({ coinId, subline }) => {
+        const def = coinOf(state, coinId)
+        return (
+          <CoinCard
+            key={coinId}
+            coinId={coinId}
+            height={height}
+            name={def.name}
+            fiat={formatUsd(state.usds[coinId] ?? 0)}
+            figure={formatBalance(def, state.balances[coinId] ?? 0)}
+            figureSize={24}
+            subline={subline}
+            art={height < 110 ? { size: 72, right: -12, bottom: -18 } : { size: 96, right: -18, bottom: -22 }}
+            padding={{ top: 12, h: 16, bottom: 12 }}
+          />
+        )
+      })}
     </View>
   )
 }
@@ -141,13 +172,7 @@ export function FailedScreen({ navigation }: ScreenProps<'Failed'>) {
       <Hero label={request.label} tone="strong" sub={request.recipientShort} subFull={request.recipient}>
         <HeroAmount whole={parts.whole} cents={parts.cents} unit="USDC" />
       </Hero>
-      {selected ? (
-        <RestingCard
-          // A split that stopped halfway swapped only its first coin(s); show the first.
-          coinId={keptUsdc && selected.split ? selected.split[0].coinId : selected.coinId}
-          subline={keptUsdc ? 'Swapped to USDC' : 'Balance unchanged'}
-        />
-      ) : null}
+      {selected ? <RestingCards items={failedResultCards(selected, result)} /> : null}
       <View style={{ paddingTop: 4, paddingHorizontal: 20 }}>
         <SectionTitle>Payment didn{'’'}t go through</SectionTitle>
         <BodyCopy>
@@ -288,7 +313,7 @@ export function PracticeResultScreen({ navigation }: ScreenProps<'PracticeResult
       <Hero label="Practice payment worked" tone="strong">
         <HeroAmount whole={parts.whole} cents={parts.cents} unit="USDC" />
       </Hero>
-      {selected ? <RestingCard coinId={selected.coinId} subline="Balance unchanged" /> : null}
+      {selected ? <RestingCards items={practiceResultCards(selected)} /> : null}
       <Txt size={16} weight={600} lh={1.3} style={{ paddingTop: 4, paddingHorizontal: 20 }}>
         Nothing was sent.
       </Txt>
@@ -326,6 +351,7 @@ export function PracticeResultScreen({ navigation }: ScreenProps<'PracticeResult
 
 const styles = StyleSheet.create({
   runway: { marginTop: -6, overflow: 'hidden', paddingTop: 24, paddingHorizontal: 20, paddingBottom: 18, zIndex: 8 },
+  splitCards: { marginTop: 22, paddingHorizontal: 20, marginBottom: 14, gap: 12 },
   nocoinList: { marginTop: 22, paddingTop: 14, borderTopWidth: 1, gap: 4 },
   unknownPanel: {
     marginTop: 24,

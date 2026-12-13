@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   assessMarketRisk,
   DEEP_LIQUIDITY_USD,
+  formatSignedPct,
   formatUsdAmount,
   getLiveTokenMetadata,
   MODERATE_LIQUIDITY_USD,
@@ -265,5 +266,38 @@ describe('liquidity labels', () => {
     ])
     expect(assessMarketRisk(market(310_000)).reasons[0]).toBe('Low liquidity ($310k)')
     expect([formatUsdAmount(950), formatUsdAmount(12_400_000)]).toEqual(['$950', '$12.4M'])
+  })
+
+  it('handles compact USD boundaries, billions, and invalid inputs', () => {
+    expect(formatUsdAmount(0)).toBe('$0')
+    expect(formatUsdAmount(-0)).toBe('$0')
+    expect(formatUsdAmount(999.49)).toBe('$999')
+    expect(formatUsdAmount(999.5)).toBe('$1k')
+    expect(formatUsdAmount(1_000)).toBe('$1k')
+    expect(formatUsdAmount(999_499)).toBe('$999k')
+    expect(formatUsdAmount(999_500)).toBe('$1.0M')
+    expect(formatUsdAmount(999_999)).toBe('$1.0M')
+    expect(formatUsdAmount(999_949_999)).toBe('$999.9M')
+    expect(formatUsdAmount(999_950_000)).toBe('$1.0B')
+    expect(formatUsdAmount(1_000_000_000)).toBe('$1.0B')
+    expect(formatUsdAmount(2_400_000_000)).toBe('$2.4B')
+    expect(formatUsdAmount(-5_000)).toBe('—')
+    expect(formatUsdAmount(Number.NaN)).toBe('—')
+    expect(formatUsdAmount(Number.POSITIVE_INFINITY)).toBe('—')
+    expect(formatUsdAmount(Number.NEGATIVE_INFINITY)).toBe('—')
+  })
+
+  it('normalizes signed percentages that round to zero and guards non-finite values', () => {
+    expect(formatSignedPct(-0.04)).toBe('0.0%')
+    expect(formatSignedPct(-0.049)).toBe('0.0%')
+    expect(formatSignedPct(0.04)).toBe('0.0%')
+    expect(formatSignedPct(0)).toBe('0.0%')
+    expect(formatSignedPct(-0)).toBe('0.0%')
+    expect(formatSignedPct(-0.05)).toBe('-0.1%')
+    expect(formatSignedPct(0.05)).toBe('+0.1%')
+    expect(formatSignedPct(4.2)).toBe('+4.2%')
+    expect(formatSignedPct(-1.84)).toBe('-1.8%')
+    expect(formatSignedPct(Number.NaN)).toBe('—')
+    expect(formatSignedPct(Number.POSITIVE_INFINITY)).toBe('—')
   })
 })

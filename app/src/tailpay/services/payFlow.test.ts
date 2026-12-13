@@ -277,6 +277,29 @@ describe('app state: payments', () => {
     expect(typeof s.activity[0].at).toBe('number')
   })
 
+  it('never produces NaN when a paid coin or USDC is missing from balances', () => {
+    const quote = base.quotes.find((q) => q.coinId === 'bonk')!
+    const balances = { ...base.balances }
+    const usds = { ...base.usds }
+    delete balances[quote.coinId]
+    delete usds[quote.coinId]
+    delete balances.usdc
+    delete usds.usdc
+
+    const after = reducer({ ...base, balances, usds }, { type: 'completePayment', quote })
+    expect(Number.isNaN(after.balances[quote.coinId])).toBe(false)
+    expect(Number.isNaN(after.usds[quote.coinId])).toBe(false)
+    expect(after.lastReceipt).toMatchObject({ fromBalance: 0, fromUsd: 0, toBalance: 0, toUsd: 0 })
+    expect(after.pendingHomeRoll).toMatchObject({
+      fromBalance: 0,
+      fromUsd: 0,
+      fromUsdc: 0,
+      toBalance: 0,
+      toUsd: 0,
+    })
+    expect(Number.isFinite(after.pendingHomeRoll!.toUsdc!)).toBe(true)
+  })
+
   it('restores activity only for the connected wallet', () => {
     const live = { ...base, walletAddress: SHOP, activity: [] }
     const stored = [item('p1', Date.now())]

@@ -61,6 +61,14 @@ describe('validateTransfer', () => {
     )
     expect(validateTransfer(tx('0', '4900000', { mint: BONK }), EXPECTED, 'sig').status).toBe('mismatch')
   })
+
+  it('rejects a zero or negative expected amount explicitly', () => {
+    expect(() => validateTransfer(tx('0', '4900000'), { ...EXPECTED, amount: '0' }, 'sig')).toThrow(/greater than 0/)
+    expect(() => validateTransfer(tx('0', '0'), { ...EXPECTED, amount: '0.00' }, 'sig')).toThrow(/greater than 0/)
+    expect(() => validateTransfer(tx('0', '4900000'), { ...EXPECTED, amount: '-1' }, 'sig')).toThrow(
+      /Invalid payment amount/,
+    )
+  })
 })
 
 describe('findReference', () => {
@@ -84,5 +92,11 @@ describe('findReference', () => {
   it('reports a short payment when nothing pays in full', async () => {
     const c = client([{ err: null, signature: 'short' }], { short: tx('0', '1000000') })
     expect(await findReference(c, EXPECTED)).toMatchObject({ receivedUsdc: '1.00', status: 'mismatch' })
+  })
+
+  it('rejects a zero expected amount before making any RPC call', async () => {
+    const c = client([], {})
+    await expect(findReference(c, { ...EXPECTED, amount: '0' })).rejects.toThrow(/greater than 0/)
+    expect(c.calls).toEqual([])
   })
 })

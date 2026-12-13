@@ -16,6 +16,7 @@ import { assertWithinLiveUsdcCap, resolveMaxLiveUsdcCap } from '@/src/payment/pa
 import { executeSplitPayment } from '@/src/payment/splitFlow'
 import { executeUsdcPayment } from '@/src/payment/usdcFlow'
 import { TwoTxFallbackRequiredError, type PaymentExecutionResult, type TokenPaymentQuote } from '@/src/payment/types'
+import type { CoinId } from '../data/coins'
 import { formatBalance, formatUsdc, type BalanceFormat } from '../lib/format'
 import type { PaymentRequest } from '../lib/solanaPay'
 import type { Quote, SendPhase, SplitQuoteLeg } from './payments'
@@ -153,6 +154,36 @@ function parseUi(value: string | null | undefined): number | null {
   if (value == null) return null
   const n = Number(value)
   return Number.isFinite(n) ? n : null
+}
+
+export interface ResultCardItem {
+  coinId: CoinId
+  subline: string
+}
+
+/** Coins and status lines shown on the Failed screen: every coin of a split, marking only legs that swapped. */
+export function failedResultCards(quote: Quote, result: PaymentExecutionResult | null): ResultCardItem[] {
+  const keptUsdc = Boolean(result?.twoTxFallback?.userKeepsUsdc)
+  if (!quote.split) {
+    return [{ coinId: quote.coinId, subline: keptUsdc ? 'Swapped to USDC' : 'Balance unchanged' }]
+  }
+  const swappedMints = new Set(
+    keptUsdc
+      ? result?.split?.legs.length
+        ? result.split.legs.map((leg) => leg.mint)
+        : [quote.split[0].token.mint]
+      : [],
+  )
+  return quote.split.map((leg) => ({
+    coinId: leg.coinId,
+    subline: swappedMints.has(leg.token.mint) ? 'Swapped to USDC' : 'Balance unchanged',
+  }))
+}
+
+/** Coins shown on the Practice result screen: every coin of a split, never spent. */
+export function practiceResultCards(quote: Quote): ResultCardItem[] {
+  const coinIds = quote.split ? quote.split.map((leg) => leg.coinId) : [quote.coinId]
+  return coinIds.map((coinId) => ({ coinId, subline: 'Balance unchanged' }))
 }
 
 /**

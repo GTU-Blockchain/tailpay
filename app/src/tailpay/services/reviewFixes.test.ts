@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatUsdc, splitDecimalParts } from '../lib/format'
+import { formatUsdc, heroAmountLabel, shouldStackUsdc, splitDecimalParts, splitUsdParts } from '../lib/format'
 import { noCoinRows } from '../state/noCoin'
 import { initialState, reducer, type AppState } from '../state/AppState'
 import { parsePayLink } from './payRequest'
@@ -21,6 +21,38 @@ describe('USDC amounts', () => {
   it('keeps a small amount from the QR through parsing', () => {
     const res = parsePayLink(`solana:${SHOP}?amount=0.004&spl-token=${USDC}`, true)
     expect(res.ok && formatUsdc(res.request.amount)).toBe('0.004 USDC')
+  })
+
+  it('always shows 2 rounded decimals for dollar totals, even mid-roll', () => {
+    expect(splitUsdParts(133.412345)).toEqual({ whole: '133', cents: '41' })
+    expect(splitUsdParts(133.416)).toEqual({ whole: '133', cents: '42' })
+    expect(splitUsdParts(99.996)).toEqual({ whole: '100', cents: '00' })
+    expect(splitUsdParts(12345.6)).toEqual({ whole: '12,345', cents: '60' })
+    expect(splitUsdParts(0)).toEqual({ whole: '0', cents: '00' })
+    expect(splitUsdParts(-5)).toEqual({ whole: '0', cents: '00' })
+    expect(splitUsdParts(Number.NaN)).toEqual({ whole: '0', cents: '00' })
+    expect(splitUsdParts(Number.POSITIVE_INFINITY)).toEqual({ whole: '0', cents: '00' })
+  })
+})
+
+describe('Request hero layout and accessibility', () => {
+  it('stacks the USDC equivalent before it can truncate on 360 dp phones', () => {
+    // 360 dp viewport with 20 dp horizontal padding on each side => 320 dp row width.
+    expect(shouldStackUsdc('999', '= 999.99 USDC', 320)).toBe(true)
+    expect(shouldStackUsdc('99', '= 99.99 USDC', 320)).toBe(true)
+    expect(shouldStackUsdc('1,000', '= 1,000.00 USDC', 320)).toBe(true)
+    expect(shouldStackUsdc('9', '= 9.99 USDC', 320)).toBe(false)
+    expect(shouldStackUsdc('0', '= 0.00 USDC', 320)).toBe(false)
+    // Larger Android font scale also moves the trailing text below.
+    expect(shouldStackUsdc('9', '= 9.99 USDC', 320, 1.3)).toBe(true)
+  })
+
+  it('includes inline trailing text in the HeroAmount accessibility label', () => {
+    expect(heroAmountLabel({ whole: '250', cents: '00', unit: 'TRY', trailingLabel: '= 5.88 USDC' })).toBe(
+      '250.00 TRY, = 5.88 USDC',
+    )
+    expect(heroAmountLabel({ whole: '999', cents: '99', unit: 'USD' })).toBe('999.99 USD')
+    expect(heroAmountLabel({ prefix: '$', whole: '133', cents: '41' })).toBe('$133.41')
   })
 })
 

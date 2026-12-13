@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { ProxyClient } from '@/src/api/proxyClient'
 import { USDC_MAINNET_MINT } from '@/src/solanaPay/types'
 import { initialState, reducer } from '../state/AppState'
-import { buildRequestUrl, fetchLiveRate } from './liveRequest'
+import { buildRequestUrl, fetchLiveRate, requestAmountMountState } from './liveRequest'
 import { parsePayLink } from './payRequest'
 
 const ME = 'GkwFnmMDvn3HGMpJpWBg8tgJxr3NxNvg3AXxvXVPbRGJ'
@@ -46,5 +46,13 @@ describe('receivePayment', () => {
     const once = reducer(initialState, action)
     expect(once.activity[0]).toMatchObject({ signature: 'in1', type: 'received', timeShort: 'Just now' })
     expect(reducer(once, action)).toBe(once)
+  })
+})
+
+describe('requestAmountMountState', () => {
+  it('resets a fresh request to 0, but keeps the typed amount on RateUnavailable retry', () => {
+    expect(requestAmountMountState(undefined)).toEqual({ pristine: true, resetInput: true })
+    expect(requestAmountMountState(false)).toEqual({ pristine: true, resetInput: true })
+    expect(requestAmountMountState(true)).toEqual({ pristine: false, resetInput: false })
   })
 })

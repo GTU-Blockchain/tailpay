@@ -1,7 +1,7 @@
 import React, { useState, type ReactNode } from 'react'
 import { Pressable, ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { heroLengthClass, type LengthClass } from '../lib/format'
+import { heroAmountLabel, heroLengthClass, type LengthClass } from '../lib/format'
 import { useTheme } from '../theme/ThemeProvider'
 import { Txt } from './Txt'
 
@@ -190,6 +190,7 @@ export function HeroAmount({
   prefix,
   sign,
   trailing,
+  trailingLabel,
 }: {
   whole: string
   cents: string
@@ -198,10 +199,12 @@ export function HeroAmount({
   sign?: string
   /** Shown on the right, on the same line as the amount (e.g. "= 4.90 USDC"). */
   trailing?: ReactNode
+  /** Spoken after the amount by screen readers when `trailing` is shown inline. */
+  trailingLabel?: string
 }) {
   const t = useTheme()
   const s = AMOUNT_SIZES[heroLengthClass(whole, Boolean(unit))]
-  const label = (prefix ?? '') + (sign ?? '') + whole + '.' + cents + (unit ? ' ' + unit : '')
+  const label = heroAmountLabel({ whole, cents, unit, prefix, sign, trailingLabel })
   return (
     <View accessible accessibilityLabel={label} style={[styles.amount, { paddingTop: s.padTop }]}>
       {prefix ? (

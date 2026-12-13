@@ -53,6 +53,13 @@ export function splitDecimalParts(val: number): { whole: string; cents: string }
   return usdcParts(val)
 }
 
+/** Dollar totals always show 2 rounded decimals (e.g. during a balance roll). */
+export function splitUsdParts(val: number): { whole: string; cents: string } {
+  const n = Number.isFinite(val) ? Math.max(0, val) : 0
+  const [w, c] = n.toFixed(2).split('.')
+  return { whole: groupInt(Number(w)), cents: c }
+}
+
 export type LengthClass = '' | 'long' | 'xlong'
 
 export function heroLengthClass(wholeStr: string, hasUnit: boolean): LengthClass {
@@ -60,6 +67,38 @@ export function heroLengthClass(wholeStr: string, hasUnit: boolean): LengthClass
   if (wLen >= 8 || (wLen >= 7 && hasUnit)) return 'xlong'
   if (wLen >= 5 || (wLen >= 4 && hasUnit)) return 'long'
   return ''
+}
+
+/** Accessible label for `HeroAmount`, including any inline trailing text (e.g. "= 4.90 USDC"). */
+export function heroAmountLabel(parts: {
+  whole: string
+  cents: string
+  unit?: string
+  prefix?: string
+  sign?: string
+  trailingLabel?: string
+}): string {
+  const base =
+    (parts.prefix ?? '') + (parts.sign ?? '') + parts.whole + '.' + parts.cents + (parts.unit ? ' ' + parts.unit : '')
+  return parts.trailingLabel ? `${base}, ${parts.trailingLabel}` : base
+}
+
+/**
+ * Moves the Request screen's "= X USDC" line below the hero amount before it can truncate on narrow
+ * screens (e.g. 360 dp phones), accounting for the hero's size class and Android font scaling.
+ */
+export function shouldStackUsdc(dispWhole: string, usdcText: string, rowWidth = 320, fontScale = 1): boolean {
+  const cls = heroLengthClass(dispWhole, true)
+  const wholeSize = cls === 'xlong' ? 44 : cls === 'long' ? 56 : 74
+  // Fixed width of ".00 CUR" (dot + 2 cents digits + unit gap + 3-letter currency code) for each size class.
+  const baseFixed = cls === 'xlong' ? 86 : cls === 'long' ? 102 : 126
+  let wholeW = 0
+  for (const ch of dispWhole) {
+    wholeW += ch === ',' ? wholeSize * 0.32 : wholeSize * 0.65
+  }
+  const trailingW = usdcText.length * 10.5
+  const needed = (wholeW + baseFixed + trailingW) * Math.max(1, fontScale) + 12
+  return needed > rowWidth
 }
 
 export function figureLengthClass(textLen: number): LengthClass {

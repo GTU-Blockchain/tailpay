@@ -171,8 +171,12 @@ export function formatTokenAmount(amount: number): string {
   return amount.toPrecision(3)
 }
 
-function formatSignedPct(pct: number): string {
-  return `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`
+/** "+4.2%", "-1.8%", "0.0%". Values that round to zero never show a minus sign. */
+export function formatSignedPct(pct: number | null | undefined): string {
+  if (pct == null || !Number.isFinite(pct)) return '—'
+  const fixed = pct.toFixed(1)
+  if (Number(fixed) === 0) return '0.0%'
+  return `${pct > 0 ? '+' : ''}${fixed}%`
 }
 
 /**
@@ -185,11 +189,13 @@ export const DEEP_LIQUIDITY_USD = 1_000_000
 /** Below this, a coin is hard to swap: red. Between the two: yellow. */
 export const MODERATE_LIQUIDITY_USD = 500_000
 
-/** "$4.1M", "$310k" or "$950": short enough for a reason line. */
-export function formatUsdAmount(usd: number): string {
-  if (usd >= 1_000_000) return `$${(usd / 1_000_000).toFixed(1)}M`
-  if (usd >= 1_000) return `$${Math.round(usd / 1_000)}k`
-  return `$${Math.round(usd)}`
+/** "$1.2B", "$4.1M", "$310k" or "$950": short enough for a reason line. */
+export function formatUsdAmount(usd: number, kSuffix: 'k' | 'K' = 'k'): string {
+  if (!Number.isFinite(usd) || usd < 0) return '—'
+  if (usd >= 999_950_000) return `$${(usd / 1_000_000_000).toFixed(1)}B`
+  if (usd >= 999_500) return `$${(usd / 1_000_000).toFixed(1)}M`
+  if (usd >= 999.5) return `$${Math.round(usd / 1_000)}${kSuffix}`
+  return `$${Math.round(usd) || 0}`
 }
 
 /** Factual holding-risk signals from CoinGecko market data (liquidity, volume, 24h move, listing). */

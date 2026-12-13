@@ -1,6 +1,6 @@
 /** Request payment flow: amount keypad, QR code, received, and rate error. */
 import React, { useEffect, useState } from 'react'
-import { Linking, Pressable, Share, StyleSheet, View } from 'react-native'
+import { Linking, Pressable, Share, StyleSheet, useWindowDimensions, View } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
 import { proxyClient } from '@/src/api/proxyClient'
 import {
@@ -31,10 +31,16 @@ import { QrCode } from '../components/QrCode'
 import { Txt } from '../components/Txt'
 import { useToast } from '../components/Toast'
 import { RATES, type FiatCode } from '../data/mock'
-import { formatFixed, formatUsd, shortAddress, splitDecimalParts } from '../lib/format'
+import { formatFixed, formatUsd, shortAddress, shouldStackUsdc, splitDecimalParts } from '../lib/format'
 import { buildSolanaPayUrl } from '../lib/solanaPay'
 import type { ScreenProps } from '../navigation/types'
-import { buildRequestUrl, fetchLiveRate, useRequestWatch, type Rate } from '../services/liveRequest'
+import {
+  buildRequestUrl,
+  fetchLiveRate,
+  requestAmountMountState,
+  useRequestWatch,
+  type Rate,
+} from '../services/liveRequest'
 import { fetchRate, solscanTxUrl } from '../services/payments'
 import { LIVE_WALLET } from '../services/useLiveWallet'
 import { requestUsdc, useAppState } from '../state/AppState'
@@ -74,10 +80,12 @@ function useRate(currency: FiatCode, onError: () => void, enabled = true): Rate 
 
 /* ---------- Amount ---------- */
 
-export function RequestAmountScreen({ navigation }: ScreenProps<'RequestAmount'>) {
+export function RequestAmountScreen({ navigation, route }: ScreenProps<'RequestAmount'>) {
   const t = useTheme()
+  const { width, fontScale } = useWindowDimensions()
   const { state, dispatch } = useAppState()
-  const [pristine, setPristine] = useState(true)
+  const mount = requestAmountMountState(route.params?.keepAmount)
+  const [pristine, setPristine] = useState(mount.pristine)
   const cur = state.fiatCurrency
   const input = state.fiatInput
   const rate = useRate(cur, () => navigation.replace('RateUnavailable'))
@@ -88,12 +96,12 @@ export function RequestAmountScreen({ navigation }: ScreenProps<'RequestAmount'>
   const usdc = rate ? requestUsdc(input, rate.perUsdc) : 0
   const usdcText = rate ? `= ${formatFixed(usdc, 2)} USDC` : '= … USDC'
   // When the amount and its USDC value no longer fit on one line, the USDC value moves under it.
-  const usdcBelow = dispWhole.length + usdcText.length >= 19
+  const usdcBelow = shouldStackUsdc(dispWhole, usdcText, width - 40, fontScale)
 
-  // Every request starts from 0: the seller types the amount.
+  // Every fresh request starts from 0; retrying from RateUnavailable keeps what the seller typed.
   useEffect(() => {
-    dispatch({ type: 'setFiat', input: '0' })
-  }, [dispatch])
+    if (mount.resetInput) dispatch({ type: 'setFiat', input: '0' })
+  }, [dispatch, mount.resetInput])
 
   const press = (key: string) => {
     dispatch({ type: 'setFiat', input: applyKey(input, key, pristine) })
@@ -118,6 +126,7 @@ export function RequestAmountScreen({ navigation }: ScreenProps<'RequestAmount'>
               </Txt>
             )
           }
+          trailingLabel={usdcBelow ? undefined : usdcText}
         />
         {usdcBelow ? (
           <Txt size={14} weight={600} muted numberOfLines={1} style={styles.usdcBelow}>
@@ -343,7 +352,7 @@ export function RateUnavailableScreen({ navigation }: ScreenProps<'RateUnavailab
   // The typed amount is kept: a retry only reloads the rate.
   const retry = (currency: FiatCode) => {
     dispatch({ type: 'setFiat', currency })
-    navigation.replace('RequestAmount')
+    navigation.replace('RequestAmount', { keepAmount: true })
   }
   return (
     <Screen scroll>

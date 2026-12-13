@@ -25,7 +25,8 @@ export type RootStackParamList = {
   Unknown: undefined
   OverLimit: undefined
   PracticeResult: undefined
-  RequestAmount: undefined
+  /** `keepAmount`: set when retrying from RateUnavailable so the typed amount is not wiped. */
+  RequestAmount: { keepAmount?: boolean } | undefined
   /** `usdc`: the amount fixed on the Amount screen, so the code asks for exactly what was shown. */
   RequestCode: { usdc?: number } | undefined
   RequestReceived: { usdc: number; from: string; signature?: string }

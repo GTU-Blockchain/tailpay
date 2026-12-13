@@ -6,7 +6,7 @@
 import type { ProxyClient } from '@/src/api/proxyClient'
 import { extractActualBalanceDeltasFromTransaction, formatBaseUnitsDecimal } from '@/src/payment/balanceMath'
 import { USDC_DECIMALS } from '@/src/payment/types'
-import { parseDecimalToBaseUnits } from '@/src/payment/validation'
+import { assertValidTransferAmount, parseDecimalToBaseUnits } from '@/src/payment/validation'
 import { USDC_MAINNET_MINT } from '@/src/solanaPay/types'
 
 export interface ExpectedTransfer {
@@ -60,6 +60,7 @@ export function validateTransfer(
   const meta = (tx as { meta?: { err?: unknown } } | null)?.meta
   const mint = expected.splToken ?? USDC_MAINNET_MINT
   const wanted = parseDecimalToBaseUnits(expected.amount, USDC_DECIMALS)
+  assertValidTransferAmount(wanted)
   if (!meta || meta.err) return { status: 'mismatch', signature, receivedUsdc: '0.00' }
 
   const { actualChangeBaseUnits } = extractActualBalanceDeltasFromTransaction({
@@ -85,6 +86,7 @@ export function validateTransfer(
  * request. One RPC call while nothing has arrived; never cached (CLAUDE.md).
  */
 export async function findReference(client: ProxyClient, expected: ExpectedTransfer): Promise<ReferenceCheck> {
+  assertValidTransferAmount(parseDecimalToBaseUnits(expected.amount, USDC_DECIMALS))
   const sigs = await client.rpc<SignatureInfo[] | null>('getSignaturesForAddress', [
     expected.reference,
     { commitment: 'confirmed', limit: 10 },

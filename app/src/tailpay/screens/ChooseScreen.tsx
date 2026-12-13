@@ -192,7 +192,7 @@ export function ChooseScreen({ navigation }: ScreenProps<'Choose'>) {
         </View>
       ) : null}
 
-      <Footer centered>
+      <Footer centered style={{ paddingTop: 18 }}>
         <PrimaryButton label={'Continue with ' + selected.name} onPress={() => navigation.navigate('Confirm')} />
         <CoinGeckoCredit />
       </Footer>
@@ -213,43 +213,50 @@ function SplitChoose({
   const { request } = usePayment()
   const parts = splitDecimalParts(request.amount)
   return (
-    <Screen scroll>
+    <Screen>
       <TopBar>
         <BackButton onPress={() => navigation.goBack()} />
       </TopBar>
-      <Hero label={request.label + ' gets'}>
-        <HeroAmount whole={parts.whole} cents={parts.cents} unit="USDC" />
-      </Hero>
-      <View style={styles.split} testID="choose-split">
-        <View>
-          <Txt size={20} weight={700} ls={-0.02} lh={1.22}>
-            {quote.topUp ? `Your USDC and ${legs[1].name}` : `Pay with ${legs.length} coins`}
-          </Txt>
-          <Txt size={15} muted lh={1.45} style={{ marginTop: 4 }}>
-            {quote.topUp
-              ? `Your USDC isn’t enough on its own, and no single coin can make this payment. ${legs[1].name} pays the rest, in the same transaction.`
-              : legs.length > 2
-                ? 'No single coin or pair of coins can make this payment. These three can, at the lowest cost we found.'
-                : 'No single coin can make this payment. These two can, at the lowest cost we found.'}
-          </Txt>
+      <ScrollView
+        style={styles.splitScroll}
+        contentContainerStyle={styles.splitScrollContent}
+        showsVerticalScrollIndicator={false}
+        bounces={false}
+      >
+        <Hero label={request.label + ' gets'}>
+          <HeroAmount whole={parts.whole} cents={parts.cents} unit="USDC" />
+        </Hero>
+        <View style={styles.split} testID="choose-split">
+          <View>
+            <Txt size={20} weight={700} ls={-0.02} lh={1.22}>
+              {quote.topUp ? `Your USDC and ${legs[1].name}` : `Pay with ${legs.length} coins`}
+            </Txt>
+            <Txt size={15} muted lh={1.45} style={{ marginTop: 4 }}>
+              {quote.topUp
+                ? `Your USDC isn’t enough on its own, and no single coin can make this payment. ${legs[1].name} pays the rest, in the same transaction.`
+                : legs.length > 2
+                  ? 'No single coin or pair of coins can make this payment. These three can, at the lowest cost we found.'
+                  : 'No single coin can make this payment. These two can, at the lowest cost we found.'}
+            </Txt>
+          </View>
+          <SplitBar legs={legs} />
+          <SplitCards legs={legs} height={legs.length > 2 ? 96 : 104} />
         </View>
-        <SplitBar legs={legs} />
-        <SplitCards legs={legs} />
-      </View>
-      <View style={styles.reasons} testID="choose-reasons">
-        <View style={styles.reasonsTitle}>
-          <Txt size={16} weight={700} ls={-0.01} lh={1.3}>
-            Why these coins
-          </Txt>
+        <View style={styles.reasons} testID="choose-reasons">
+          <View style={styles.reasonsTitle}>
+            <Txt size={16} weight={700} ls={-0.01} lh={1.3}>
+              Why these coins
+            </Txt>
+          </View>
+          {/* A split's first reason repeats the line above; a top-up's first reason is new. */}
+          {quote.reasons?.slice(quote.topUp ? 0 : 1).map((reason, i) => (
+            <Txt key={i} size={15} lh={1.4}>
+              {'· ' + reason}
+            </Txt>
+          ))}
         </View>
-        {/* A split's first reason repeats the line above; a top-up's first reason is new. */}
-        {quote.reasons?.slice(quote.topUp ? 0 : 1).map((reason, i) => (
-          <Txt key={i} size={15} lh={1.4}>
-            {'· ' + reason}
-          </Txt>
-        ))}
-      </View>
-      <Footer centered style={{ paddingTop: 18 }}>
+      </ScrollView>
+      <Footer centered style={{ paddingTop: 16 }}>
         <PrimaryButton
           label={
             quote.topUp
@@ -345,7 +352,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     overflow: 'visible',
   },
-  split: { marginTop: 24, paddingHorizontal: 20, gap: 16 },
+  split: { marginTop: 16, paddingHorizontal: 20, gap: 12 },
+  splitScroll: { flex: 1 },
+  splitScrollContent: { paddingBottom: 12 },
   fanCard: { position: 'absolute', top: 8 },
   tabs: {
     marginTop: 10,

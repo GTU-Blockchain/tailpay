@@ -8,7 +8,7 @@ import { DEMO_PAY_URL } from '../data/mock'
 import { formatBalance } from '../lib/format'
 import { parseSolanaPayUrl } from '../lib/solanaPay'
 import { initialState, reducer } from '../state/AppState'
-import { failureText, settleQuote, splitSpentText } from './livePayment'
+import { failedResultCards, failureText, practiceResultCards, settleQuote, splitSpentText } from './livePayment'
 import { fetchLiveQuotes } from './liveQuotes'
 import { parsePayLink } from './payRequest'
 import { buildQuotes, spentText, type Quote } from './payments'
@@ -54,6 +54,42 @@ describe('after a split payment', () => {
     expect(after.activity[0].coinSpent).toBe(spentText(quote))
     for (const leg of quote.split!) expect(after.activity[0].coinSpent).toContain(leg.name)
     expect(after.lastReceipt?.paidAmountStr).toBe(spentText(quote))
+    expect(after.lastReceipt?.split).toEqual(
+      quote.split!.map((leg) => ({
+        coinId: leg.coinId,
+        fromBalance: before.balances[leg.coinId],
+        fromUsd: before.usds[leg.coinId],
+        toBalance: after.balances[leg.coinId],
+        toUsd: after.usds[leg.coinId],
+      })),
+    )
+  })
+
+  it('lists every coin card on PracticeResult and Failed screens for splits', () => {
+    const single = buildQuotes(demoRequest(4.5), demoBalances, COIN_DEFS)[0]
+    expect(practiceResultCards(single)).toEqual([{ coinId: single.coinId, subline: 'Balance unchanged' }])
+    expect(failedResultCards(single, null)).toEqual([{ coinId: single.coinId, subline: 'Balance unchanged' }])
+
+    const quote = splitQuote()
+    const [first, second] = quote.split!
+    expect(practiceResultCards(quote)).toEqual([
+      { coinId: first.coinId, subline: 'Balance unchanged' },
+      { coinId: second.coinId, subline: 'Balance unchanged' },
+    ])
+    // Failed before anything landed: neither coin was swapped.
+    expect(failedResultCards(quote, null)).toEqual([
+      { coinId: first.coinId, subline: 'Balance unchanged' },
+      { coinId: second.coinId, subline: 'Balance unchanged' },
+    ])
+    // Stopped halfway: only legs in result.split.legs were swapped to USDC.
+    const partial = {
+      split: { legs: [{ mint: first.token.mint, spentIsEstimated: false, spentUi: '10' }] },
+      twoTxFallback: { userKeepsUsdc: true },
+    } as unknown as PaymentExecutionResult
+    expect(failedResultCards(quote, partial)).toEqual([
+      { coinId: first.coinId, subline: 'Swapped to USDC' },
+      { coinId: second.coinId, subline: 'Balance unchanged' },
+    ])
   })
 
   it('shows what each coin really spent', () => {
