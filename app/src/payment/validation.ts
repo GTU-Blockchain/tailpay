@@ -684,6 +684,31 @@ export function convertLookupTables(raw: Record<string, string[]> | null): Addre
   return result
 }
 
+/**
+ * Returns a copy of `lookupTables` where every address in `excludedAddresses` is replaced by an
+ * empty-string sentinel at the exact same array slot.
+ *
+ * Why replace in place instead of filtering: Solana v0 `addressTableLookups` encode 0-based array
+ * indices into the on-chain lookup table. Filtering would shift every subsequent address's index
+ * and corrupt the compiled transaction on-chain. Replacing with `''` keeps every non-excluded
+ * address at its exact on-chain index while ensuring `compressTransactionMessageUsingAddressLookupTables`
+ * never matches or compresses any excluded address into an ALT.
+ */
+export function excludeAddressesFromLookupTables(
+  lookupTables: AddressesByLookupTableAddress,
+  excludedAddresses: ReadonlySet<Address>,
+): AddressesByLookupTableAddress {
+  if (excludedAddresses.size === 0) {
+    return lookupTables
+  }
+
+  const sanitized: Record<Address, Address[]> = {}
+  for (const [tableKey, addresses] of Object.entries(lookupTables)) {
+    sanitized[tableKey as Address] = addresses.map((entry) => (excludedAddresses.has(entry) ? ('' as Address) : entry))
+  }
+  return sanitized
+}
+
 export function isOversizedTransactionError(error: unknown): boolean {
   if (error instanceof TransactionTooLargeError) {
     return true

@@ -18,12 +18,14 @@ import {
   setTransactionMessageLifetimeUsingBlockhash,
 } from '@solana/kit'
 import {
+  ASSOCIATED_TOKEN_PROGRAM_ADDRESS,
   findAssociatedTokenPda,
   getCreateAssociatedTokenIdempotentInstruction,
   getTransferCheckedInstruction,
   TOKEN_PROGRAM_ADDRESS,
 } from '@solana-program/token'
 import { ProxyApiError, proxyClient } from '@/src/api/proxyClient'
+import { WSOL_MINT } from '@/src/engine/constants'
 import { extractActualBalanceDeltasFromTransaction, formatBaseUnitsDecimal } from '@/src/payment/balanceMath'
 import {
   BuildAtomicPayTxParams,
@@ -58,12 +60,14 @@ import {
   convertJupInstruction,
   convertLookupTables,
   decodeBlockhashWithMetadata,
+  excludeAddressesFromLookupTables,
   isOversizedTransactionError,
   MAX_COMPUTE_UNIT_LIMIT,
   MAX_U64,
   numberToRational,
   parseDecimalToBaseUnits,
   parseUnsignedBigInt,
+  SYSTEM_PROGRAM_ADDRESS,
   validateJupiterInstructions,
 } from '@/src/payment/validation'
 import { assertSimulationSucceeded } from '@/src/payment/verifyTx'
@@ -597,12 +601,25 @@ function compileAndEncodeV0Message(params: {
  */
 export async function buildAtomicPayTx(params: BuildAtomicPayTxParams): Promise<CompiledAtomicPayTx> {
   const parts = await validateAndExtractSwapParts(params)
-  const [createRecipientAtaIx, transferWithReferencesIx] = await buildRecipientTransferInstructions({
-    payer: parts.payer,
-    recipient: parts.recipient,
-    references: parts.references,
-    transferAmountBaseUnits: parts.transferAmountBaseUnits,
-  })
+  const usdcMint = address(USDC_MAINNET_MINT)
+  const [[payerUsdcAta], [recipientUsdcAta], [createRecipientAtaIx, transferWithReferencesIx]] = await Promise.all([
+    findAssociatedTokenPda({
+      mint: usdcMint,
+      owner: parts.payer,
+      tokenProgram: TOKEN_PROGRAM_ADDRESS,
+    }),
+    findAssociatedTokenPda({
+      mint: usdcMint,
+      owner: parts.recipient,
+      tokenProgram: TOKEN_PROGRAM_ADDRESS,
+    }),
+    buildRecipientTransferInstructions({
+      payer: parts.payer,
+      recipient: parts.recipient,
+      references: parts.references,
+      transferAmountBaseUnits: parts.transferAmountBaseUnits,
+    }),
+  ])
 
   const trailingInstructions: Instruction[] = [
     ...(parts.jupiterPriceIx ? [parts.jupiterPriceIx] : []),
@@ -616,11 +633,25 @@ export async function buildAtomicPayTx(params: BuildAtomicPayTxParams): Promise<
     ...(parts.tipInstruction ? [parts.tipInstruction] : []),
   ]
 
+  // Never allow untrusted Jupiter ALTs to supply any account used by our payment instructions.
+  const protectedStaticAddresses = new Set([
+    parts.payer,
+    payerUsdcAta,
+    parts.recipient,
+    recipientUsdcAta,
+    usdcMint,
+    TOKEN_PROGRAM_ADDRESS,
+    ASSOCIATED_TOKEN_PROGRAM_ADDRESS,
+    SYSTEM_PROGRAM_ADDRESS,
+    ...parts.references,
+  ])
+  const sanitizedLookupTables = excludeAddressesFromLookupTables(parts.lookupTables, protectedStaticAddresses)
+
   return compileAndEncodeV0Message({
     defaultComputeUnitLimit: parts.defaultComputeUnitLimit,
     lifetime: parts.lifetime,
     limitIx: parts.jupiterLimitIx,
-    lookupTables: parts.lookupTables,
+    lookupTables: sanitizedLookupTables,
     payer: parts.payer,
     quote: parts.quote,
     trailingInstructions,
@@ -634,6 +665,19 @@ export async function buildAtomicPayTx(params: BuildAtomicPayTxParams): Promise<
  */
 export async function buildSwapOnlyTx(params: BuildAtomicPayTxParams): Promise<CompiledAtomicPayTx> {
   const parts = await validateAndExtractSwapParts(params)
+  const usdcMint = address(USDC_MAINNET_MINT)
+  const [[payerUsdcAta], [payerWsolAta]] = await Promise.all([
+    findAssociatedTokenPda({
+      mint: usdcMint,
+      owner: parts.payer,
+      tokenProgram: TOKEN_PROGRAM_ADDRESS,
+    }),
+    findAssociatedTokenPda({
+      mint: address(WSOL_MINT),
+      owner: parts.payer,
+      tokenProgram: TOKEN_PROGRAM_ADDRESS,
+    }),
+  ])
 
   const trailingInstructions: Instruction[] = [
     ...(parts.jupiterPriceIx ? [parts.jupiterPriceIx] : []),
@@ -645,11 +689,22 @@ export async function buildSwapOnlyTx(params: BuildAtomicPayTxParams): Promise<C
     ...(parts.tipInstruction ? [parts.tipInstruction] : []),
   ]
 
+  const protectedStaticAddresses = new Set([
+    parts.payer,
+    payerUsdcAta,
+    payerWsolAta,
+    usdcMint,
+    TOKEN_PROGRAM_ADDRESS,
+    ASSOCIATED_TOKEN_PROGRAM_ADDRESS,
+    SYSTEM_PROGRAM_ADDRESS,
+  ])
+  const sanitizedLookupTables = excludeAddressesFromLookupTables(parts.lookupTables, protectedStaticAddresses)
+
   return compileAndEncodeV0Message({
     defaultComputeUnitLimit: parts.defaultComputeUnitLimit,
     lifetime: parts.lifetime,
     limitIx: parts.jupiterLimitIx,
-    lookupTables: parts.lookupTables,
+    lookupTables: sanitizedLookupTables,
     payer: parts.payer,
     quote: parts.quote,
     trailingInstructions,

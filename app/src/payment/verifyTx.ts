@@ -26,6 +26,7 @@ import {
   assertValidAddress,
   assertValidComputeBudgetInstruction,
   convertLookupTables,
+  SYSTEM_PROGRAM_ADDRESS,
   validateJupiterInstructions,
 } from '@/src/payment/validation'
 import { USDC_MAINNET_MINT } from '@/src/solanaPay/types'
@@ -167,6 +168,8 @@ export function isExpectedSimulateOnlyTransferInsufficientFunds(simulationResult
   return false
 }
 
+type CompiledV0Message = Extract<ReturnType<typeof compiledMessageDecoder.decode>, { version: 0 }>
+
 function decodeAndVerifyV0Header(
   tx: CompiledAtomicPayTx,
   payer: Address,
@@ -174,6 +177,7 @@ function decodeAndVerifyV0Header(
 ): {
   wireBytes: Uint8Array
   messageBytes: Uint8Array
+  compiledMsg: CompiledV0Message
   decompiled: Extract<ReturnType<typeof decompileTransactionMessage>, { version: 0 }>
 } {
   const wireBytes = new Uint8Array(base64Encoder.encode(tx.serializedBase64))
@@ -212,14 +216,61 @@ function decodeAndVerifyV0Header(
   }
 
   return {
+    compiledMsg,
     decompiled,
     messageBytes: new Uint8Array(decodedTx.messageBytes),
     wireBytes,
   }
 }
 
+function assertCompiledInstructionUsesOnlyStaticAccounts(
+  compiledMsg: CompiledV0Message,
+  instructionIndex: number,
+  expectedProgram: Address,
+  expectedAccounts: readonly Address[],
+  label: string,
+): void {
+  const compiledIx = compiledMsg.instructions[instructionIndex]
+  if (!compiledIx) {
+    throw new Error(`Missing compiled instruction[${instructionIndex}] for ${label}`)
+  }
+
+  const staticAccounts = compiledMsg.staticAccounts
+  const staticCount = staticAccounts.length
+
+  if (compiledIx.programAddressIndex >= staticCount) {
+    throw new Error(`${label} program must be a static account (not ALT-loaded)`)
+  }
+  if (staticAccounts[compiledIx.programAddressIndex] !== expectedProgram) {
+    throw new Error(
+      `${label} static program (${staticAccounts[compiledIx.programAddressIndex]}) does not match expected (${expectedProgram})`,
+    )
+  }
+
+  const accountIndices = compiledIx.accountIndices ?? []
+  if (accountIndices.length !== expectedAccounts.length) {
+    throw new Error(
+      `${label} account count (${accountIndices.length}) does not match expected (${expectedAccounts.length})`,
+    )
+  }
+
+  for (let i = 0; i < accountIndices.length; i++) {
+    const accIdx = accountIndices[i]
+    if (accIdx >= staticCount) {
+      throw new Error(
+        `${label} account[${i}] is ALT-loaded (index ${accIdx} >= ${staticCount} static accounts); all payment accounts must be static`,
+      )
+    }
+    const staticAddr = staticAccounts[accIdx]
+    if (staticAddr !== expectedAccounts[i]) {
+      throw new Error(`${label} static account[${i}] (${staticAddr}) does not match expected (${expectedAccounts[i]})`)
+    }
+  }
+}
+
 async function verifyTransferInstructionsInMessage(
   decompiled: Extract<ReturnType<typeof decompileTransactionMessage>, { version: 0 }>,
+  compiledMsg: CompiledV0Message,
   expected: ExpectedAtomicPayTx,
 ): Promise<{ createAtaIndex: number; transferIndex: number }> {
   const expectedMint = expected.outputMint ?? address(USDC_MAINNET_MINT)
@@ -331,7 +382,33 @@ async function verifyTransferInstructionsInMessage(
     }
   }
 
-  return { createAtaIndex: transferIndex - 1, transferIndex }
+  // Anti-ALT-spoofing: assert directly on the raw compiled message that EVERY account of our
+  // CreateAssociatedTokenIdempotent and transferChecked instructions (including all references)
+  // resolves from `compiledMsg.staticAccounts` rather than an untrusted Address Lookup Table.
+  const createAtaIndex = transferIndex - 1
+  assertCompiledInstructionUsesOnlyStaticAccounts(
+    compiledMsg,
+    createAtaIndex,
+    ASSOCIATED_TOKEN_PROGRAM_ADDRESS,
+    [
+      expected.payer,
+      expectedRecipientAta,
+      expected.recipient,
+      expectedMint,
+      SYSTEM_PROGRAM_ADDRESS,
+      TOKEN_PROGRAM_ADDRESS,
+    ],
+    'Recipient USDC ATA creation',
+  )
+  assertCompiledInstructionUsesOnlyStaticAccounts(
+    compiledMsg,
+    transferIndex,
+    TOKEN_PROGRAM_ADDRESS,
+    [expectedPayerAta, expectedMint, expectedRecipientAta, expected.payer, ...expected.references],
+    'USDC transferChecked',
+  )
+
+  return { createAtaIndex, transferIndex }
 }
 
 /**
@@ -343,8 +420,8 @@ export async function verifyCompiledAtomicPayTx(
   tx: CompiledAtomicPayTx,
   expected: ExpectedAtomicPayTx,
 ): Promise<VerifiedCompiledAtomicPayTx> {
-  const { decompiled, messageBytes, wireBytes } = decodeAndVerifyV0Header(tx, expected.payer, true)
-  const { createAtaIndex, transferIndex } = await verifyTransferInstructionsInMessage(decompiled, expected)
+  const { compiledMsg, decompiled, messageBytes, wireBytes } = decodeAndVerifyV0Header(tx, expected.payer, true)
+  const { createAtaIndex, transferIndex } = await verifyTransferInstructionsInMessage(decompiled, compiledMsg, expected)
 
   const jupEntries = decompiled.instructions.flatMap((ix, idx) =>
     idx === createAtaIndex || idx === transferIndex ? [] : [{ ix, section: `compiled[${idx}]` }],
@@ -440,12 +517,12 @@ export async function verifyCompiledDirectUsdcTx(
   expected: ExpectedAtomicPayTx,
 ): Promise<VerifiedCompiledAtomicPayTx> {
   // Without lookup tables the header check never reads a quote, and this transaction has none.
-  const { decompiled, messageBytes, wireBytes } = decodeAndVerifyV0Header(
+  const { compiledMsg, decompiled, messageBytes, wireBytes } = decodeAndVerifyV0Header(
     tx as CompiledAtomicPayTx,
     expected.payer,
     false,
   )
-  const { createAtaIndex, transferIndex } = await verifyTransferInstructionsInMessage(decompiled, expected)
+  const { createAtaIndex, transferIndex } = await verifyTransferInstructionsInMessage(decompiled, compiledMsg, expected)
   verifyTransferOnlyExtraInstructions(decompiled, createAtaIndex, transferIndex)
   return { messageBytes, wireBytes }
 }
@@ -459,8 +536,8 @@ export async function verifyCompiledTransferOnlyTx(
   tx: CompiledAtomicPayTx,
   expected: ExpectedAtomicPayTx,
 ): Promise<VerifiedCompiledAtomicPayTx> {
-  const { decompiled, messageBytes, wireBytes } = decodeAndVerifyV0Header(tx, expected.payer, false)
-  const { createAtaIndex, transferIndex } = await verifyTransferInstructionsInMessage(decompiled, expected)
+  const { compiledMsg, decompiled, messageBytes, wireBytes } = decodeAndVerifyV0Header(tx, expected.payer, false)
+  const { createAtaIndex, transferIndex } = await verifyTransferInstructionsInMessage(decompiled, compiledMsg, expected)
   verifyTransferOnlyExtraInstructions(decompiled, createAtaIndex, transferIndex)
   return { messageBytes, wireBytes }
 }
