@@ -542,25 +542,159 @@ export async function verifyCompiledTransferOnlyTx(
   return { messageBytes, wireBytes }
 }
 
+/** Lighthouse assertion program that Phantom appends as transaction guards. */
+export const LIGHTHOUSE_PROGRAM_ADDRESS = address('L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95')
+
+/** Maximum number of guard instructions a wallet may append. */
+const MAX_WALLET_GUARD_INSTRUCTIONS = 4
+
+type ResolvedAccount = { key: string; signer: boolean; writable: boolean }
+
+function resolveCompiledAccount(msg: CompiledV0Message, index: number): ResolvedAccount {
+  const statics = msg.staticAccounts
+  const { numSignerAccounts, numReadonlySignerAccounts, numReadonlyNonSignerAccounts } = msg.header
+  if (index < statics.length) {
+    const signer = index < numSignerAccounts
+    const writable = signer
+      ? index < numSignerAccounts - numReadonlySignerAccounts
+      : index < statics.length - numReadonlyNonSignerAccounts
+    return { key: `s:${statics[index]}`, signer, writable }
+  }
+  let offset = index - statics.length
+  const lookups = msg.addressTableLookups ?? []
+  for (const lookup of lookups) {
+    if (offset < lookup.writableIndexes.length) {
+      return { key: `w:${lookup.lookupTableAddress}:${lookup.writableIndexes[offset]}`, signer: false, writable: true }
+    }
+    offset -= lookup.writableIndexes.length
+  }
+  for (const lookup of lookups) {
+    if (offset < lookup.readonlyIndexes.length) {
+      return { key: `r:${lookup.lookupTableAddress}:${lookup.readonlyIndexes[offset]}`, signer: false, writable: false }
+    }
+    offset -= lookup.readonlyIndexes.length
+  }
+  throw new Error(`Account index ${index} is out of range in the signed transaction message.`)
+}
+
+function decodeV0Message(bytes: ReadonlyUint8ArrayLike, label: string): CompiledV0Message {
+  const decoded = compiledMessageDecoder.decode(Uint8Array.from({ length: bytes.byteLength }, (_, i) => bytes[i]))
+  if (decoded.version !== 0) {
+    throw new Error(`${label} transaction message must be v0.`)
+  }
+  return decoded as CompiledV0Message
+}
+
+function sameBytes(a: ReadonlyUint8ArrayLike | undefined, b: ReadonlyUint8ArrayLike | undefined): boolean {
+  const la = a?.byteLength ?? 0
+  const lb = b?.byteLength ?? 0
+  if (la !== lb) return false
+  for (let i = 0; i < la; i++) if (a![i] !== b![i]) return false
+  return true
+}
+
 /**
- * Verifies that the signed transaction message bytes returned by the wallet are byte-for-byte
- * identical to the compiled message bytes we sent.
+ * Verifies the message the wallet signed against the message we built.
  *
- * Isolated in one function because some wallets (e.g. Phantom Lighthouse) may prepend/append
- * guard instructions; we will verify exact device behavior before relaxing this check.
+ * Byte-identical messages pass. The only modification accepted is the one Phantom makes: appending
+ * up to {@link MAX_WALLET_GUARD_INSTRUCTIONS} Lighthouse assertion instructions after all of ours.
+ * Everything else must match exactly: fee payer and signers, blockhash, lookup tables, and every
+ * original instruction (program, resolved accounts with their signer/writable roles, and data).
+ * The only new account the wallet may add is the Lighthouse program itself, and guard instructions
+ * may only reference accounts our message already contains. Lighthouse instructions are read-only
+ * assertions (Phantom checks the payer's balances with them). They cannot move funds or change
+ * what our instructions do. They can only make the transaction fail.
  */
 export function assertIdenticalTransactionMessageBytes(
   expectedMessageBytes: ReadonlyUint8ArrayLike,
   signedMessageBytes: ReadonlyUint8ArrayLike,
 ): void {
-  if (expectedMessageBytes.byteLength !== signedMessageBytes.byteLength) {
-    throw new Error(
-      `Wallet modified the transaction message (expected ${expectedMessageBytes.byteLength} bytes, got ${signedMessageBytes.byteLength} bytes).`,
-    )
+  if (sameBytes(expectedMessageBytes, signedMessageBytes)) {
+    return
   }
-  for (let i = 0; i < expectedMessageBytes.byteLength; i++) {
-    if (expectedMessageBytes[i] !== signedMessageBytes[i]) {
-      throw new Error(`Wallet modified the transaction message bytes (first difference at byte ${i}).`)
+
+  const modified = (detail: string) =>
+    new Error(
+      `Wallet modified the transaction message (expected ${expectedMessageBytes.byteLength} bytes, got ${signedMessageBytes.byteLength} bytes): ${detail}.`,
+    )
+
+  let expected: CompiledV0Message
+  let signed: CompiledV0Message
+  try {
+    expected = decodeV0Message(expectedMessageBytes, 'Expected')
+    signed = decodeV0Message(signedMessageBytes, 'Signed')
+  } catch (error) {
+    throw modified(error instanceof Error ? error.message : String(error))
+  }
+
+  if (
+    signed.header.numSignerAccounts !== expected.header.numSignerAccounts ||
+    signed.header.numReadonlySignerAccounts !== expected.header.numReadonlySignerAccounts
+  ) {
+    throw modified('signer set changed')
+  }
+  for (let i = 0; i < expected.header.numSignerAccounts; i++) {
+    if (signed.staticAccounts[i] !== expected.staticAccounts[i]) {
+      throw modified('fee payer or signer changed')
+    }
+  }
+  if (signed.lifetimeToken !== expected.lifetimeToken) {
+    throw modified('blockhash changed')
+  }
+  const expectedLookups = JSON.stringify(expected.addressTableLookups ?? [])
+  if (JSON.stringify(signed.addressTableLookups ?? []) !== expectedLookups) {
+    throw modified('address lookup tables changed')
+  }
+
+  const expectedStatics = new Set<string>(expected.staticAccounts)
+  const added = signed.staticAccounts.filter((a) => !expectedStatics.has(a))
+  if (added.length > 1 || (added.length === 1 && added[0] !== LIGHTHOUSE_PROGRAM_ADDRESS)) {
+    throw modified('wallet added unexpected accounts')
+  }
+  if (signed.staticAccounts.length !== expected.staticAccounts.length + added.length) {
+    throw modified('static accounts changed')
+  }
+
+  const extra = signed.instructions.length - expected.instructions.length
+  if (extra <= 0 || extra > MAX_WALLET_GUARD_INSTRUCTIONS) {
+    throw modified('instruction count changed')
+  }
+
+  expected.instructions.forEach((ix, i) => {
+    const got = signed.instructions[i]
+    const expProgram = resolveCompiledAccount(expected, ix.programAddressIndex)
+    const gotProgram = resolveCompiledAccount(signed, got.programAddressIndex)
+    if (expProgram.key !== gotProgram.key) {
+      throw modified(`instruction ${i} program changed`)
+    }
+    const expAccounts = ix.accountIndices ?? []
+    const gotAccounts = got.accountIndices ?? []
+    if (expAccounts.length !== gotAccounts.length) {
+      throw modified(`instruction ${i} accounts changed`)
+    }
+    expAccounts.forEach((idx, j) => {
+      const a = resolveCompiledAccount(expected, idx)
+      const b = resolveCompiledAccount(signed, gotAccounts[j])
+      if (a.key !== b.key || a.signer !== b.signer || a.writable !== b.writable) {
+        throw modified(`instruction ${i} account ${j} changed`)
+      }
+    })
+    if (!sameBytes(ix.data, got.data)) {
+      throw modified(`instruction ${i} data changed`)
+    }
+  })
+
+  for (let i = expected.instructions.length; i < signed.instructions.length; i++) {
+    const guard = signed.instructions[i]
+    const program = resolveCompiledAccount(signed, guard.programAddressIndex)
+    if (program.key !== `s:${LIGHTHOUSE_PROGRAM_ADDRESS}`) {
+      throw modified(`appended instruction ${i} is not a Lighthouse guard`)
+    }
+    for (const idx of guard.accountIndices ?? []) {
+      const account = resolveCompiledAccount(signed, idx)
+      if (!account.key.startsWith('s:') || !expectedStatics.has(account.key.slice(2))) {
+        throw modified(`appended guard instruction ${i} references an account outside the payment`)
+      }
     }
   }
 }

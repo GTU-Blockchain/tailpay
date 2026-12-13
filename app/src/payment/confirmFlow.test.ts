@@ -747,7 +747,7 @@ describe('executeConfirmPayment', () => {
 
     // Isolated identical-bytes check
     expect(() => assertIdenticalTransactionMessageBytes(new Uint8Array([1, 2, 3]), new Uint8Array([1, 2, 4]))).toThrow(
-      /first difference at byte 2/,
+      /Wallet modified the transaction message/,
     )
   })
 
