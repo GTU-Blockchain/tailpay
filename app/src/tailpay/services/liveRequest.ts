@@ -39,6 +39,12 @@ export function buildRequestUrl(recipient: string, usdc: number, fiatText: strin
 
 export const WATCH_INTERVAL_MS = 3_000
 
+/** Initial mount behavior for RequestAmount: fresh requests start at 0; RateUnavailable retries keep the amount. */
+export function requestAmountMountState(keepAmount?: boolean): { resetInput: boolean; pristine: boolean } {
+  const keep = keepAmount === true
+  return { resetInput: !keep, pristine: !keep }
+}
+
 export interface RequestWatch {
   /** A payment with the reference arrived but for less than the request. */
   short: Extract<ReferenceCheck, { status: 'mismatch' }> | null

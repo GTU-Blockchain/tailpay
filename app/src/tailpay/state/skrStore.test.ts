@@ -68,8 +68,10 @@ describe('pay with SKR', () => {
         { change24hPct: 0, priceUsd: 168 },
       )
     expect(wallet().coins[SKR_MINT]).toMatchObject({ note: 'Off for payments, see Settings', spendable: false })
+    expect(wallet().coins[SKR_MINT].liquidityText).toMatch(/off for payments.*Settings/i)
     setPaysWithSkr(true)
     expect(wallet().coins[SKR_MINT]).toMatchObject({ note: undefined, spendable: true })
+    expect(wallet().coins[SKR_MINT].liquidityText).toMatch(/trading pools/)
   })
 
   it('remembers the choice, and treats anything else or unreadable storage as off', async () => {

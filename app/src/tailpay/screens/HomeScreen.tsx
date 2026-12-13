@@ -12,7 +12,7 @@ import { LogoMark } from '../components/LogoMark'
 import { PayChooser } from '../components/PayChooser'
 import { Txt } from '../components/Txt'
 import type { CoinId } from '../data/coins'
-import { formatBalance, formatUsd, splitDecimalParts } from '../lib/format'
+import { formatBalance, formatUsd, splitUsdParts } from '../lib/format'
 import { lerp, useProgress } from '../lib/useProgress'
 import type { ScreenProps } from '../navigation/types'
 import { useLiveWallet } from '../services/useLiveWallet'
@@ -88,7 +88,7 @@ export function HomeScreen({ navigation }: ScreenProps<'Home'>) {
     }
     total = lerp(roll.fromTotal, roll.toTotal, p)
   }
-  const parts = splitDecimalParts(total)
+  const parts = splitUsdParts(total)
   const order = state.ledgerOrder.filter((k) => state.balances[k] > 0 || k === 'sol' || k === roll?.coinId)
   const ledger = homeLedger(order, state.coins, state.balances, expanded, roll?.coinId)
 

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { NATIVE_SOL_MINT, SKR_MINT } from '@/src/engine/constants'
+import { NATIVE_SOL_MINT, SKR_MINT, WSOL_MINT } from '@/src/engine/constants'
 import type { LiveWalletData } from '@/src/engine/liveHoldings'
 import type { TokenMarketSnapshot } from '@/src/engine/types'
 import { formatBalance } from '../lib/format'
 import { cardColorForMint, CARD_COLORS, paletteFor, paletteForColor } from '../theme/tokens'
-import { buildLiveWallet, displayDecimals, formatChange, formatPrice } from './liveWallet'
+import { buildLiveWallet, displayDecimals, formatChange, formatCompactUsd, formatPrice } from './liveWallet'
 
 const OWNER = 'GkwFnmMDvn3HGMpJpWBg8tgJxr3NxNvg3AXxvXVPbRGJ'
 const BONK = 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263'
@@ -82,8 +82,26 @@ describe('buildLiveWallet', () => {
     expect(wallet.coins[UNPRICED].liquidityText).toMatch(/no market data/)
   })
 
-  it('keeps locked coins out of payments', () => {
+  it('keeps locked coins out of payments, with Settings copy for SKR and never-spends copy for wSOL', () => {
     expect(wallet.coins[SKR_MINT]).toMatchObject({ note: 'Off for payments, see Settings', spendable: false })
+    expect(wallet.coins[SKR_MINT].liquidityText).toMatch(/off for payments.*Settings/i)
+    expect(wallet.coins[SKR_MINT].liquidityText).not.toMatch(/never spends/i)
+
+    const withWsol = buildLiveWallet(
+      OWNER,
+      {
+        ...DATA,
+        holdings: [
+          ...DATA.holdings,
+          { decimals: 9, mint: WSOL_MINT, name: 'Wrapped SOL', symbol: 'wSOL', uiBalance: 1 },
+        ],
+      },
+      SOL_MARKET,
+    )
+    expect(withWsol.coins[WSOL_MINT].liquidityText).toBe(
+      'tailpay never spends this coin, so it is kept out of payments.',
+    )
+    expect(withWsol.coins.sol.liquidityText).toMatch(/SOL cannot be spent/)
   })
 
   it('orders spendable coins by value, then locked coins, with SOL last', () => {
@@ -105,10 +123,22 @@ describe('formatting live coins', () => {
     expect(formatPrice(null)).toBe('—')
   })
 
-  it('signs the 24h change', () => {
+  it('signs the 24h change without -0.0%', () => {
     expect(formatChange(4.2)).toBe('+4.2%')
     expect(formatChange(-1.84)).toBe('-1.8%')
+    expect(formatChange(-0.04)).toBe('0.0%')
+    expect(formatChange(0)).toBe('0.0%')
+    expect(formatChange(Number.NaN)).toBe('—')
     expect(formatChange(null)).toBe('—')
+  })
+
+  it('formats compact USD totals with clean tier boundaries', () => {
+    expect(formatCompactUsd(999.5)).toBe('$1K')
+    expect(formatCompactUsd(999_500)).toBe('$1.0M')
+    expect(formatCompactUsd(999_950_000)).toBe('$1.0B')
+    expect(formatCompactUsd(1_500_000_000)).toBe('$1.5B')
+    expect(formatCompactUsd(-5_000)).toBe('—')
+    expect(formatCompactUsd(Number.NaN)).toBe('—')
   })
 
   it('shows balances to about a cent of precision', () => {

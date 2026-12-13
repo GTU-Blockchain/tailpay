@@ -15,6 +15,14 @@ type CoinMap = Record<CoinId, number>
 export type WalletSource = 'demo' | 'live'
 export type WalletStatus = 'loading' | 'ready' | 'error'
 
+export interface ReceiptLeg {
+  coinId: CoinId
+  fromBalance: number
+  toBalance: number
+  fromUsd: number
+  toUsd: number
+}
+
 export interface Receipt {
   coinId: CoinId
   merchant: string
@@ -28,6 +36,8 @@ export interface Receipt {
   toBalance: number
   fromUsd: number
   toUsd: number
+  /** For split payments, every coin spent with its before/after balance. */
+  split?: ReceiptLeg[]
 }
 
 /** The live payment in progress or just finished. */
@@ -290,10 +300,15 @@ export function reducer(state: AppState, action: Action): AppState {
       const balances = { ...state.balances }
       const usds = { ...state.usds }
       const oldTotal = totalUsd(state)
-      const oldBal = balances[q.coinId]
-      const oldUsd = usds[q.coinId]
-      const oldUsdc = balances.usdc
-      // A split spends two coins; the card on Paid and the Home roll follow the one that paid more.
+      const oldBal = balances[q.coinId] ?? 0
+      const oldUsd = usds[q.coinId] ?? 0
+      const oldUsdc = balances.usdc ?? 0
+      const splitBefore = q.split?.map((leg) => ({
+        coinId: leg.coinId,
+        fromBalance: balances[leg.coinId] ?? 0,
+        fromUsd: usds[leg.coinId] ?? 0,
+      }))
+      // A split spends two or three coins; deduct every leg before recording the new balances.
       for (const spent of q.split ?? [q]) {
         const decimals = coinOf(state, spent.coinId).decimals
         balances[spent.coinId] = Math.max(
@@ -302,14 +317,19 @@ export function reducer(state: AppState, action: Action): AppState {
         )
         usds[spent.coinId] = Math.max(0, Number(((usds[spent.coinId] ?? 0) - spent.payUsd).toFixed(2)))
       }
-      const newBal = balances[q.coinId]
-      const newUsd = usds[q.coinId]
       let usdcChanged = false
       if (q.changeUsdc > 0 && (q.coinId !== 'usdc' || q.split)) {
         balances.usdc = Number(((balances.usdc ?? 0) + q.changeUsdc).toFixed(2))
         usds.usdc = balances.usdc
         usdcChanged = true
       }
+      const newBal = balances[q.coinId] ?? 0
+      const newUsd = usds[q.coinId] ?? 0
+      const receiptSplit: ReceiptLeg[] | undefined = splitBefore?.map((leg) => ({
+        ...leg,
+        toBalance: balances[leg.coinId] ?? 0,
+        toUsd: usds[leg.coinId] ?? 0,
+      }))
       const next = { ...state, balances, usds }
       const amountStr = formatUsdc(req.amount)
       const item: ActivityItem = {
@@ -344,7 +364,7 @@ export function reducer(state: AppState, action: Action): AppState {
           toUsd: newUsd,
           usdcChanged,
           fromUsdc: oldUsdc,
-          toUsdc: balances.usdc,
+          toUsdc: balances.usdc ?? 0,
         },
         lastReceipt: {
           coinId: q.coinId,
@@ -359,6 +379,7 @@ export function reducer(state: AppState, action: Action): AppState {
           toBalance: newBal,
           fromUsd: oldUsd,
           toUsd: newUsd,
+          split: receiptSplit,
         },
       }
     }

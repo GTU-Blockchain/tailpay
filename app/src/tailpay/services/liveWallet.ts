@@ -7,6 +7,7 @@
 import type { ProxyClient } from '@/src/api/proxyClient'
 import { isLockedToken, SKR_MINT, WSOL_MINT } from '@/src/engine/constants'
 import { fetchLiveWalletData, type LiveWalletData } from '@/src/engine/liveHoldings'
+import { formatSignedPct, formatUsdAmount } from '@/src/engine/rankTokens'
 import type { TokenMarketSnapshot, WalletTokenHolding } from '@/src/engine/types'
 import { COIN_DEFS, KNOWN_COIN_IDS, type CoinDef, type CoinId } from '../data/coins'
 import { formatFixed } from '../lib/format'
@@ -36,18 +37,14 @@ export function formatPrice(price: number | null | undefined): string {
   return '$' + formatFixed(price, decimals)
 }
 
-/** "+4.2%", "-1.8%" */
+/** "+4.2%", "-1.8%", "0.0%" */
 export function formatChange(pct: number | null | undefined): string {
-  if (pct == null || !Number.isFinite(pct)) return '—'
-  return (pct > 0 ? '+' : '') + pct.toFixed(1) + '%'
+  return formatSignedPct(pct)
 }
 
-/** "$1.2M", "$340K", "$950" */
+/** "$1.2B", "$1.2M", "$340K", "$950" */
 export function formatCompactUsd(value: number): string {
-  if (value >= 1e9) return '$' + (value / 1e9).toFixed(1) + 'B'
-  if (value >= 1e6) return '$' + (value / 1e6).toFixed(1) + 'M'
-  if (value >= 1e3) return '$' + Math.round(value / 1e3) + 'K'
-  return '$' + Math.round(value)
+  return formatUsdAmount(value, 'K')
 }
 
 /**
@@ -60,8 +57,13 @@ export function displayDecimals(priceUsd: number | null, mintDecimals: number): 
   return Math.max(0, Math.min(cap, Math.ceil(Math.log10(priceUsd * 100))))
 }
 
-function liquidityText(market: TokenMarketSnapshot | undefined, locked: boolean): string {
-  if (locked) return 'tailpay never spends this coin, so it is kept out of payments.'
+function liquidityText(market: TokenMarketSnapshot | undefined, locked: boolean, mint: string): string {
+  if (locked) {
+    if (mint === SKR_MINT) {
+      return 'SKR is off for payments. Turn on "Pay with SKR" in Settings to spend it.'
+    }
+    return 'tailpay never spends this coin, so it is kept out of payments.'
+  }
   if (!market || market.liquidityUsd == null)
     return 'CoinGecko has no market data for this coin, so tailpay cannot price it.'
   const pools = 'About ' + formatCompactUsd(market.liquidityUsd) + ' sits in trading pools'
@@ -114,7 +116,7 @@ function coinFromHolding(holding: WalletTokenHolding, market: TokenMarketSnapsho
     note: locked ? (holding.mint === SKR_MINT ? 'Off for payments, see Settings' : 'Not used for payments') : undefined,
     priceStr: formatPrice(price),
     change24h: formatChange(market?.priceChange24hPct),
-    liquidityText: liquidityText(market, locked),
+    liquidityText: liquidityText(market, locked, holding.mint),
   }
 }
 

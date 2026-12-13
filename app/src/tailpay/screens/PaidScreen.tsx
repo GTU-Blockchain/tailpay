@@ -50,30 +50,53 @@ export function PaidScreen({ navigation, route }: ScreenProps<'Paid'>) {
   const fiat = formatUsd(lerp(r.fromUsd, r.toUsd, p))
   const parts = splitDecimalParts(r.amountUsdc)
   const showChange = r.hasChange && r.changeUsdcStr !== '0.00 USDC'
+  const splitHeight = r.split && r.split.length > 2 ? 104 : 116
 
   return (
-    <Screen>
+    <Screen scroll>
       <TopBar />
       <Hero label={'Paid to ' + r.merchant} tone="strong">
         <HeroAmount whole={parts.whole} cents={parts.cents} unit="USDC" />
       </Hero>
-      <View style={{ marginTop: 22 }}>
-        <SlotHousing />
-        <View style={styles.runway}>
-          <SlotThroatShadow style={shadowStyle} />
-          <Animated.View style={cardStyle}>
-            <CoinCard
-              coinId={r.coinId}
-              height={196}
-              name={def.name}
-              fiat={fiat}
-              figure={balStr}
-              subline="New balance"
-            />
-          </Animated.View>
+      {r.split?.length ? (
+        <View style={styles.splitCards} testID="paid-split-cards">
+          {r.split.map((leg) => {
+            const legDef = coinOf(state, leg.coinId)
+            return (
+              <CoinCard
+                key={leg.coinId}
+                coinId={leg.coinId}
+                height={splitHeight}
+                name={legDef.name}
+                fiat={formatUsd(lerp(leg.fromUsd, leg.toUsd, p))}
+                figure={formatBalance(legDef, lerp(leg.fromBalance, leg.toBalance, p))}
+                figureSize={24}
+                subline="New balance"
+                art={splitHeight < 110 ? { size: 72, right: -12, bottom: -18 } : { size: 96, right: -18, bottom: -22 }}
+                padding={{ top: 12, h: 16, bottom: 12 }}
+              />
+            )
+          })}
         </View>
-        <SlotUpperLip />
-      </View>
+      ) : (
+        <View style={{ marginTop: 22 }}>
+          <SlotHousing />
+          <View style={styles.runway}>
+            <SlotThroatShadow style={shadowStyle} />
+            <Animated.View style={cardStyle}>
+              <CoinCard
+                coinId={r.coinId}
+                height={196}
+                name={def.name}
+                fiat={fiat}
+                figure={balStr}
+                subline="New balance"
+              />
+            </Animated.View>
+          </View>
+          <SlotUpperLip />
+        </View>
+      )}
 
       <Lines>
         <Line label="Shop received" value={formatUsdc(r.amountUsdc)} />
@@ -93,4 +116,5 @@ export function PaidScreen({ navigation, route }: ScreenProps<'Paid'>) {
 
 const styles = StyleSheet.create({
   runway: { marginTop: -6, overflow: 'hidden', paddingTop: 24, paddingHorizontal: 20, paddingBottom: 18, zIndex: 8 },
+  splitCards: { marginTop: 22, paddingHorizontal: 20, marginBottom: 14, gap: 12 },
 })
