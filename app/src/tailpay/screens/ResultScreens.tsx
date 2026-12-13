@@ -236,7 +236,7 @@ export function UnknownScreen({ navigation }: ScreenProps<'Unknown'>) {
         <BodyCopy>Check it on Solscan before you try again, so you don{'’'}t pay twice.</BodyCopy>
       </View>
       <Lines style={{ marginTop: 22 }}>
-        <Line label="Shop" value={request.label} />
+        <Line label="To" value={request.label} />
         {selected ? (
           <Line
             label={selected.split ? 'Coins' : 'Coin'}
@@ -284,7 +284,7 @@ export function OverLimitScreen({ navigation }: ScreenProps<'OverLimit'>) {
       <Lines style={{ marginTop: 18 }}>
         <Line label="Payment limit" value={limit} />
         <Line label="Requested" value={formatUsdc(request.amount)} />
-        <Line label="Shop" value={request.label} />
+        <Line label="To" value={request.label} />
       </Lines>
       <Footer style={{ paddingTop: 16 }}>
         <PrimaryButton label="Scan another code" onPress={() => navigation.replace('Scan')} />
@@ -318,7 +318,7 @@ export function PracticeResultScreen({ navigation }: ScreenProps<'PracticeResult
         Nothing was sent.
       </Txt>
       <Lines style={{ marginTop: 14 }}>
-        <Line label="Shop" value={request.label} />
+        <Line label="To" value={request.label} />
         {selected ? (
           <Line
             label={selected.split ? 'Coins' : 'Coin'}

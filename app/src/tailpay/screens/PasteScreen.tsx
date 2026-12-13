@@ -48,7 +48,7 @@ export function PasteScreen({ navigation, route }: ScreenProps<'Paste'>) {
           <BackButton onPress={() => navigation.goBack()} />
           <SettingsButton onPress={() => navigation.navigate('Settings')} />
         </TopBar>
-        <PageTitle title="Paste a link" sub="Enter a Solana Pay link from a shop or message." />
+        <PageTitle title="Paste a link" sub="Enter a Solana Pay link you received." />
         <View style={styles.body}>
           <TextInput
             value={value}

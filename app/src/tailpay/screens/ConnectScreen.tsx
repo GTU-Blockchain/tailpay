@@ -89,7 +89,7 @@ export function ConnectScreen() {
 
         <View style={styles.copy}>
           <Txt size={32} weight={700} ls={-0.032} lh={1.08} accessibilityRole="header">
-            Pay any shop with any coin in your wallet.
+            Pay anyone with any coin in your wallet.
           </Txt>
         </View>
       </Animated.View>
@@ -101,7 +101,7 @@ export function ConnectScreen() {
             disabled={connecting}
             onPress={onConnect}
           />
-          <Credit>Shops always receive exact USDC</Credit>
+          <Credit>They always receive exact USDC</Credit>
         </Footer>
       </Animated.View>
     </Screen>

@@ -5,7 +5,7 @@
   <img src="assets/brand/wordmark.svg" alt="tailpay" width="420">
 </picture>
 
-Pay any Solana Pay request with **any token in your wallet**. The merchant always receives the **exact USDC amount**.
+Pay any Solana Pay request with **any token in your wallet**. The recipient always receives the **exact USDC amount**.
 
 tailpay is a native Android app for Solana Mobile (Seeker). You scan a payment QR code. The app looks at the tokens in your wallet, uses **CoinGecko data** to show what paying with each one would cost and how risky it is, and then does the swap and the payment in **one transaction with one signature**.
 
@@ -13,7 +13,7 @@ tailpay is a native Android app for Solana Mobile (Seeker). You scan a payment Q
 
 ## Problem
 
-To pay with Solana Pay, you need enough of the exact token the merchant asks for, usually USDC. If your wallet holds memecoins and other long-tail tokens instead, you have to open another app, swap, and come back. Nobody tells you which token is the cheapest or safest to spend.
+To pay with Solana Pay, you need enough of the exact token the recipient asks for, usually USDC. If your wallet holds memecoins and other long-tail tokens instead, you have to open another app, swap, and come back. Nobody tells you which token is the cheapest or safest to spend.
 
 ## Solution
 
@@ -21,7 +21,7 @@ To pay with Solana Pay, you need enough of the exact token the merchant asks for
 - **Recommendation with reasons:** For each token you see the real cost of this payment (from a live Jupiter quote, priced with CoinGecko) and a green / yellow / red risk label. The reasons are always on screen; you make the decision.
 - **All or nothing:** The swap and the USDC transfer are in the same transaction. If the swap does not produce enough USDC, the whole transaction fails and nothing is paid. If a swap cannot fit into one transaction even with the simplest route, the app offers a two-transaction fallback. It is not atomic, so the app explains the risk and asks for an extra confirmation first.
 - **USDC you already hold:** If the wallet has enough USDC, paying with it directly is always on offer, with no swap. If it has some but not enough, and no single coin can pay, the USDC pays what it can and one coin is swapped for the rest, in the same single transaction: all or nothing.
-- **Two or three coins together:** If no single coin can make the payment, the app finds the cheapest two that can, for example 27% POPCAT + 73% BONK, or three when no two are enough, and shows why. This takes one transaction per coin with one approval: each swaps a coin, and the last one also pays. The app says what happens if a later step fails: the merchant is not paid, and you keep the USDC and the coins not swapped yet.
+- **Two or three coins together:** If no single coin can make the payment, the app finds the cheapest two that can, for example 27% POPCAT + 73% BONK, or three when no two are enough, and shows why. This takes one transaction per coin with one approval: each swaps a coin, and the last one also pays. The app says what happens if a later step fails: the recipient is not paid, and you keep the USDC and the coins not swapped yet.
 - **Safety:** SOL (needed for fees) is locked and never recommended. SKR, the Seeker's own token, is locked too until you turn on **Settings → Pay with SKR**, so it is never spent by accident. Before you sign, the recipient and amount from the QR code are shown for you to check.
 - **Activity:** Each payment is listed with a Solscan link. The list is stored only on the phone, per wallet address.
 - **Request money:** Enter an amount in USD, EUR or TRY. The app converts it to USDC with the CoinGecko rate and shows a Solana Pay QR code. The app watches for the payment by its `reference` and shows it when it arrives.

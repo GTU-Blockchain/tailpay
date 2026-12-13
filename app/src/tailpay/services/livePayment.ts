@@ -144,8 +144,8 @@ export function routeForResult(result: PaymentExecutionResult): ResultRoute {
 export function failureText(result: PaymentExecutionResult | null, error: string | null): string | null {
   if (result?.twoTxFallback?.userKeepsUsdc) {
     return result.split
-      ? 'Some of your coins were swapped to USDC, but the shop wasn’t paid. The USDC stays in your wallet, and the coins that weren’t swapped were not spent.'
-      : 'Your coin was swapped to USDC, but the shop wasn’t paid. The USDC stays in your wallet.'
+      ? 'Some of your coins were swapped to USDC, but the recipient wasn’t paid. The USDC stays in your wallet, and the coins that weren’t swapped were not spent.'
+      : 'Your coin was swapped to USDC, but the recipient wasn’t paid. The USDC stays in your wallet.'
   }
   return result?.errorMessage ?? error
 }
