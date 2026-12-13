@@ -1,14 +1,20 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AppConfig } from '@/constants/app-config'
 import { getConfiguredNetworks, resolveSolanaCluster } from '@/src/wallet/cluster'
 
 const ORIGINAL_CLUSTER = process.env.EXPO_PUBLIC_SOLANA_CLUSTER
+const ORIGINAL_PROXY_URL = process.env.EXPO_PUBLIC_PROXY_URL
 
 afterEach(() => {
   if (ORIGINAL_CLUSTER === undefined) {
     delete process.env.EXPO_PUBLIC_SOLANA_CLUSTER
   } else {
     process.env.EXPO_PUBLIC_SOLANA_CLUSTER = ORIGINAL_CLUSTER
+  }
+  if (ORIGINAL_PROXY_URL === undefined) {
+    delete process.env.EXPO_PUBLIC_PROXY_URL
+  } else {
+    process.env.EXPO_PUBLIC_PROXY_URL = ORIGINAL_PROXY_URL
   }
 })
 
@@ -63,10 +69,31 @@ describe('getConfiguredNetworks', () => {
 })
 
 describe('AppConfig.identity', () => {
-  it('uses tailpay MWA identity metadata', () => {
+  it('uses tailpay MWA identity metadata with relative icon path', () => {
     expect(AppConfig.identity).toEqual({
       name: 'tailpay',
-      uri: 'https://github.com/GTU-Blockchain/tap-swap-pay',
+      uri: 'https://proxy-murex-pi.vercel.app',
+      icon: 'icon.png',
+    })
+  })
+
+  it('uses EXPO_PUBLIC_PROXY_URL when https and falls back to the deployed proxy otherwise', async () => {
+    process.env.EXPO_PUBLIC_PROXY_URL = 'https://custom.tailpay.example///'
+    vi.resetModules()
+    const customMod = await import('@/constants/app-config')
+    expect(customMod.AppConfig.identity).toEqual({
+      name: 'tailpay',
+      uri: 'https://custom.tailpay.example',
+      icon: 'icon.png',
+    })
+
+    process.env.EXPO_PUBLIC_PROXY_URL = 'http://10.0.2.2:8787'
+    vi.resetModules()
+    const localMod = await import('@/constants/app-config')
+    expect(localMod.AppConfig.identity).toEqual({
+      name: 'tailpay',
+      uri: 'https://proxy-murex-pi.vercel.app',
+      icon: 'icon.png',
     })
   })
 })

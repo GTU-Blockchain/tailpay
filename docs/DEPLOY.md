@@ -95,8 +95,9 @@ Generate the keystore outside the repo using `keytool` (included with JDK 17):
 ```bash
 mkdir -p ~/.keystores
 keytool -genkeypair -v \
-  -keystore ~/.keystores/tap-swap-pay-release.keystore \
-  -alias tap-swap-pay \
+  -storetype PKCS12 \
+  -keystore ~/.keystores/tailpay-release.keystore \
+  -alias tailpay \
   -keyalg RSA \
   -keysize 2048 \
   -validity 10000
@@ -106,11 +107,11 @@ Base64-encode the keystore file into a single line (for the `ANDROID_KEYSTORE_BA
 
 - **macOS:**
   ```bash
-  base64 -i ~/.keystores/tap-swap-pay-release.keystore | tr -d '\n' | pbcopy
+  base64 -i ~/.keystores/tailpay-release.keystore | tr -d '\n' | pbcopy
   ```
 - **Linux:**
   ```bash
-  base64 -w 0 ~/.keystores/tap-swap-pay-release.keystore
+  base64 -w 0 ~/.keystores/tailpay-release.keystore
   ```
 
 ### 2. Add GitHub Actions Secrets (Repo Owner)
@@ -119,9 +120,9 @@ In GitHub, open **Repository Settings → Secrets and variables → Actions → 
 
 | Secret Name | Value |
 | --- | --- |
-| `ANDROID_KEYSTORE_BASE64` | Single-line base64 string of `tap-swap-pay-release.keystore` |
+| `ANDROID_KEYSTORE_BASE64` | Single-line base64 string of `tailpay-release.keystore` |
 | `ANDROID_KEYSTORE_PASSWORD` | Keystore password chosen during `keytool -genkeypair` |
-| `ANDROID_KEY_ALIAS` | Key alias (e.g., `tap-swap-pay`) |
+| `ANDROID_KEY_ALIAS` | Key alias (`tailpay`) |
 | `ANDROID_KEY_PASSWORD` | Key password chosen during `keytool -genkeypair` |
 
 ### 3. Trigger a Release Build & Verify Signature

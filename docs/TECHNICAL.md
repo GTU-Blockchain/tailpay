@@ -2,7 +2,7 @@
 
 tailpay'in nasıl çalıştığının kısa özeti. `[Açık]` işaretli konular henüz karar verilmemiş ya da test edilmemiştir.
 
-Uygulamanın adı **tailpay** (11 Aralık 2026 kararı; ilk adı Tap & Swap Pay). Ad, kullanıcının gördüğü her yerde tailpay'dir: uygulama adı, cüzdanda görünen MWA kimliği, Para iste QR'ının etiketi, dokümanlar. Repo adı (`tap-swap-pay`), Android paket kimliği (`com.gtublockchain.tapswappay`), URL şeması ve release keystore/alias adları teknik kimlik oldukları için değişmez; paket kimliğini değiştirmek yeni bir uygulama demektir ve kurulu sürümün güncellenmesini bozar.
+Uygulamanın adı **tailpay** (11 Aralık 2026 kararı; ilk adı Tap & Swap Pay). Ad, kullanıcının gördüğü her yerde tailpay'dir: uygulama adı, cüzdanda görünen MWA kimliği, Para iste QR'ının etiketi, dokümanlar. Android paket kimliği `com.gtublockchain.tailpay`, URL şeması `tailpay`, release keystore/alias adları `tailpay-release.keystore` / `tailpay` olarak ayarlandı (GitHub repo adı `tap-swap-pay` kalır). İlk Solana dApp Store yayınından sonra paket kimliği ve release keystore asla değiştirilmemelidir; değiştirmek kurulu sürümün güncellenmesini bozar.
 
 ## Mimari
 
