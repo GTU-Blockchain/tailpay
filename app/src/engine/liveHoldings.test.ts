@@ -155,8 +155,20 @@ describe('fetchLiveWalletData', () => {
 
     expect(data.holdings.map((h) => [h.mint, h.uiBalance])).toEqual([[MOCK_MINTS.WIF, 1.5]])
     expect(data.usdcBalance).toBe(2)
+    expect(data.usdcBalanceBaseUnits).toBe(2_000_000n)
     expect(getPools).toHaveBeenCalledWith([MOCK_MINTS.WIF])
     expect(getPrices).toHaveBeenCalledWith([MOCK_MINTS.WIF])
+  })
+
+  it('preserves exact USDC base units for values with float rounding error (e.g. $19.99)', async () => {
+    const { client } = makeClient({
+      accounts: [tokenAccount(MOCK_MINTS.USDC, '19990000', 6)],
+    })
+
+    const data = await fetchLiveWalletData(client, OWNER, NOW_MS)
+
+    expect(data.usdcBalance).toBe(19.99)
+    expect(data.usdcBalanceBaseUnits).toBe(19_990_000n)
   })
 
   it('passes the CoinGecko logo URL through when there is one', async () => {
@@ -202,7 +214,7 @@ describe('fetchLiveWalletData', () => {
 
     const data = await fetchLiveWalletData(client, OWNER, NOW_MS)
 
-    expect(data).toEqual({ holdings: [], marketByMint: {}, usdcBalance: 0 })
+    expect(data).toEqual({ holdings: [], marketByMint: {}, usdcBalance: 0, usdcBalanceBaseUnits: 0n })
     expect(getPools).not.toHaveBeenCalled()
     expect(getPrices).not.toHaveBeenCalled()
   })

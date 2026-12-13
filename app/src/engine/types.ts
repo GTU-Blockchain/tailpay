@@ -12,12 +12,18 @@ export type JupiterCostResult =
       ok: true
       /** Input token amount Jupiter will sell (UI units). */
       inputAmountUi: number
-      /** Value of the sold tokens at the CoinGecko reference price. */
+      /** Exact integer input token amount in base units from the Jupiter quote. */
+      inputAmountBaseUnits?: string
+      /** Value of the sold tokens at the CoinGecko reference price (or Jupiter's implied rate if diverged >25%). */
       inputValueUsd: number
       /** Expected USDC returned to the payer as change (quote `outAmount` minus the payment). */
       changeUsd: number
       /** What the payment really costs: sold token value minus the change that comes back. */
       netCostUsd: number
+      /** Jupiter's implied USD price per input token (`expectedOutputUsd / inputAmountUi`). */
+      jupiterImpliedPriceUsd?: number
+      /** True when CoinGecko's reference price diverged from Jupiter's implied price by >25%. */
+      priceDiverged?: boolean
     }
   | { ok: false; reason: string }
 

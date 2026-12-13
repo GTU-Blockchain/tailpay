@@ -305,8 +305,6 @@ export function getMockRpcResult(method: AllowedRpcMethod, id: string | number |
       return { id, jsonrpc: '2.0', result: { context: { slot: 300_000_000 }, value: [] } }
     case 'getSignatureStatuses':
       return { id, jsonrpc: '2.0', result: { context: { slot: 300_000_000 }, value: [null] } }
-    case 'getAccountInfo':
-      return { id, jsonrpc: '2.0', result: { context: { slot: 300_000_000 }, value: null } }
     case 'getMultipleAccounts':
       return { id, jsonrpc: '2.0', result: { context: { slot: 300_000_000 }, value: [] } }
     case 'getTransaction':

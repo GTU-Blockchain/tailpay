@@ -22,6 +22,8 @@ import {
 } from '@/src/api/mockFixtures'
 
 export const DEFAULT_PROXY_URL = 'http://10.0.2.2:8787'
+/** Production proxy used by release builds when `EXPO_PUBLIC_PROXY_URL` is not set. */
+export const RELEASE_PROXY_URL = 'https://tailpaysol.vercel.app'
 
 export interface ProxyClientOptions {
   /** Proxy base URL without trailing slash. Defaults to EXPO_PUBLIC_PROXY_URL. */
@@ -95,9 +97,43 @@ export interface ProxyClient {
   rpcBatch: (requests: JsonRpcBatchRequest) => Promise<JsonRpcResponse[]>
 }
 
-function readEnvProxyUrl(): string {
-  const raw = process.env.EXPO_PUBLIC_PROXY_URL?.trim()
-  return raw && raw.length > 0 ? raw.replace(/\/+$/, '') : DEFAULT_PROXY_URL
+function isDevRuntime(): boolean {
+  return typeof __DEV__ !== 'undefined' && Boolean(__DEV__)
+}
+
+function resolveProxyBaseUrl(explicitBaseUrl: string | undefined, useMocks: boolean): string {
+  const isDev = isDevRuntime()
+  const raw = (explicitBaseUrl ?? process.env.EXPO_PUBLIC_PROXY_URL)?.trim()
+  const normalized = raw && raw.length > 0 ? raw.replace(/\/+$/, '') : isDev ? DEFAULT_PROXY_URL : RELEASE_PROXY_URL
+
+  if (useMocks) {
+    return normalized
+  }
+
+  if (!normalized) {
+    throw new Error('Proxy URL is not configured. Set EXPO_PUBLIC_PROXY_URL to an https:// URL for release builds.')
+  }
+
+  let parsed: URL
+  try {
+    parsed = new URL(normalized)
+  } catch {
+    throw new Error(`Invalid proxy URL "${normalized}". Expected a valid ${isDev ? 'http(s)' : 'https'}:// URL.`)
+  }
+
+  if (!parsed.hostname) {
+    throw new Error(`Invalid proxy URL "${normalized}": missing hostname.`)
+  }
+
+  if (!isDev && parsed.protocol !== 'https:') {
+    throw new Error(`Release builds require an https:// proxy URL, got "${normalized}".`)
+  }
+
+  if (isDev && parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(`Proxy URL must use http:// or https://, got "${normalized}".`)
+  }
+
+  return normalized
 }
 
 function readEnvUseMocks(): boolean {
@@ -116,8 +152,8 @@ function isApiErrorResponse(value: unknown): value is ApiErrorResponse {
 }
 
 export function createProxyClient(options: ProxyClientOptions = {}): ProxyClient {
-  const baseUrl = (options.baseUrl ?? readEnvProxyUrl()).replace(/\/+$/, '')
   const useMocks = options.useMocks ?? readEnvUseMocks()
+  const baseUrl = resolveProxyBaseUrl(options.baseUrl, useMocks)
   const fetchFn = options.fetchFn ?? fetch
   const timeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS
   const retryDelays = options.networkRetryDelaysMs ?? DEFAULT_NETWORK_RETRY_DELAYS_MS
@@ -286,5 +322,30 @@ export function createProxyClient(options: ProxyClientOptions = {}): ProxyClient
   }
 }
 
+function createLazyDefaultProxyClient(): ProxyClient {
+  let cached: ProxyClient | null = null
+  const resolve = (): ProxyClient => {
+    if (!cached) {
+      cached = createProxyClient()
+    }
+    return cached
+  }
+  return {
+    get baseUrl() {
+      return resolve().baseUrl
+    },
+    get useMocks() {
+      return cached ? cached.useMocks : readEnvUseMocks()
+    },
+    getHealth: () => resolve().getHealth(),
+    getPrices: (addresses) => resolve().getPrices(addresses),
+    getPools: (addresses) => resolve().getPools(addresses),
+    getFiatRates: (vs) => resolve().getFiatRates(vs),
+    buildSwap: (query) => resolve().buildSwap(query),
+    rpc: (method, params, id) => resolve().rpc(method, params, id),
+    rpcBatch: (requests) => resolve().rpcBatch(requests),
+  }
+}
+
 /** Default proxy client configured from EXPO_PUBLIC_PROXY_URL and EXPO_PUBLIC_USE_MOCKS. */
-export const proxyClient: ProxyClient = createProxyClient()
+export const proxyClient: ProxyClient = createLazyDefaultProxyClient()

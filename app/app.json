@@ -59,7 +59,8 @@
           "barcodeScannerEnabled": true
         }
       ],
-      "expo-asset"
+      "expo-asset",
+      "./plugins/withDisableAndroidBackup"
     ],
     "experiments": {
       "reactCompiler": true,

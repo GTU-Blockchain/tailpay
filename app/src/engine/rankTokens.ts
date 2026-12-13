@@ -159,6 +159,9 @@ export const COST_OVERHEAD_YELLOW_PCT = 3
 /** Net cost above the payment amount (%) that turns the label red. `[Açık]`: tune with mainnet data. */
 export const COST_OVERHEAD_RED_PCT = 10
 
+/** Divergence threshold (25%) between CoinGecko price and Jupiter's implied price. */
+const PRICE_DIVERGENCE_THRESHOLD = 0.25
+
 const RISK_ORDER: Record<RiskLabel, number> = { green: 0, red: 2, yellow: 1 }
 
 export function worseRisk(a: RiskLabel, b: RiskLabel): RiskLabel {
@@ -271,6 +274,7 @@ function estimateCostFromLiquidity(targetAmountUsd: number, liquidityUsd: number
  */
 export function rankTokens(input: RankTokensInput): TokenScore[] {
   const marketMap = input.marketByMint ?? MOCK_MARKET_SNAPSHOTS
+  const divergedMints = new Set<string>()
 
   const scores: TokenScore[] = input.holdings.map((holding) => {
     const locked = Boolean(holding.isNativeSol) || isLockedToken(holding.mint)
@@ -348,20 +352,47 @@ export function rankTokens(input: RankTokensInput): TokenScore[] {
     }
 
     if (jupiterCost && jupiterCost.ok) {
-      const overheadPct = ((jupiterCost.netCostUsd - input.targetAmountUsd) / input.targetAmountUsd) * 100
-      const costRisk = costRiskLabel(jupiterCost.netCostUsd, input.targetAmountUsd)
+      const impliedPrice = jupiterCost.jupiterImpliedPriceUsd
+      const computedDiverged =
+        impliedPrice !== undefined &&
+        Number.isFinite(impliedPrice) &&
+        impliedPrice > 0 &&
+        Math.abs(priceUsd - impliedPrice) / impliedPrice > PRICE_DIVERGENCE_THRESHOLD
+      const staleNegativeCost = !Number.isFinite(jupiterCost.netCostUsd) || jupiterCost.netCostUsd < 0
+      const priceDiverged = Boolean(jupiterCost.priceDiverged) || computedDiverged || staleNegativeCost
+
+      let effectiveNetCostUsd = jupiterCost.netCostUsd
+      if (priceDiverged) {
+        divergedMints.add(holding.mint)
+        const jupRateNet =
+          impliedPrice !== undefined && Number.isFinite(impliedPrice) && impliedPrice > 0
+            ? jupiterCost.inputAmountUi * impliedPrice - jupiterCost.changeUsd
+            : input.targetAmountUsd
+        const floorCost = Math.max(input.targetAmountUsd, jupRateNet)
+        effectiveNetCostUsd =
+          Number.isFinite(jupiterCost.netCostUsd) && jupiterCost.netCostUsd >= floorCost
+            ? jupiterCost.netCostUsd
+            : floorCost
+      }
+
+      const overheadPct = ((effectiveNetCostUsd - input.targetAmountUsd) / input.targetAmountUsd) * 100
+      const costRisk = costRiskLabel(effectiveNetCostUsd, input.targetAmountUsd)
+      const baseRisk = worseRisk(marketRisk.riskLabel, costRisk)
+      const finalRisk = priceDiverged ? worseRisk(baseRisk, 'yellow') : baseRisk
+      const reasons = [
+        `Jupiter quote: sells ${formatTokenAmount(jupiterCost.inputAmountUi)} ${holding.symbol} ≈ $${effectiveNetCostUsd.toFixed(4)} after change (${formatSignedPct(overheadPct)} vs payment)`,
+        ...(priceDiverged ? ['CoinGecko price differs from Jupiter quote by >25%; cost based on Jupiter rate'] : []),
+        ...marketRisk.reasons,
+      ]
       return {
         ...tokenData,
         costSource: 'jupiter',
         locked: false,
         mint: holding.mint,
-        paymentCost: Number(jupiterCost.netCostUsd.toFixed(4)),
-        reasons: [
-          `Jupiter quote: sells ${formatTokenAmount(jupiterCost.inputAmountUi)} ${holding.symbol} ≈ $${jupiterCost.netCostUsd.toFixed(4)} after change (${formatSignedPct(overheadPct)} vs payment)`,
-          ...marketRisk.reasons,
-        ],
-        referenceConfidence,
-        riskLabel: worseRisk(marketRisk.riskLabel, costRisk),
+        paymentCost: Number(effectiveNetCostUsd.toFixed(4)),
+        reasons,
+        referenceConfidence: priceDiverged ? Math.min(referenceConfidence, 0.4) : referenceConfidence,
+        riskLabel: finalRisk,
         symbol: holding.symbol,
       }
     }
@@ -379,9 +410,17 @@ export function rankTokens(input: RankTokensInput): TokenScore[] {
     }
   })
 
-  // Sort: Jupiter-quoted by cost, then estimates by cost, then unselectable, then locked last.
+  // Sort: clean Jupiter-quoted by cost, then price-diverged Jupiter-quoted by cost, then estimates, then unselectable, then locked last.
   const group = (token: TokenScore): number =>
-    token.locked ? 3 : token.costSource === 'jupiter' ? 0 : token.costSource === 'estimate' ? 1 : 2
+    token.locked
+      ? 4
+      : token.costSource === 'jupiter'
+        ? divergedMints.has(token.mint)
+          ? 1
+          : 0
+        : token.costSource === 'estimate'
+          ? 2
+          : 3
 
   return scores.sort((a, b) => {
     const groupDiff = group(a) - group(b)

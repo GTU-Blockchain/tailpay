@@ -10,7 +10,12 @@ import { USDC_MINT } from '@/src/engine/constants'
 import { fetchJupiterCosts, selectQuoteCandidates } from '@/src/engine/jupiterCosts'
 import { fetchLiveWalletData } from '@/src/engine/liveHoldings'
 import { rankTokens } from '@/src/engine/rankTokens'
-import { fetchSplitQuote, fetchUsdcTopUpQuote, type SplitPlan } from '@/src/engine/splitPlan'
+import {
+  fetchSplitQuote,
+  fetchUsdcTopUpQuote,
+  safeFloatToNonNegativeBigInt,
+  type SplitPlan,
+} from '@/src/engine/splitPlan'
 import { USDC_DECIMALS } from '@/src/payment/types'
 import { toSelectedToken } from '@/src/engine/selectedToken'
 import type { JupiterCostResult, TokenScore } from '@/src/engine/types'
@@ -74,6 +79,7 @@ export function quotesFromRanking(
       listRisk: quoted ? risk : risk + ', estimated',
       twoStep: false,
       estimated: !quoted,
+      ...(quoted && cost.inputAmountBaseUnits ? { quotedInputAmountBaseUnits: cost.inputAmountBaseUnits } : {}),
       reasons: token.reasons,
       token: toSelectedToken(token, 'live'),
     })
@@ -136,7 +142,10 @@ export async function fetchLiveQuotes(
     targetAmountUsd: target,
   })
   const quotes = quotesFromRanking(ranked, costs, coins, target)
-  const usdcBaseUnits = BigInt(Math.floor((data.usdcBalance ?? 0) * 10 ** USDC_DECIMALS))
+  const usdcBaseUnits =
+    typeof data.usdcBalanceBaseUnits === 'bigint'
+      ? data.usdcBalanceBaseUnits
+      : safeFloatToNonNegativeBigInt((data.usdcBalance ?? 0) * 10 ** USDC_DECIMALS)
 
   // Enough USDC: paying with it directly is always on offer. It's only suggested when no coin can pay,
   // since spending the long tail is what the app is for.

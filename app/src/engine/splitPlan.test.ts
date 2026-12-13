@@ -2,7 +2,13 @@ import { describe, expect, it, vi } from 'vitest'
 import { createProxyClient } from '@/src/api'
 import type { JupBuildQuery, JupBuildResponse } from '@/src/api/contract'
 import { SKR_MINT } from '@/src/engine/constants'
-import { fetchSplitQuote, planSplits, planUsdcTopUp, SPLIT_BALANCE_MARGIN } from '@/src/engine/splitPlan'
+import {
+  fetchSplitQuote,
+  planSplits,
+  planUsdcTopUp,
+  safeFloatToNonNegativeBigInt,
+  SPLIT_BALANCE_MARGIN,
+} from '@/src/engine/splitPlan'
 import type { TokenMarketSnapshot, WalletTokenHolding } from '@/src/engine/types'
 import { USDC_MAINNET_MINT } from '@/src/solanaPay/types'
 
@@ -215,5 +221,50 @@ describe('planUsdcTopUp', () => {
     expect(planUsdcTopUp(holdings, markets, usdc(5), 0n)).toBeNull()
     expect(planUsdcTopUp(holdings, markets, usdc(5), usdc(5))).toBeNull()
     expect(planUsdcTopUp(holdings, markets, usdc(5), usdc(1))).toBeNull()
+  })
+
+  it('does not throw on huge spam tokens or non-finite values in planSplits and planUsdcTopUp', () => {
+    const SPAM_INF = 'SpamInf111111111111111111111111111111111111'
+    const SPAM_HUGE = 'SpamHuge11111111111111111111111111111111111'
+    const SPAM_NAN = 'SpamNan111111111111111111111111111111111111'
+    const holdings: WalletTokenHolding[] = [
+      { decimals: 6, mint: SPAM_INF, name: 'SPAM1', symbol: 'SPAM1', uiBalance: 1e308 },
+      { decimals: 6, mint: SPAM_HUGE, name: 'SPAM2', symbol: 'SPAM2', uiBalance: 1e25 },
+      { decimals: 6, mint: SPAM_NAN, name: 'SPAM3', symbol: 'SPAM3', uiBalance: Number.NaN },
+      coin(BONK, 3),
+      coin(POPCAT, 3),
+    ]
+    const spamMarkets: Record<string, TokenMarketSnapshot> = {
+      [BONK]: market(DEEP),
+      [POPCAT]: market(MODERATE),
+      [SPAM_HUGE]: market(LOW, { priceUsd: 10 }),
+      [SPAM_INF]: market(LOW, { priceUsd: 100 }),
+      [SPAM_NAN]: market(LOW, { priceUsd: Number.POSITIVE_INFINITY }),
+    }
+
+    // Must never throw RangeError on Infinity/NaN/huge floats when converting to BigInt.
+    const splitPlans = planSplits(holdings, spamMarkets, usdc(5))
+    expect(splitPlans.length).toBeGreaterThan(0)
+    // Infinite-product spam coin is ignored rather than throwing or entering plans.
+    expect(
+      splitPlans.every((plan) => plan.every((leg) => leg.holding.mint !== SPAM_INF && leg.holding.mint !== SPAM_NAN)),
+    ).toBe(true)
+
+    const topUp = planUsdcTopUp(holdings, spamMarkets, usdc(5), usdc(2.5))
+    expect(topUp).not.toBeNull()
+    expect(topUp?.map((leg) => leg.holding.mint)).toEqual([USDC_MAINNET_MINT, BONK])
+  })
+})
+
+describe('safeFloatToNonNegativeBigInt', () => {
+  it('returns 0n for non-finite or non-positive values and clamps huge finite values', () => {
+    expect(safeFloatToNonNegativeBigInt(Number.NaN)).toBe(0n)
+    expect(safeFloatToNonNegativeBigInt(Number.POSITIVE_INFINITY)).toBe(0n)
+    expect(safeFloatToNonNegativeBigInt(Number.NEGATIVE_INFINITY)).toBe(0n)
+    expect(safeFloatToNonNegativeBigInt(-100)).toBe(0n)
+    expect(safeFloatToNonNegativeBigInt(0)).toBe(0n)
+    expect(safeFloatToNonNegativeBigInt(1e308)).toBe(BigInt(Number.MAX_SAFE_INTEGER))
+    expect(safeFloatToNonNegativeBigInt(Number.MAX_SAFE_INTEGER * 2)).toBe(BigInt(Number.MAX_SAFE_INTEGER))
+    expect(safeFloatToNonNegativeBigInt(19_990_000.9)).toBe(19_990_000n)
   })
 })

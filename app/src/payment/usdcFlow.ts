@@ -25,6 +25,7 @@ import { proxyClient } from '@/src/api/proxyClient'
 import { isLockedToken } from '@/src/engine/constants'
 import { formatBaseUnitsDecimal } from '@/src/payment/balanceMath'
 import {
+  assertInputAmountWithinDrift,
   DEFAULT_MAX_FRESHNESS_ATTEMPTS,
   DEFAULT_MAX_QUOTE_AGE_MS,
   PaymentFlowAbortedError,
@@ -84,6 +85,8 @@ export interface UsdcTopUp {
   tokenMetadata?: { decimals?: number | null; priceUsd?: number | null }
   /** USDC base units the coin pays for; the payer's USDC pays the rest. */
   shareBaseUnits: bigint
+  /** Confirmed input base units from the quote shown to the user before sending. */
+  confirmedInputAmountBaseUnits?: bigint
 }
 
 export interface ExecuteUsdcPaymentParams extends Omit<
@@ -196,6 +199,7 @@ export async function executeUsdcPayment(params: ExecuteUsdcPaymentParams): Prom
     ready = { lastValidBlockHeight: BigInt(height), tx: null, verified }
   } else {
     let maxAccounts: MaxAccountsStep = 64
+    let baselineInput: bigint | null = topUp.confirmedInputAmountBaseUnits ?? null
     for (let attempt = 1; attempt <= maxAttempts && !ready; attempt++) {
       assertActive(payer)
       params.onProgress?.('quoting')
@@ -214,9 +218,13 @@ export async function executeUsdcPayment(params: ExecuteUsdcPaymentParams): Prom
         slippageBps: params.slippageBps,
         taker: payer,
       }
+      const initialQuote = await quoteForToken(quoteParams)
+      const initialIn = BigInt(initialQuote.inputAmountBaseUnits)
+      if (baselineInput !== null) assertInputAmountWithinDrift(initialIn, baselineInput)
+      else baselineInput = initialIn
       const tx = await shrinkIfTooLarge({
         delayFn,
-        initialQuote: await quoteForToken(quoteParams),
+        initialQuote,
         payer,
         quoteParams,
         request: request.normalizedRequest,
@@ -224,6 +232,7 @@ export async function executeUsdcPayment(params: ExecuteUsdcPaymentParams): Prom
         transferAmountBaseUnits: total,
         usdcFromEarlierSwapBaseUnits: fromUsdc,
       })
+      assertInputAmountWithinDrift(BigInt(tx.quote.inputAmountBaseUnits), baselineInput)
       maxAccounts = tx.maxAccounts
       if (nowFn() - tx.quote.quotedAtMs >= maxQuoteAgeMs) continue
       params.onProgress?.('checking')

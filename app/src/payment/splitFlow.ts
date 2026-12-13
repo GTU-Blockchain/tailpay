@@ -15,6 +15,7 @@ import { proxyClient } from '@/src/api/proxyClient'
 import { isLockedToken } from '@/src/engine/constants'
 import { formatBaseUnitsDecimal } from '@/src/payment/balanceMath'
 import {
+  assertInputAmountWithinDrift,
   DEFAULT_MAX_FRESHNESS_ATTEMPTS,
   DEFAULT_MAX_QUOTE_AGE_MS,
   PaymentFlowAbortedError,
@@ -67,6 +68,8 @@ export interface SplitPaymentLeg {
   tokenMetadata?: { decimals?: number | null; priceUsd?: number | null }
   /** USDC base units this coin pays for. */
   shareBaseUnits: bigint
+  /** Confirmed input base units from the quote shown to the user before sending. */
+  confirmedInputAmountBaseUnits?: bigint
 }
 
 export interface ExecuteSplitPaymentParams extends Omit<
@@ -165,6 +168,7 @@ export async function executeSplitPayment(params: ExecuteSplitPaymentParams): Pr
   let ready: { txs: CompiledAtomicPayTx[]; verified: VerifiedCompiledAtomicPayTx[] } | null = null
   // A route size that fitted once is where the next attempt starts, so a retry needs fewer quotes.
   const maxAccounts: MaxAccountsStep[] = legs.map(() => 64)
+  const baselineInputs: (bigint | null)[] = legs.map((leg) => leg.confirmedInputAmountBaseUnits ?? null)
 
   for (let attempt = 1; attempt <= maxAttempts && !ready; attempt++) {
     assertActive(payer)
@@ -174,6 +178,9 @@ export async function executeSplitPayment(params: ExecuteSplitPaymentParams): Pr
       if (attempt > 1 || i > 0) await delayFn(retryDelayMs)
       const legParams = { ...quoteParams[i], maxAccounts: maxAccounts[i] }
       const initialQuote = await quoteForToken(legParams)
+      const initialIn = BigInt(initialQuote.inputAmountBaseUnits)
+      if (baselineInputs[i] !== null) assertInputAmountWithinDrift(initialIn, baselineInputs[i]!)
+      else baselineInputs[i] = initialIn
       const tx =
         i < last
           ? await shrinkSwapOnlyIfTooLarge({
@@ -196,6 +203,7 @@ export async function executeSplitPayment(params: ExecuteSplitPaymentParams): Pr
               transferAmountBaseUnits: total,
               usdcFromEarlierSwapBaseUnits: earlierUsdc,
             })
+      assertInputAmountWithinDrift(BigInt(tx.quote.inputAmountBaseUnits), baselineInputs[i]!)
       maxAccounts[i] = tx.maxAccounts
       txs.push(tx)
       assertActive(payer)
@@ -205,7 +213,7 @@ export async function executeSplitPayment(params: ExecuteSplitPaymentParams): Pr
     if (!isFresh()) continue
 
     params.onProgress?.('checking')
-    const verified = txs.slice(0, last).map((tx) => verifyCompiledSwapOnlyTx(tx, { payer }))
+    const verified = await Promise.all(txs.slice(0, last).map((tx) => verifyCompiledSwapOnlyTx(tx, { payer })))
     verified.push(
       await verifyCompiledAtomicPayTx(txs[last], {
         outputMint: request.outputMint,

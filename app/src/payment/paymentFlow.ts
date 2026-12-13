@@ -11,7 +11,6 @@ import {
   getBase64Encoder,
   getTransactionDecoder,
   getTransactionEncoder,
-  getU32Decoder,
   type Instruction,
   pipe,
   setTransactionMessageComputeUnitLimit,
@@ -19,12 +18,14 @@ import {
   setTransactionMessageLifetimeUsingBlockhash,
 } from '@solana/kit'
 import {
+  ASSOCIATED_TOKEN_PROGRAM_ADDRESS,
   findAssociatedTokenPda,
   getCreateAssociatedTokenIdempotentInstruction,
   getTransferCheckedInstruction,
   TOKEN_PROGRAM_ADDRESS,
 } from '@solana-program/token'
 import { ProxyApiError, proxyClient } from '@/src/api/proxyClient'
+import { WSOL_MINT } from '@/src/engine/constants'
 import { extractActualBalanceDeltasFromTransaction, formatBaseUnitsDecimal } from '@/src/payment/balanceMath'
 import {
   BuildAtomicPayTxParams,
@@ -37,6 +38,8 @@ import {
   DEFAULT_POLL_INTERVAL_MS,
   DEFAULT_TRANSFER_COMPUTE_UNIT_LIMIT,
   MAX_ACCOUNTS_LADDER,
+  MAX_PRICE_IMPACT_RATIO,
+  MAX_QUOTE_OVER_OUTPUT_BPS,
   MAX_TX_SIZE_BYTES,
   MaxAccountsStep,
   PaymentExecutionResult,
@@ -52,31 +55,31 @@ import {
 } from '@/src/payment/types'
 import {
   assertValidAddress,
+  assertValidComputeBudgetInstruction,
   assertValidTransferAmount,
   ceilDivBigInt,
+  COMPUTE_BUDGET_PROGRAM_ADDRESS,
   convertJupInstruction,
   convertLookupTables,
   decodeBlockhashWithMetadata,
+  excludeAddressesFromLookupTables,
   isOversizedTransactionError,
+  MAX_COMPUTE_UNIT_LIMIT,
   MAX_U64,
   numberToRational,
   parseDecimalToBaseUnits,
   parseUnsignedBigInt,
+  SYSTEM_PROGRAM_ADDRESS,
+  validateJupiterInstructions,
 } from '@/src/payment/validation'
 import { assertSimulationSucceeded } from '@/src/payment/verifyTx'
 import { USDC_MAINNET_MINT } from '@/src/solanaPay/types'
-
-const COMPUTE_BUDGET_PROGRAM_ADDRESS = address('ComputeBudget111111111111111111111111111111')
-const COMPUTE_UNIT_LIMIT_DISCRIMINATOR = 2
-const COMPUTE_UNIT_PRICE_DISCRIMINATOR = 3
-const MAX_COMPUTE_UNIT_LIMIT = 1_400_000
 
 const base58Decoder = getBase58Decoder()
 const base64Decoder = getBase64Decoder()
 const base64Encoder = getBase64Encoder()
 const transactionDecoder = getTransactionDecoder()
 const transactionEncoder = getTransactionEncoder()
-const u32Decoder = getU32Decoder()
 
 const DEFINITIVE_PRE_SEND_RPC_ERROR_CODES = new Set([
   'BAD_REQUEST',
@@ -92,24 +95,6 @@ function defaultDelay(ms: number): Promise<void> {
     return Promise.resolve()
   }
   return new Promise((resolve) => setTimeout(resolve, ms))
-}
-
-function isSetComputeUnitLimitInstruction(ix: Instruction): boolean {
-  return (
-    ix.programAddress === COMPUTE_BUDGET_PROGRAM_ADDRESS &&
-    ix.data !== undefined &&
-    ix.data.byteLength === 5 &&
-    ix.data[0] === COMPUTE_UNIT_LIMIT_DISCRIMINATOR
-  )
-}
-
-function isSetComputeUnitPriceInstruction(ix: Instruction): boolean {
-  return (
-    ix.programAddress === COMPUTE_BUDGET_PROGRAM_ADDRESS &&
-    ix.data !== undefined &&
-    ix.data.byteLength === 9 &&
-    ix.data[0] === COMPUTE_UNIT_PRICE_DISCRIMINATOR
-  )
 }
 
 function assertValidComputeUnitLimit(units: number, label: string): void {
@@ -179,11 +164,46 @@ export function assertWithinLiveUsdcCap(
   return cap
 }
 
+function assertAcceptablePriceImpact(priceImpactPct: string | undefined, maxPriceImpactRatio: number): void {
+  if (priceImpactPct === undefined || priceImpactPct.trim() === '') {
+    return
+  }
+  const impact = Number(priceImpactPct)
+  if (!Number.isFinite(impact)) {
+    throw new Error(`Invalid Jupiter priceImpactPct: "${priceImpactPct}"`)
+  }
+  if (Math.abs(impact) > maxPriceImpactRatio) {
+    throw new Error(
+      `Jupiter quote price impact (${(Math.abs(impact) * 100).toFixed(2)}%) exceeds maximum allowed (${(maxPriceImpactRatio * 100).toFixed(2)}%).`,
+    )
+  }
+}
+
+function computeImpliedInputBaseUnits(
+  requiredOutputBaseUnits: bigint,
+  inBig: bigint,
+  outBig: bigint,
+  slippageBps: number,
+): bigint {
+  // Keep the slippage margin plus a 1% headroom so otherAmountThreshold stays >= requiredOutputBaseUnits.
+  if (slippageBps < 10_000) {
+    const numerator = requiredOutputBaseUnits * inBig * 101n * 10_000n
+    const denominator = outBig * 100n * (10_000n - BigInt(slippageBps))
+    return ceilDivBigInt(numerator, denominator)
+  }
+  return ceilDivBigInt(requiredOutputBaseUnits * inBig, outBig)
+}
+
 /**
  * Payment flow — docs/TECHNICAL.md "Ödeme akışı" steps 2, 3, and 4:
  * 2. Giriş miktarı: CoinGecko fiyatıyla gereken token miktarı hesaplanır, %2 fazla pay eklenir.
  * 3. Teklif: Proxy üzerinden `GET /swap/v2/build` (`taker`, `slippageBps`, `maxAccounts=64`).
  * 4. Eşik kontrolü: `otherAmountThreshold` ödeme tutarının altındaysa fazla pay %1 artırılıp yeniden istenir.
+ *
+ * Stale-price guards:
+ * - If `outAmount` exceeds `requiredOutputBaseUnits` by >10%, re-sizes input using Jupiter's implied
+ *   rate (`inAmount / outAmount`, rounding UP with the existing slippage margin) and re-quotes once.
+ * - Rejects quotes whose `priceImpactPct` exceeds `maxPriceImpactRatio` (default 5%).
  */
 export async function quoteForToken(params: QuoteForTokenParams): Promise<TokenPaymentQuote> {
   assertValidAddress(params.taker, 'taker')
@@ -227,6 +247,11 @@ export async function quoteForToken(params: QuoteForTokenParams): Promise<TokenP
     throw new Error(`retryDelayMs must be a non-negative finite number, got ${retryDelayMs}`)
   }
 
+  const maxPriceImpactRatio = params.maxPriceImpactRatio ?? MAX_PRICE_IMPACT_RATIO
+  if (!Number.isFinite(maxPriceImpactRatio) || maxPriceImpactRatio <= 0 || maxPriceImpactRatio > 1) {
+    throw new Error(`maxPriceImpactRatio must be between 0 and 1, got ${maxPriceImpactRatio}`)
+  }
+
   const client = params.client ?? proxyClient
   const delayFn = params.delayFn ?? defaultDelay
   const nowFn = params.nowFn ?? Date.now
@@ -237,7 +262,38 @@ export async function quoteForToken(params: QuoteForTokenParams): Promise<TokenP
   const outputPrice = numberToRational(outputPriceUsd, 'outputPriceUsd')
   const baseBuffer = numberToRational(initialBufferPct, 'initialBufferPct')
 
+  const fetchAndValidateBuild = async (inputUnits: bigint) => {
+    const requestedAmount = inputUnits.toString()
+    const jupBuild = await client.buildSwap({
+      amount: requestedAmount,
+      inputMint: params.inputMint,
+      maxAccounts: String(maxAccounts),
+      outputMint: params.outputMint,
+      slippageBps: String(slippageBps),
+      taker: params.taker,
+    })
+
+    if (jupBuild.inputMint !== params.inputMint || jupBuild.outputMint !== params.outputMint) {
+      throw new Error(
+        `Jupiter build mint mismatch: expected ${params.inputMint} -> ${params.outputMint}, got ${jupBuild.inputMint} -> ${jupBuild.outputMint}`,
+      )
+    }
+
+    const inBig = parseUnsignedBigInt(jupBuild.inAmount, 'jupBuild.inAmount')
+    if (jupBuild.inAmount !== requestedAmount || inBig !== inputUnits) {
+      throw new Error(`Jupiter build inAmount mismatch: requested ${requestedAmount}, got ${jupBuild.inAmount}`)
+    }
+
+    const outBig = parseUnsignedBigInt(jupBuild.outAmount, 'jupBuild.outAmount')
+    const thresholdBig = parseUnsignedBigInt(jupBuild.otherAmountThreshold, 'jupBuild.otherAmountThreshold')
+    return { inBig, jupBuild, outBig, thresholdBig }
+  }
+
+  const isOversizedOutput = (outBig: bigint): boolean =>
+    outBig * 10_000n > params.requiredOutputBaseUnits * (10_000n + MAX_QUOTE_OVER_OUTPUT_BPS)
+
   let previousInputUnits = 0n
+  let lastFailedInputUnits = 0n
   let lastThreshold = 0n
   let lastBufferPct = initialBufferPct
 
@@ -275,47 +331,70 @@ export async function quoteForToken(params: QuoteForTokenParams): Promise<TokenP
     }
     previousInputUnits = rawInputUnits
 
-    const requestedAmount = rawInputUnits.toString()
-    const jupBuild = await client.buildSwap({
-      amount: requestedAmount,
-      inputMint: params.inputMint,
-      maxAccounts: String(maxAccounts),
-      outputMint: params.outputMint,
-      slippageBps: String(slippageBps),
-      taker: params.taker,
-    })
+    const first = await fetchAndValidateBuild(rawInputUnits)
+    lastThreshold = first.thresholdBig
 
-    if (jupBuild.inputMint !== params.inputMint || jupBuild.outputMint !== params.outputMint) {
-      throw new Error(
-        `Jupiter build mint mismatch: expected ${params.inputMint} -> ${params.outputMint}, got ${jupBuild.inputMint} -> ${jupBuild.outputMint}`,
-      )
-    }
+    if (first.thresholdBig >= params.requiredOutputBaseUnits) {
+      // Stale CoinGecko price too low -> outAmount > +10% above required: resize once via Jupiter's implied rate.
+      // Never shrink back to an input amount that already failed the threshold check on an earlier attempt.
+      if (first.outBig > 0n && isOversizedOutput(first.outBig)) {
+        const resizedInputUnits = computeImpliedInputBaseUnits(
+          params.requiredOutputBaseUnits,
+          first.inBig,
+          first.outBig,
+          slippageBps,
+        )
+        if (resizedInputUnits > lastFailedInputUnits && resizedInputUnits < first.inBig) {
+          await delayFn(retryDelayMs)
+          const resized = await fetchAndValidateBuild(resizedInputUnits)
+          assertAcceptablePriceImpact(resized.jupBuild.priceImpactPct, maxPriceImpactRatio)
+          if (resized.thresholdBig < params.requiredOutputBaseUnits) {
+            throw new Error(
+              `Jupiter resized quote minimum output (${resized.thresholdBig.toString()}) fell below required output (${params.requiredOutputBaseUnits.toString()})`,
+            )
+          }
+          if (resizedInputUnits > 1n && isOversizedOutput(resized.outBig)) {
+            throw new Error(
+              `Jupiter resized quote output (${resized.outBig.toString()}) still exceeds required output (${params.requiredOutputBaseUnits.toString()}) by more than 10%`,
+            )
+          }
+          const changeBig =
+            resized.outBig > params.requiredOutputBaseUnits ? resized.outBig - params.requiredOutputBaseUnits : 0n
+          return {
+            bufferPct: currentBufferPct,
+            estimatedChangeBaseUnits: changeBig.toString(),
+            expectedOutputBaseUnits: resized.jupBuild.outAmount,
+            inputAmountBaseUnits: resized.jupBuild.inAmount,
+            inputMint: params.inputMint,
+            jupBuild: resized.jupBuild,
+            maxAccounts,
+            minOutputBaseUnits: resized.jupBuild.otherAmountThreshold,
+            outputMint: params.outputMint,
+            quotedAtMs: nowFn(),
+          }
+        }
+      }
 
-    const inBig = parseUnsignedBigInt(jupBuild.inAmount, 'jupBuild.inAmount')
-    if (jupBuild.inAmount !== requestedAmount || inBig !== rawInputUnits) {
-      throw new Error(`Jupiter build inAmount mismatch: requested ${requestedAmount}, got ${jupBuild.inAmount}`)
-    }
-
-    const outBig = parseUnsignedBigInt(jupBuild.outAmount, 'jupBuild.outAmount')
-    const thresholdBig = parseUnsignedBigInt(jupBuild.otherAmountThreshold, 'jupBuild.otherAmountThreshold')
-
-    lastThreshold = thresholdBig
-
-    if (thresholdBig >= params.requiredOutputBaseUnits) {
-      const changeBig = outBig > params.requiredOutputBaseUnits ? outBig - params.requiredOutputBaseUnits : 0n
+      assertAcceptablePriceImpact(first.jupBuild.priceImpactPct, maxPriceImpactRatio)
+      const changeBig =
+        first.outBig > params.requiredOutputBaseUnits ? first.outBig - params.requiredOutputBaseUnits : 0n
       return {
         bufferPct: currentBufferPct,
         estimatedChangeBaseUnits: changeBig.toString(),
-        expectedOutputBaseUnits: jupBuild.outAmount,
-        inputAmountBaseUnits: jupBuild.inAmount,
+        expectedOutputBaseUnits: first.jupBuild.outAmount,
+        inputAmountBaseUnits: first.jupBuild.inAmount,
         inputMint: params.inputMint,
-        jupBuild,
+        jupBuild: first.jupBuild,
         maxAccounts,
-        minOutputBaseUnits: jupBuild.otherAmountThreshold,
+        minOutputBaseUnits: first.jupBuild.otherAmountThreshold,
         outputMint: params.outputMint,
         quotedAtMs: nowFn(),
       }
     }
+
+    lastFailedInputUnits = rawInputUnits
+    // Abort immediately if price impact is already above the cap; larger buffers will only worsen it.
+    assertAcceptablePriceImpact(first.jupBuild.priceImpactPct, maxPriceImpactRatio)
   }
 
   throw new Error(
@@ -430,14 +509,14 @@ async function validateAndExtractSwapParts(params: BuildAtomicPayTxParams) {
   let jupiterPriceIx: Instruction | null = null
   const extraComputeBudgetIxs: Instruction[] = []
 
-  for (const ix of rawComputeBudgetIxs) {
-    if (isSetComputeUnitLimitInstruction(ix)) {
+  for (let idx = 0; idx < rawComputeBudgetIxs.length; idx++) {
+    const ix = rawComputeBudgetIxs[idx]
+    const parsed = assertValidComputeBudgetInstruction(ix, `Jupiter computeBudget[${idx}]`)
+    if (parsed.kind === 'limit') {
       if (jupiterLimitIx === null) {
-        const units = u32Decoder.decode(ix.data!, 1)
-        assertValidComputeUnitLimit(units, 'Jupiter SetComputeUnitLimit')
         jupiterLimitIx = ix
       }
-    } else if (isSetComputeUnitPriceInstruction(ix)) {
+    } else if (parsed.kind === 'price') {
       if (jupiterPriceIx === null) {
         jupiterPriceIx = ix
       }
@@ -457,6 +536,18 @@ async function validateAndExtractSwapParts(params: BuildAtomicPayTxParams) {
     convertJupInstruction(ix, `other[${idx}]`, payer),
   )
   const tipInstruction = jupBuild.tipInstruction ? convertJupInstruction(jupBuild.tipInstruction, 'tip', payer) : null
+
+  await validateJupiterInstructions({
+    inputMint: quoteInputMint,
+    instructions: [
+      ...setupInstructions.map((ix, idx) => ({ ix, section: `setup[${idx}]` })),
+      { isSwap: true, ix: swapInstruction, section: 'swap' },
+      ...(cleanupInstruction ? [{ ix: cleanupInstruction, section: 'cleanup' }] : []),
+      ...otherInstructions.map((ix, idx) => ({ ix, section: `other[${idx}]` })),
+      ...(tipInstruction ? [{ ix: tipInstruction, section: 'tip' }] : []),
+    ],
+    payer,
+  })
 
   const lookupTables = convertLookupTables(jupBuild.addressesByLookupTableAddress)
   const lifetime = decodeBlockhashWithMetadata(jupBuild.blockhashWithMetadata)
@@ -606,12 +697,25 @@ function compileAndEncodeV0Message(params: {
  */
 export async function buildAtomicPayTx(params: BuildAtomicPayTxParams): Promise<CompiledAtomicPayTx> {
   const parts = await validateAndExtractSwapParts(params)
-  const [createRecipientAtaIx, transferWithReferencesIx] = await buildRecipientTransferInstructions({
-    payer: parts.payer,
-    recipient: parts.recipient,
-    references: parts.references,
-    transferAmountBaseUnits: parts.transferAmountBaseUnits,
-  })
+  const usdcMint = address(USDC_MAINNET_MINT)
+  const [[payerUsdcAta], [recipientUsdcAta], [createRecipientAtaIx, transferWithReferencesIx]] = await Promise.all([
+    findAssociatedTokenPda({
+      mint: usdcMint,
+      owner: parts.payer,
+      tokenProgram: TOKEN_PROGRAM_ADDRESS,
+    }),
+    findAssociatedTokenPda({
+      mint: usdcMint,
+      owner: parts.recipient,
+      tokenProgram: TOKEN_PROGRAM_ADDRESS,
+    }),
+    buildRecipientTransferInstructions({
+      payer: parts.payer,
+      recipient: parts.recipient,
+      references: parts.references,
+      transferAmountBaseUnits: parts.transferAmountBaseUnits,
+    }),
+  ])
 
   const trailingInstructions: Instruction[] = [
     ...(parts.jupiterPriceIx ? [parts.jupiterPriceIx] : []),
@@ -625,11 +729,25 @@ export async function buildAtomicPayTx(params: BuildAtomicPayTxParams): Promise<
     ...(parts.tipInstruction ? [parts.tipInstruction] : []),
   ]
 
+  // Never allow untrusted Jupiter ALTs to supply any account used by our payment instructions.
+  const protectedStaticAddresses = new Set([
+    parts.payer,
+    payerUsdcAta,
+    parts.recipient,
+    recipientUsdcAta,
+    usdcMint,
+    TOKEN_PROGRAM_ADDRESS,
+    ASSOCIATED_TOKEN_PROGRAM_ADDRESS,
+    SYSTEM_PROGRAM_ADDRESS,
+    ...parts.references,
+  ])
+  const sanitizedLookupTables = excludeAddressesFromLookupTables(parts.lookupTables, protectedStaticAddresses)
+
   return compileAndEncodeV0Message({
     defaultComputeUnitLimit: parts.defaultComputeUnitLimit,
     lifetime: parts.lifetime,
     limitIx: parts.jupiterLimitIx,
-    lookupTables: parts.lookupTables,
+    lookupTables: sanitizedLookupTables,
     payer: parts.payer,
     quote: parts.quote,
     trailingInstructions,
@@ -643,6 +761,19 @@ export async function buildAtomicPayTx(params: BuildAtomicPayTxParams): Promise<
  */
 export async function buildSwapOnlyTx(params: BuildAtomicPayTxParams): Promise<CompiledAtomicPayTx> {
   const parts = await validateAndExtractSwapParts(params)
+  const usdcMint = address(USDC_MAINNET_MINT)
+  const [[payerUsdcAta], [payerWsolAta]] = await Promise.all([
+    findAssociatedTokenPda({
+      mint: usdcMint,
+      owner: parts.payer,
+      tokenProgram: TOKEN_PROGRAM_ADDRESS,
+    }),
+    findAssociatedTokenPda({
+      mint: address(WSOL_MINT),
+      owner: parts.payer,
+      tokenProgram: TOKEN_PROGRAM_ADDRESS,
+    }),
+  ])
 
   const trailingInstructions: Instruction[] = [
     ...(parts.jupiterPriceIx ? [parts.jupiterPriceIx] : []),
@@ -654,11 +785,22 @@ export async function buildSwapOnlyTx(params: BuildAtomicPayTxParams): Promise<C
     ...(parts.tipInstruction ? [parts.tipInstruction] : []),
   ]
 
+  const protectedStaticAddresses = new Set([
+    parts.payer,
+    payerUsdcAta,
+    payerWsolAta,
+    usdcMint,
+    TOKEN_PROGRAM_ADDRESS,
+    ASSOCIATED_TOKEN_PROGRAM_ADDRESS,
+    SYSTEM_PROGRAM_ADDRESS,
+  ])
+  const sanitizedLookupTables = excludeAddressesFromLookupTables(parts.lookupTables, protectedStaticAddresses)
+
   return compileAndEncodeV0Message({
     defaultComputeUnitLimit: parts.defaultComputeUnitLimit,
     lifetime: parts.lifetime,
     limitIx: parts.jupiterLimitIx,
-    lookupTables: parts.lookupTables,
+    lookupTables: sanitizedLookupTables,
     payer: parts.payer,
     quote: parts.quote,
     trailingInstructions,

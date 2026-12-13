@@ -25,6 +25,7 @@ import {
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createProxyClient, MOCK_MINTS, ProxyClient } from '@/src/api'
 import { JupBuildQuery, JupBuildResponse, JupInstruction } from '@/src/api/contract'
+import { NATIVE_SOL_MINT, setSkrSpendable, SKR_MINT, WSOL_MINT } from '@/src/engine/constants'
 import {
   buildSwapOnlyTx,
   buildTransferOnlyTx,
@@ -255,10 +256,19 @@ describe('two-transaction fallback trigger gating', () => {
 
 describe('Transaction A (swap-only) and Transaction B (transfer-only) shape & instruction order', () => {
   it('builds Tx A with exact swap-only order and Tx B with exact compute budget + ATA + transferChecked + ordered references', async () => {
-    const setupProg = testAddress(111)
-    const cleanupProg = testAddress(112)
-    const otherProg = testAddress(113)
-    const tipProg = testAddress(114)
+    const SYSTEM_PROGRAM = '11111111111111111111111111111111'
+    const [[payerUsdcAta], [payerWsolAta]] = await Promise.all([
+      findAssociatedTokenPda({
+        mint: address(USDC_MAINNET_MINT),
+        owner: throwawayPayer,
+        tokenProgram: TOKEN_PROGRAM_ADDRESS,
+      }),
+      findAssociatedTokenPda({
+        mint: address(MOCK_MINTS.WSOL),
+        owner: throwawayPayer,
+        tokenProgram: TOKEN_PROGRAM_ADDRESS,
+      }),
+    ])
     const ref1 = testAddress(201)
     const ref2 = testAddress(202)
     const altAddr = testAddress(250)
@@ -275,9 +285,30 @@ describe('Transaction A (swap-only) and Transaction B (transfer-only) shape & in
       },
       {
         addressesByLookupTableAddress: { [altAddr]: [poolAcc] },
-        cleanupInstruction: makeIx(cleanupProg, [7]),
-        otherInstructions: [makeIx(otherProg, [8])],
-        setupInstructions: [makeIx(setupProg, [3])],
+        cleanupInstruction: makeIx(
+          TOKEN_PROGRAM_ADDRESS,
+          [9],
+          [
+            { isSigner: false, isWritable: true, pubkey: payerWsolAta },
+            { isSigner: false, isWritable: true, pubkey: throwawayPayer },
+            { isSigner: true, isWritable: false, pubkey: throwawayPayer },
+          ],
+        ),
+        otherInstructions: [makeIx(COMPUTE_BUDGET_PROGRAM, [1, 0, 0, 1, 0])], // RequestHeapFrame(65536)
+        setupInstructions: [
+          makeIx(
+            ASSOCIATED_TOKEN_PROGRAM_ADDRESS,
+            [1],
+            [
+              { isSigner: true, isWritable: true, pubkey: throwawayPayer },
+              { isSigner: false, isWritable: true, pubkey: payerUsdcAta },
+              { isSigner: false, isWritable: false, pubkey: throwawayPayer },
+              { isSigner: false, isWritable: false, pubkey: USDC_MAINNET_MINT },
+              { isSigner: false, isWritable: false, pubkey: SYSTEM_PROGRAM },
+              { isSigner: false, isWritable: false, pubkey: TOKEN_PROGRAM_ADDRESS },
+            ],
+          ),
+        ],
         swapInstruction: makeIx(
           JUPITER_PROGRAM,
           [4],
@@ -286,7 +317,14 @@ describe('Transaction A (swap-only) and Transaction B (transfer-only) shape & in
             { isSigner: false, isWritable: true, pubkey: poolAcc },
           ],
         ),
-        tipInstruction: makeIx(tipProg, [9]),
+        tipInstruction: makeIx(
+          SYSTEM_PROGRAM,
+          [2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], // self transfer 0 lamports
+          [
+            { isSigner: true, isWritable: true, pubkey: throwawayPayer },
+            { isSigner: false, isWritable: true, pubkey: throwawayPayer },
+          ],
+        ),
       },
     )
 
@@ -338,11 +376,11 @@ describe('Transaction A (swap-only) and Transaction B (transfer-only) shape & in
     expect(decompA.instructions.map((ix) => ix.programAddress)).toEqual([
       COMPUTE_BUDGET_PROGRAM, // limit
       COMPUTE_BUDGET_PROGRAM, // price
-      setupProg, // setup
+      ASSOCIATED_TOKEN_PROGRAM_ADDRESS, // setup
       JUPITER_PROGRAM, // swap
-      cleanupProg, // cleanup
-      otherProg, // other
-      tipProg, // tip
+      TOKEN_PROGRAM_ADDRESS, // cleanup
+      COMPUTE_BUDGET_PROGRAM, // other
+      SYSTEM_PROGRAM, // tip
     ])
 
     // Decode Tx B
@@ -817,5 +855,52 @@ describe('executeTwoTxFallbackPayment — signing, verification, simulate-only, 
     expect(result.twoTxFallback?.transferStep.status).toBe('expired')
     expect(result.twoTxFallback?.userKeepsUsdc).toBe(true)
     expect(result.errorMessage).toMatch(/blockhash expired/i)
+  })
+
+  it('rejects locked tokens (SOL, wSOL, locked SKR) before quoting or signing, and allows unlocked SKR', async () => {
+    const buildSwap = vi.fn(async (query: JupBuildQuery) => makeJupBuildForQuery(query))
+    const signTransactions = vi.fn(async (payloads: Uint8Array[]) =>
+      Promise.all(payloads.map(async (p) => (await signWire(p)).signedBytes)),
+    )
+    const client = {
+      ...createProxyClient({ useMocks: true }),
+      buildSwap,
+      rpc: vi.fn(async (method: string) => {
+        if (method === 'simulateTransaction') return { context: { slot: 1 }, value: { err: null, logs: [] } }
+        throw new Error(`Unexpected RPC method: ${method}`)
+      }),
+    } as unknown as ProxyClient
+
+    const base = {
+      client,
+      delayFn: noDelay,
+      request: validRequest,
+      simulateOnly: true,
+      useMocks: true,
+      wallet: {
+        account: { address: throwawayPayer, label: 'Throwaway' },
+        chain: REQUIRED_WALLET_CHAIN,
+        signTransactions,
+      },
+    }
+
+    setSkrSpendable(false)
+    try {
+      for (const mint of [NATIVE_SOL_MINT, WSOL_MINT, SKR_MINT]) {
+        await expect(executeTwoTxFallbackPayment({ ...base, selectedTokenMint: mint })).rejects.toThrow(/locked/i)
+      }
+      expect(buildSwap).not.toHaveBeenCalled()
+      expect(signTransactions).not.toHaveBeenCalled()
+
+      // Unlocking SKR in settings permits two-tx fallback spending of SKR normally.
+      setSkrSpendable(true)
+      const result = await executeTwoTxFallbackPayment({ ...base, selectedTokenMint: SKR_MINT })
+      expect(result.status).toBe('confirmed')
+      expect(result.simulated).toBe(true)
+      expect(buildSwap).toHaveBeenCalled()
+      expect(signTransactions).toHaveBeenCalledTimes(1)
+    } finally {
+      setSkrSpendable(false)
+    }
   })
 })

@@ -21,7 +21,14 @@ import {
   TRANSFER_CHECKED_DISCRIMINATOR,
 } from '@solana-program/token'
 import { CompiledAtomicPayTx, USDC_DECIMALS } from '@/src/payment/types'
-import { convertLookupTables } from '@/src/payment/validation'
+import {
+  ALLOWED_SWAP_PROGRAM_ADDRESSES,
+  assertValidAddress,
+  assertValidComputeBudgetInstruction,
+  convertLookupTables,
+  SYSTEM_PROGRAM_ADDRESS,
+  validateJupiterInstructions,
+} from '@/src/payment/validation'
 import { USDC_MAINNET_MINT } from '@/src/solanaPay/types'
 
 const base58Decoder = getBase58Decoder()
@@ -161,6 +168,8 @@ export function isExpectedSimulateOnlyTransferInsufficientFunds(simulationResult
   return false
 }
 
+type CompiledV0Message = Extract<ReturnType<typeof compiledMessageDecoder.decode>, { version: 0 }>
+
 function decodeAndVerifyV0Header(
   tx: CompiledAtomicPayTx,
   payer: Address,
@@ -168,6 +177,7 @@ function decodeAndVerifyV0Header(
 ): {
   wireBytes: Uint8Array
   messageBytes: Uint8Array
+  compiledMsg: CompiledV0Message
   decompiled: Extract<ReturnType<typeof decompileTransactionMessage>, { version: 0 }>
 } {
   const wireBytes = new Uint8Array(base64Encoder.encode(tx.serializedBase64))
@@ -206,16 +216,63 @@ function decodeAndVerifyV0Header(
   }
 
   return {
+    compiledMsg,
     decompiled,
     messageBytes: new Uint8Array(decodedTx.messageBytes),
     wireBytes,
   }
 }
 
+function assertCompiledInstructionUsesOnlyStaticAccounts(
+  compiledMsg: CompiledV0Message,
+  instructionIndex: number,
+  expectedProgram: Address,
+  expectedAccounts: readonly Address[],
+  label: string,
+): void {
+  const compiledIx = compiledMsg.instructions[instructionIndex]
+  if (!compiledIx) {
+    throw new Error(`Missing compiled instruction[${instructionIndex}] for ${label}`)
+  }
+
+  const staticAccounts = compiledMsg.staticAccounts
+  const staticCount = staticAccounts.length
+
+  if (compiledIx.programAddressIndex >= staticCount) {
+    throw new Error(`${label} program must be a static account (not ALT-loaded)`)
+  }
+  if (staticAccounts[compiledIx.programAddressIndex] !== expectedProgram) {
+    throw new Error(
+      `${label} static program (${staticAccounts[compiledIx.programAddressIndex]}) does not match expected (${expectedProgram})`,
+    )
+  }
+
+  const accountIndices = compiledIx.accountIndices ?? []
+  if (accountIndices.length !== expectedAccounts.length) {
+    throw new Error(
+      `${label} account count (${accountIndices.length}) does not match expected (${expectedAccounts.length})`,
+    )
+  }
+
+  for (let i = 0; i < accountIndices.length; i++) {
+    const accIdx = accountIndices[i]
+    if (accIdx >= staticCount) {
+      throw new Error(
+        `${label} account[${i}] is ALT-loaded (index ${accIdx} >= ${staticCount} static accounts); all payment accounts must be static`,
+      )
+    }
+    const staticAddr = staticAccounts[accIdx]
+    if (staticAddr !== expectedAccounts[i]) {
+      throw new Error(`${label} static account[${i}] (${staticAddr}) does not match expected (${expectedAccounts[i]})`)
+    }
+  }
+}
+
 async function verifyTransferInstructionsInMessage(
   decompiled: Extract<ReturnType<typeof decompileTransactionMessage>, { version: 0 }>,
+  compiledMsg: CompiledV0Message,
   expected: ExpectedAtomicPayTx,
-): Promise<void> {
+): Promise<{ createAtaIndex: number; transferIndex: number }> {
   const expectedMint = expected.outputMint ?? address(USDC_MAINNET_MINT)
   if (expectedMint !== USDC_MAINNET_MINT) {
     throw new Error(`Expected output mint must be mainnet USDC (${USDC_MAINNET_MINT}), got ${expectedMint}`)
@@ -324,36 +381,101 @@ async function verifyTransferInstructionsInMessage(
       throw new Error(`Transfer reference[${i}] (${actualRef.address}) must be read-only non-signer`)
     }
   }
+
+  // Anti-ALT-spoofing: assert directly on the raw compiled message that EVERY account of our
+  // CreateAssociatedTokenIdempotent and transferChecked instructions (including all references)
+  // resolves from `compiledMsg.staticAccounts` rather than an untrusted Address Lookup Table.
+  const createAtaIndex = transferIndex - 1
+  assertCompiledInstructionUsesOnlyStaticAccounts(
+    compiledMsg,
+    createAtaIndex,
+    ASSOCIATED_TOKEN_PROGRAM_ADDRESS,
+    [
+      expected.payer,
+      expectedRecipientAta,
+      expected.recipient,
+      expectedMint,
+      SYSTEM_PROGRAM_ADDRESS,
+      TOKEN_PROGRAM_ADDRESS,
+    ],
+    'Recipient USDC ATA creation',
+  )
+  assertCompiledInstructionUsesOnlyStaticAccounts(
+    compiledMsg,
+    transferIndex,
+    TOKEN_PROGRAM_ADDRESS,
+    [expectedPayerAta, expectedMint, expectedRecipientAta, expected.payer, ...expected.references],
+    'USDC transferChecked',
+  )
+
+  return { createAtaIndex, transferIndex }
 }
 
 /**
  * Decodes a compiled unsigned v0 atomic transaction right before signing and verifies that its
- * fee payer, sole signer, recipient USDC ATA, mint, decimals, exact amount, and ordered
- * read-only non-signer references match the payment request shown on screen.
+ * fee payer, sole signer, recipient USDC ATA, mint, decimals, exact amount, ordered
+ * read-only non-signer references, and EVERY Jupiter instruction match the security allowlist.
  */
 export async function verifyCompiledAtomicPayTx(
   tx: CompiledAtomicPayTx,
   expected: ExpectedAtomicPayTx,
 ): Promise<VerifiedCompiledAtomicPayTx> {
-  const { decompiled, messageBytes, wireBytes } = decodeAndVerifyV0Header(tx, expected.payer, true)
-  await verifyTransferInstructionsInMessage(decompiled, expected)
+  const { compiledMsg, decompiled, messageBytes, wireBytes } = decodeAndVerifyV0Header(tx, expected.payer, true)
+  const { createAtaIndex, transferIndex } = await verifyTransferInstructionsInMessage(decompiled, compiledMsg, expected)
+
+  const jupEntries = decompiled.instructions.flatMap((ix, idx) =>
+    idx === createAtaIndex || idx === transferIndex ? [] : [{ ix, section: `compiled[${idx}]` }],
+  )
+  const hasSwapBeforeTransfer = decompiled.instructions.some(
+    (ix, idx) => idx < createAtaIndex && ALLOWED_SWAP_PROGRAM_ADDRESSES.has(ix.programAddress),
+  )
+  if (!hasSwapBeforeTransfer) {
+    throw new Error('Atomic payment transaction is missing an allowlisted Jupiter swap instruction before transfer')
+  }
+
+  const inputMint = assertValidAddress(tx.quote.inputMint, 'tx.quote.inputMint')
+  await validateJupiterInstructions({
+    allowSwapProgramInAnySection: true,
+    inputMint,
+    instructions: jupEntries,
+    payer: expected.payer,
+  })
+
   return { messageBytes, wireBytes }
 }
 
 /**
- * Decodes and verifies Transaction A (swap-only) in the two-transaction fallback right before signing:
- * fee payer, sole signer, v0 message, Jupiter swap instruction present, and no SPL transferChecked.
+ * Decodes and verifies Transaction A (swap-only) in the two-transaction fallback / split payment
+ * right before signing: fee payer, sole signer, v0 message, allowlisted Jupiter swap program
+ * (never trusting `jupBuild.swapInstruction.programId`), all instructions validated against the
+ * allowlist, and no SPL transferChecked.
  */
-export function verifyCompiledSwapOnlyTx(
+export async function verifyCompiledSwapOnlyTx(
   tx: CompiledAtomicPayTx,
   expected: { payer: Address; swapProgramAddress?: Address },
-): VerifiedCompiledAtomicPayTx {
+): Promise<VerifiedCompiledAtomicPayTx> {
   const { decompiled, messageBytes, wireBytes } = decodeAndVerifyV0Header(tx, expected.payer, true)
-  const expectedSwapProgram = expected.swapProgramAddress ?? address(tx.quote.jupBuild.swapInstruction.programId)
 
-  const hasSwapIx = decompiled.instructions.some((ix) => ix.programAddress === expectedSwapProgram)
+  if (expected.swapProgramAddress !== undefined && !ALLOWED_SWAP_PROGRAM_ADDRESSES.has(expected.swapProgramAddress)) {
+    throw new Error(`Expected swap program (${expected.swapProgramAddress}) is not in the swap program allowlist`)
+  }
+  const jupSwapProgram = assertValidAddress(
+    tx.quote.jupBuild.swapInstruction.programId,
+    'jupBuild.swapInstruction.programId',
+  )
+  if (!ALLOWED_SWAP_PROGRAM_ADDRESSES.has(jupSwapProgram)) {
+    throw new Error(`Jupiter swap program (${jupSwapProgram}) is not in the swap program allowlist`)
+  }
+
+  const hasSwapIx = decompiled.instructions.some((ix) =>
+    expected.swapProgramAddress !== undefined
+      ? ix.programAddress === expected.swapProgramAddress
+      : ALLOWED_SWAP_PROGRAM_ADDRESSES.has(ix.programAddress),
+  )
   if (!hasSwapIx) {
-    throw new Error(`Swap transaction is missing Jupiter swap instruction (${expectedSwapProgram})`)
+    throw new Error(
+      `Swap transaction is missing an allowlisted Jupiter swap instruction (${expected.swapProgramAddress ?? jupSwapProgram})`,
+    )
   }
 
   const hasTransferChecked = decompiled.instructions.some(
@@ -363,59 +485,216 @@ export function verifyCompiledSwapOnlyTx(
     throw new Error('Swap-only transaction must not include an SPL Token transferChecked instruction')
   }
 
+  const inputMint = assertValidAddress(tx.quote.inputMint, 'tx.quote.inputMint')
+  await validateJupiterInstructions({
+    allowSwapProgramInAnySection: true,
+    inputMint,
+    instructions: decompiled.instructions.map((ix, idx) => ({ ix, section: `compiled[${idx}]` })),
+    payer: expected.payer,
+  })
+
   return { messageBytes, wireBytes }
+}
+
+function verifyTransferOnlyExtraInstructions(
+  decompiled: Extract<ReturnType<typeof decompileTransactionMessage>, { version: 0 }>,
+  createAtaIndex: number,
+  transferIndex: number,
+): void {
+  for (let idx = 0; idx < decompiled.instructions.length; idx++) {
+    if (idx === createAtaIndex || idx === transferIndex) continue
+    assertValidComputeBudgetInstruction(decompiled.instructions[idx], `Transfer-only instruction[${idx}]`)
+  }
 }
 
 /**
  * Verifies a payment made straight from the payer's USDC (no swap) right before signing: fee payer,
- * sole signer, idempotent recipient USDC ATA creation, exact transferChecked, ordered references.
+ * sole signer, idempotent recipient USDC ATA creation, exact transferChecked, ordered references,
+ * and only valid ComputeBudget extra instructions.
  */
 export async function verifyCompiledDirectUsdcTx(
   tx: Pick<CompiledAtomicPayTx, 'serializedBase64' | 'byteLength'>,
   expected: ExpectedAtomicPayTx,
 ): Promise<VerifiedCompiledAtomicPayTx> {
   // Without lookup tables the header check never reads a quote, and this transaction has none.
-  const { decompiled, messageBytes, wireBytes } = decodeAndVerifyV0Header(
+  const { compiledMsg, decompiled, messageBytes, wireBytes } = decodeAndVerifyV0Header(
     tx as CompiledAtomicPayTx,
     expected.payer,
     false,
   )
-  await verifyTransferInstructionsInMessage(decompiled, expected)
+  const { createAtaIndex, transferIndex } = await verifyTransferInstructionsInMessage(decompiled, compiledMsg, expected)
+  verifyTransferOnlyExtraInstructions(decompiled, createAtaIndex, transferIndex)
   return { messageBytes, wireBytes }
 }
 
 /**
  * Decodes and verifies Transaction B (transfer-only) in the two-transaction fallback right before signing:
- * fee payer, sole signer, idempotent recipient USDC ATA creation, exact transferChecked, and ordered references.
+ * fee payer, sole signer, idempotent recipient USDC ATA creation, exact transferChecked, ordered references,
+ * and only valid ComputeBudget extra instructions.
  */
 export async function verifyCompiledTransferOnlyTx(
   tx: CompiledAtomicPayTx,
   expected: ExpectedAtomicPayTx,
 ): Promise<VerifiedCompiledAtomicPayTx> {
-  const { decompiled, messageBytes, wireBytes } = decodeAndVerifyV0Header(tx, expected.payer, false)
-  await verifyTransferInstructionsInMessage(decompiled, expected)
+  const { compiledMsg, decompiled, messageBytes, wireBytes } = decodeAndVerifyV0Header(tx, expected.payer, false)
+  const { createAtaIndex, transferIndex } = await verifyTransferInstructionsInMessage(decompiled, compiledMsg, expected)
+  verifyTransferOnlyExtraInstructions(decompiled, createAtaIndex, transferIndex)
   return { messageBytes, wireBytes }
 }
 
+/** Lighthouse assertion program that Phantom appends as transaction guards. */
+export const LIGHTHOUSE_PROGRAM_ADDRESS = address('L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95')
+
+/** Maximum number of guard instructions a wallet may append. */
+const MAX_WALLET_GUARD_INSTRUCTIONS = 4
+
+type ResolvedAccount = { key: string; signer: boolean; writable: boolean }
+
+function resolveCompiledAccount(msg: CompiledV0Message, index: number): ResolvedAccount {
+  const statics = msg.staticAccounts
+  const { numSignerAccounts, numReadonlySignerAccounts, numReadonlyNonSignerAccounts } = msg.header
+  if (index < statics.length) {
+    const signer = index < numSignerAccounts
+    const writable = signer
+      ? index < numSignerAccounts - numReadonlySignerAccounts
+      : index < statics.length - numReadonlyNonSignerAccounts
+    return { key: `s:${statics[index]}`, signer, writable }
+  }
+  let offset = index - statics.length
+  const lookups = msg.addressTableLookups ?? []
+  for (const lookup of lookups) {
+    if (offset < lookup.writableIndexes.length) {
+      return { key: `w:${lookup.lookupTableAddress}:${lookup.writableIndexes[offset]}`, signer: false, writable: true }
+    }
+    offset -= lookup.writableIndexes.length
+  }
+  for (const lookup of lookups) {
+    if (offset < lookup.readonlyIndexes.length) {
+      return { key: `r:${lookup.lookupTableAddress}:${lookup.readonlyIndexes[offset]}`, signer: false, writable: false }
+    }
+    offset -= lookup.readonlyIndexes.length
+  }
+  throw new Error(`Account index ${index} is out of range in the signed transaction message.`)
+}
+
+function decodeV0Message(bytes: ReadonlyUint8ArrayLike, label: string): CompiledV0Message {
+  const decoded = compiledMessageDecoder.decode(Uint8Array.from({ length: bytes.byteLength }, (_, i) => bytes[i]))
+  if (decoded.version !== 0) {
+    throw new Error(`${label} transaction message must be v0.`)
+  }
+  return decoded as CompiledV0Message
+}
+
+function sameBytes(a: ReadonlyUint8ArrayLike | undefined, b: ReadonlyUint8ArrayLike | undefined): boolean {
+  const la = a?.byteLength ?? 0
+  const lb = b?.byteLength ?? 0
+  if (la !== lb) return false
+  for (let i = 0; i < la; i++) if (a![i] !== b![i]) return false
+  return true
+}
+
 /**
- * Verifies that the signed transaction message bytes returned by the wallet are byte-for-byte
- * identical to the compiled message bytes we sent.
+ * Verifies the message the wallet signed against the message we built.
  *
- * Isolated in one function because some wallets (e.g. Phantom Lighthouse) may prepend/append
- * guard instructions; we will verify exact device behavior before relaxing this check.
+ * Byte-identical messages pass. The only modification accepted is the one Phantom makes: appending
+ * up to {@link MAX_WALLET_GUARD_INSTRUCTIONS} Lighthouse assertion instructions after all of ours.
+ * Everything else must match exactly: fee payer and signers, blockhash, lookup tables, and every
+ * original instruction (program, resolved accounts with their signer/writable roles, and data).
+ * The only new account the wallet may add is the Lighthouse program itself, and guard instructions
+ * may only reference accounts our message already contains. Lighthouse instructions are read-only
+ * assertions (Phantom checks the payer's balances with them). They cannot move funds or change
+ * what our instructions do. They can only make the transaction fail.
  */
 export function assertIdenticalTransactionMessageBytes(
   expectedMessageBytes: ReadonlyUint8ArrayLike,
   signedMessageBytes: ReadonlyUint8ArrayLike,
 ): void {
-  if (expectedMessageBytes.byteLength !== signedMessageBytes.byteLength) {
-    throw new Error(
-      `Wallet modified the transaction message (expected ${expectedMessageBytes.byteLength} bytes, got ${signedMessageBytes.byteLength} bytes).`,
-    )
+  if (sameBytes(expectedMessageBytes, signedMessageBytes)) {
+    return
   }
-  for (let i = 0; i < expectedMessageBytes.byteLength; i++) {
-    if (expectedMessageBytes[i] !== signedMessageBytes[i]) {
-      throw new Error(`Wallet modified the transaction message bytes (first difference at byte ${i}).`)
+
+  const modified = (detail: string) =>
+    new Error(
+      `Wallet modified the transaction message (expected ${expectedMessageBytes.byteLength} bytes, got ${signedMessageBytes.byteLength} bytes): ${detail}.`,
+    )
+
+  let expected: CompiledV0Message
+  let signed: CompiledV0Message
+  try {
+    expected = decodeV0Message(expectedMessageBytes, 'Expected')
+    signed = decodeV0Message(signedMessageBytes, 'Signed')
+  } catch (error) {
+    throw modified(error instanceof Error ? error.message : String(error))
+  }
+
+  if (
+    signed.header.numSignerAccounts !== expected.header.numSignerAccounts ||
+    signed.header.numReadonlySignerAccounts !== expected.header.numReadonlySignerAccounts
+  ) {
+    throw modified('signer set changed')
+  }
+  for (let i = 0; i < expected.header.numSignerAccounts; i++) {
+    if (signed.staticAccounts[i] !== expected.staticAccounts[i]) {
+      throw modified('fee payer or signer changed')
+    }
+  }
+  if (signed.lifetimeToken !== expected.lifetimeToken) {
+    throw modified('blockhash changed')
+  }
+  const expectedLookups = JSON.stringify(expected.addressTableLookups ?? [])
+  if (JSON.stringify(signed.addressTableLookups ?? []) !== expectedLookups) {
+    throw modified('address lookup tables changed')
+  }
+
+  const expectedStatics = new Set<string>(expected.staticAccounts)
+  const added = signed.staticAccounts.filter((a) => !expectedStatics.has(a))
+  if (added.length > 1 || (added.length === 1 && added[0] !== LIGHTHOUSE_PROGRAM_ADDRESS)) {
+    throw modified('wallet added unexpected accounts')
+  }
+  if (signed.staticAccounts.length !== expected.staticAccounts.length + added.length) {
+    throw modified('static accounts changed')
+  }
+
+  const extra = signed.instructions.length - expected.instructions.length
+  if (extra <= 0 || extra > MAX_WALLET_GUARD_INSTRUCTIONS) {
+    throw modified('instruction count changed')
+  }
+
+  expected.instructions.forEach((ix, i) => {
+    const got = signed.instructions[i]
+    const expProgram = resolveCompiledAccount(expected, ix.programAddressIndex)
+    const gotProgram = resolveCompiledAccount(signed, got.programAddressIndex)
+    if (expProgram.key !== gotProgram.key) {
+      throw modified(`instruction ${i} program changed`)
+    }
+    const expAccounts = ix.accountIndices ?? []
+    const gotAccounts = got.accountIndices ?? []
+    if (expAccounts.length !== gotAccounts.length) {
+      throw modified(`instruction ${i} accounts changed`)
+    }
+    expAccounts.forEach((idx, j) => {
+      const a = resolveCompiledAccount(expected, idx)
+      const b = resolveCompiledAccount(signed, gotAccounts[j])
+      if (a.key !== b.key || a.signer !== b.signer || a.writable !== b.writable) {
+        throw modified(`instruction ${i} account ${j} changed`)
+      }
+    })
+    if (!sameBytes(ix.data, got.data)) {
+      throw modified(`instruction ${i} data changed`)
+    }
+  })
+
+  for (let i = expected.instructions.length; i < signed.instructions.length; i++) {
+    const guard = signed.instructions[i]
+    const program = resolveCompiledAccount(signed, guard.programAddressIndex)
+    if (program.key !== `s:${LIGHTHOUSE_PROGRAM_ADDRESS}`) {
+      throw modified(`appended instruction ${i} is not a Lighthouse guard`)
+    }
+    for (const idx of guard.accountIndices ?? []) {
+      const account = resolveCompiledAccount(signed, idx)
+      if (!account.key.startsWith('s:') || !expectedStatics.has(account.key.slice(2))) {
+        throw modified(`appended guard instruction ${i} references an account outside the payment`)
+      }
     }
   }
 }

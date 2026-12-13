@@ -237,8 +237,8 @@ async function checkUsdcAtaExists(client: ProxyClient, owner: string): Promise<b
     owner: address(owner),
     tokenProgram: TOKEN_PROGRAM_ADDRESS,
   })
-  const info = await client.rpc<{ value: unknown }>('getAccountInfo', [ata, { encoding: 'base64' }])
-  return info?.value !== null
+  const info = await client.rpc<{ value: unknown[] }>('getMultipleAccounts', [[ata], { encoding: 'base64' }])
+  return (info?.value?.[0] ?? null) !== null
 }
 
 function makePaymentRequest(recipient: string, reference: string): SolanaPayTransferRequest {

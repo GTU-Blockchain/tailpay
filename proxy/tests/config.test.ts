@@ -8,7 +8,7 @@ describe('loadConfig', () => {
     expect(config.port).toBe(8787)
     expect(config.allowedOrigins).toEqual([])
     expect(config.rateLimitPerMin).toBe(60)
-    expect(config.jupRateLimitPerMin).toBe(30)
+    expect(config.jupRateLimitPerMin).toBe(60)
     expect(config.coingeckoKeyType).toBe('demo')
     expect(config.coingeckoApiBase).toBe(COINGECKO_DEMO_BASE)
     expect(config.coingeckoAuthHeader).toBe('x-cg-demo-api-key')
