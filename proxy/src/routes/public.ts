@@ -6,9 +6,10 @@ export const ANDROID_PACKAGE_NAME = 'com.gtublockchain.tailpay'
 
 /**
  * SHA-256 certificate fingerprint of the Android release keystore (`tailpay-release.keystore`).
- * Public value served at `/.well-known/assetlinks.json`; fill in once the release keystore is created.
+ * Public value served at `/.well-known/assetlinks.json`.
  */
-export const ANDROID_RELEASE_CERT_SHA256 = 'TODO:RELEASE_CERT_SHA256'
+export const ANDROID_RELEASE_CERT_SHA256 =
+  '24:93:12:9C:2A:3D:4E:7A:1E:CF:5A:AC:B0:60:01:16:1E:12:84:B3:89:3D:47:64:2F:70:97:D1:18:47:42:61'
 
 export interface DigitalAssetLinkStatement {
   relation: readonly string[]
