@@ -36,6 +36,7 @@ const envSchema = z.object({
   PORT: positiveInt(8787, 65535),
   ALLOWED_ORIGINS: z.string().optional().default(''),
   RATE_LIMIT_PER_MIN: positiveInt(60),
+  JUP_RATE_LIMIT_PER_MIN: positiveInt(30),
   COINGECKO_KEY_TYPE: z.preprocess(emptyToUndefined, z.enum(['demo', 'pro']).default('demo')),
   COINGECKO_API_BASE: optionalHttpUrl,
   COINGECKO_API_KEY: optionalTrimmedString,
@@ -55,6 +56,7 @@ export interface ProxyConfig {
   port: number
   allowedOrigins: string[]
   rateLimitPerMin: number
+  jupRateLimitPerMin: number
   coingeckoKeyType: CoinGeckoKeyType
   coingeckoApiBase: string
   coingeckoAuthHeader: CoinGeckoAuthHeader
@@ -99,6 +101,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     port: data.PORT,
     allowedOrigins: parseOrigins(data.ALLOWED_ORIGINS),
     rateLimitPerMin: data.RATE_LIMIT_PER_MIN,
+    jupRateLimitPerMin: data.JUP_RATE_LIMIT_PER_MIN,
     coingeckoKeyType: data.COINGECKO_KEY_TYPE,
     coingeckoApiBase,
     coingeckoAuthHeader,

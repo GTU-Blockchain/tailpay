@@ -21,6 +21,14 @@ export interface RateLimiterOptions {
   now?: () => number
 }
 
+/**
+ * In-memory per-IP fixed-window rate limiter.
+ *
+ * NOTE: On serverless platforms such as Vercel, each function instance maintains its own
+ * in-memory map (state is not shared across concurrent instances and resets on cold start).
+ * For global edge enforcement across all instances, configure Vercel Firewall rate-limit
+ * rules in the Vercel dashboard.
+ */
 export class RateLimiter {
   private readonly buckets = new Map<string, RateLimitBucket>()
   private readonly limitPerMin: number
@@ -117,6 +125,25 @@ export function defaultClientIpResolver(c: Context): string {
   return 'unknown'
 }
 
+export function createLocalClientIpResolver(
+  getSocketAddress: (c: Context) => string | undefined,
+  isVercel: boolean = Boolean(process.env.VERCEL),
+): ClientIpResolver {
+  return (c) => {
+    if (isVercel) {
+      const headerIp = defaultClientIpResolver(c)
+      if (headerIp !== 'unknown') return headerIp
+    }
+    try {
+      const socketIp = getSocketAddress(c)?.trim()
+      if (socketIp) return socketIp
+    } catch {
+      // Ignore conninfo lookup failures and fall through.
+    }
+    return isVercel ? 'unknown' : defaultClientIpResolver(c)
+  }
+}
+
 export function createRateLimitMiddleware(
   limiter: RateLimiter,
   resolveIp: ClientIpResolver = defaultClientIpResolver,
@@ -130,9 +157,17 @@ export function createRateLimitMiddleware(
     const clientIp = resolveIp(c)
     const result = limiter.consume(clientIp)
 
-    c.header('X-RateLimit-Limit', String(result.limit))
-    c.header('X-RateLimit-Remaining', String(result.remaining))
-    c.header('X-RateLimit-Reset', String(Math.ceil(result.resetAt / 1000)))
+    const existingRemainingHeader = c.res.headers.get('X-RateLimit-Remaining')
+    const existingRemaining =
+      existingRemainingHeader !== null ? Number(existingRemainingHeader) : Number.POSITIVE_INFINITY
+    const shouldWriteHeaders =
+      !result.allowed || !Number.isFinite(existingRemaining) || result.remaining < existingRemaining
+
+    if (shouldWriteHeaders) {
+      c.header('X-RateLimit-Limit', String(result.limit))
+      c.header('X-RateLimit-Remaining', String(result.remaining))
+      c.header('X-RateLimit-Reset', String(Math.ceil(result.resetAt / 1000)))
+    }
 
     if (!result.allowed) {
       c.header('Retry-After', String(result.retryAfterSeconds))

@@ -1,6 +1,7 @@
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { APP_ICON_PNG_BYTES } from '../icon-data.js'
 import { renderLandingHtml, renderPrivacyPolicyHtml } from '../privacy-policy.js'
+import { buildHtmlCsp } from '../security-headers.js'
 import { renderTermsOfServiceHtml } from '../terms-of-service.js'
 
 export const ANDROID_PACKAGE_NAME = 'com.gtublockchain.tailpay'
@@ -24,7 +25,7 @@ export interface DigitalAssetLinkStatement {
 export function buildAssetLinks(): DigitalAssetLinkStatement[] {
   return [
     {
-      relation: ['delegate_permission/common.handle_all_urls', 'delegate_permission/common.get_login_creds'],
+      relation: ['delegate_permission/common.handle_all_urls'],
       target: {
         namespace: 'android_app',
         package_name: ANDROID_PACKAGE_NAME,
@@ -34,23 +35,20 @@ export function buildAssetLinks(): DigitalAssetLinkStatement[] {
   ]
 }
 
+function sendPublicHtml(c: Context, html: string): Response {
+  c.header('Cache-Control', 'public, max-age=300')
+  c.header('Content-Security-Policy', buildHtmlCsp(html))
+  return c.html(html, 200)
+}
+
 export function createPublicRoutes(): Hono {
   const app = new Hono()
 
-  app.get('/', (c) => {
-    c.header('Cache-Control', 'public, max-age=300')
-    return c.html(renderLandingHtml(), 200)
-  })
+  app.get('/', (c) => sendPublicHtml(c, renderLandingHtml()))
 
-  app.get('/privacy', (c) => {
-    c.header('Cache-Control', 'public, max-age=300')
-    return c.html(renderPrivacyPolicyHtml(), 200)
-  })
+  app.get('/privacy', (c) => sendPublicHtml(c, renderPrivacyPolicyHtml()))
 
-  app.get('/terms', (c) => {
-    c.header('Cache-Control', 'public, max-age=300')
-    return c.html(renderTermsOfServiceHtml(), 200)
-  })
+  app.get('/terms', (c) => sendPublicHtml(c, renderTermsOfServiceHtml()))
 
   app.get('/icon.png', () => {
     const body = new Uint8Array(APP_ICON_PNG_BYTES)
