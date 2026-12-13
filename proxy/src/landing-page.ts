@@ -260,11 +260,14 @@ const LANDING_CSS = `
   border-radius: 16px;
   padding: 15px 16px 16px;
   overflow: hidden;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   justify-content: space-between;
   box-shadow: var(--shadow-card);
   user-select: none;
+  -webkit-user-select: none;
 }
 
 .coin-card::before {
@@ -322,17 +325,20 @@ const LANDING_CSS = `
 }
 
 .coin-bottom {
+  display: block;
   position: relative;
   z-index: 2;
 }
 
 .coin-figure {
+  display: block;
   font-family: var(--font-num);
   font-size: 1.48rem;
   font-weight: 800;
   letter-spacing: -0.03em;
   line-height: 1.08;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .coin-unit {
@@ -343,6 +349,7 @@ const LANDING_CSS = `
 }
 
 .coin-sub {
+  display: block;
   margin-top: 5px;
   font-size: 0.78rem;
   font-weight: 600;
@@ -488,72 +495,386 @@ const LANDING_CSS = `
   color: var(--muted);
 }
 
-/* Tactile card-fan + slot centerpiece */
+/* Tactile interactive card-fan + slot centerpiece */
 .card-deck-panel {
+  --deck-card-w: 248px;
+  --deck-card-h: 148px;
+  --deck-step-1: 232px;
+  --deck-step-2: 278px;
+  --deck-runway-top: 76px;
+  --deck-swallow-show: 54px;
+  --success-fg: #4ade80;
+  --success-bg: rgba(34, 197, 94, 0.13);
+  --success-border: rgba(74, 222, 128, 0.3);
+  position: relative;
   background: var(--bg-elevated);
   border: 1px solid var(--hairline);
   border-radius: 24px;
-  padding: 32px 24px 36px;
+  padding: 28px 24px 28px;
   margin-bottom: 24px;
   overflow: hidden;
   text-align: center;
 }
 
+@media (prefers-color-scheme: light) {
+  .card-deck-panel {
+    --success-fg: #17693a;
+    --success-bg: rgba(23, 105, 58, 0.1);
+    --success-border: rgba(23, 105, 58, 0.24);
+  }
+}
+
+.slot-assembly {
+  position: relative;
+  width: 100%;
+}
+
 .slot-housing {
+  position: relative;
+  z-index: 4;
   max-width: 340px;
-  margin: 0 auto 14px;
+  width: 100%;
+  margin: 0 auto;
   height: 12px;
   border-radius: 999px;
   background: var(--slot-cavity);
   border-top: 1px solid var(--slot-rim-top);
   border-bottom: 1.5px solid var(--slot-rim-bottom);
   box-shadow: inset 0 4px 8px rgba(0, 0, 0, 0.72);
+  transition: transform 180ms ease;
+}
+
+.slot-housing.is-armed {
+  transform: scaleX(1.018);
+}
+
+.slot-upper-lip {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: min(340px, 100%);
+  height: 6px;
+  transform: translateX(-50%);
+  border-radius: 999px 999px 0 0;
+  background: var(--slot-cavity);
+  z-index: 20;
+  pointer-events: none;
+  transition: transform 180ms ease;
+}
+
+.slot-upper-lip.is-armed {
+  transform: translateX(-50%) scaleX(1.018);
+}
+
+.slot-runway {
+  position: relative;
+  margin: -6px -24px 0;
+  padding: var(--deck-runway-top) 24px 30px;
+  overflow: hidden;
+  z-index: 8;
+}
+
+.slot-throat-shadow {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: calc(var(--deck-card-w) * 0.985);
+  height: 28px;
+  background: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.58) 0%,
+    rgba(0, 0, 0, 0.24) 44%,
+    rgba(0, 0, 0, 0) 100%
+  );
+  opacity: 0;
+  pointer-events: none;
+  z-index: 18;
+  transition: opacity 150ms ease;
 }
 
 .slot-cue {
-  margin: 0 0 26px;
-  font-size: 0.84rem;
+  position: absolute;
+  top: 22px;
+  left: 16px;
+  right: 16px;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 0.86rem;
   font-weight: 700;
   color: var(--muted);
+  z-index: 2;
+  pointer-events: none;
+  transition: opacity 160ms ease;
+}
+
+.slot-cue-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.slot-release-cue {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 10px;
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--muted);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 3;
+  transition: opacity 140ms ease, color 140ms ease;
+}
+
+.slot-release-cue.is-armed {
+  color: var(--ink);
 }
 
 .deck-fan {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 6px 0 8px;
+  position: relative;
+  height: calc(var(--deck-card-h) + 26px);
+  width: 100%;
 }
 
 .deck-card {
-  width: 248px;
-  height: 148px;
+  position: absolute;
+  top: 0;
+  left: 50%;
+  margin-left: calc(var(--deck-card-w) / -2);
+  width: var(--deck-card-w);
+  height: var(--deck-card-h);
+  border: 0;
+  font: inherit;
   text-align: left;
+  appearance: none;
+  -webkit-appearance: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: none;
+  cursor: grab;
+  will-change: transform;
+  transition:
+    transform 400ms cubic-bezier(0.22, 1.22, 0.36, 1),
+    opacity 220ms ease,
+    box-shadow 200ms ease;
+}
+
+.deck-card:focus-visible {
+  outline: 2.5px solid var(--focus-ring);
+  outline-offset: 4px;
+  border-radius: 16px;
+}
+
+.deck-card[data-offset="0"] {
+  z-index: 10;
+  transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+}
+
+.deck-card[data-offset="-1"] {
+  z-index: 6;
+  transform: translate3d(calc(var(--deck-step-1) * -1), 14px, 0) rotate(-6deg) scale(0.93);
+}
+
+.deck-card[data-offset="1"] {
+  z-index: 6;
+  transform: translate3d(var(--deck-step-1), 14px, 0) rotate(6deg) scale(0.93);
+}
+
+.deck-card[data-offset="-2"] {
+  z-index: 3;
+  transform: translate3d(calc(var(--deck-step-2) * -1), 24px, 0) rotate(-10deg) scale(0.86);
+}
+
+.deck-card[data-offset="2"] {
+  z-index: 3;
+  transform: translate3d(var(--deck-step-2), 24px, 0) rotate(10deg) scale(0.86);
+}
+
+@media (hover: hover) {
+  .card-deck-panel[data-state="idle"]:not(.is-dragging-deck) .deck-card[data-offset="-1"]:hover {
+    transform: translate3d(calc(var(--deck-step-1) * -1), 8px, 0) rotate(-5deg) scale(0.95);
+  }
+
+  .card-deck-panel[data-state="idle"]:not(.is-dragging-deck) .deck-card[data-offset="1"]:hover {
+    transform: translate3d(var(--deck-step-1), 8px, 0) rotate(5deg) scale(0.95);
+  }
+
+  .card-deck-panel[data-state="idle"]:not(.is-dragging-deck) .deck-card[data-offset="0"]:hover {
+    transform: translate3d(0, -4px, 0) rotate(0deg) scale(1.01);
+  }
+}
+
+.card-deck-panel.is-dragging-deck .deck-card:not(.is-dragging) {
+  opacity: 0.42;
+  pointer-events: none;
+}
+
+.deck-card.is-dragging {
+  z-index: 16;
+  cursor: grabbing;
+  transition: box-shadow 160ms ease;
+}
+
+.deck-card.is-in-slot {
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.34);
+}
+
+.deck-card.is-committed {
+  z-index: 14;
+  cursor: default;
+  pointer-events: none;
+  transition:
+    transform 340ms cubic-bezier(0.32, 0, 0.2, 1),
+    box-shadow 220ms ease;
+}
+
+.deck-card.is-dismissed {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* First-view hint animation (stops permanently after first interaction) */
+@keyframes deck-card-nudge {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  42% {
+    transform: translate3d(0, -18px, 0) rotate(0deg) scale(1.015);
+  }
+  68% {
+    transform: translate3d(0, 3px, 0) rotate(0deg) scale(0.996);
+  }
+}
+
+@keyframes slot-cue-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+.card-deck-panel.is-hinting .deck-card[data-offset="0"] {
+  animation: deck-card-nudge 1.15s cubic-bezier(0.22, 1, 0.36, 1) 260ms 1;
+}
+
+.card-deck-panel.is-hinting .slot-cue-arrow {
+  animation: slot-cue-bob 1.8s ease-in-out infinite;
+}
+
+/* Success state nestled cleanly under the partially-swallowed card */
+.deck-result {
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  top: calc(var(--deck-swallow-show) + 40px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  opacity: 0;
+  transform: translateY(10px);
+  pointer-events: none;
+  z-index: 15;
+  transition: opacity 220ms ease, transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.card-deck-panel[data-state="paid"] .deck-result {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.deck-result-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  max-width: 100%;
+  padding: 9px 15px;
+  border-radius: 14px;
+  background: var(--success-bg);
+  border: 1px solid var(--success-border);
+  color: var(--ink);
+}
+
+.deck-result-check {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--success-fg);
+  color: #0b140e;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
 }
 
-.deck-card-left {
-  transform: translateX(10px) translateY(12px) rotate(-6deg) scale(0.94);
-  z-index: 1;
+@media (prefers-color-scheme: light) {
+  .deck-result-check {
+    color: #ffffff;
+  }
 }
 
-.deck-card-center {
-  z-index: 3;
-  transform: translateY(-2px);
+.deck-result-text {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 700;
+  line-height: 1.38;
+  text-align: left;
 }
 
-.deck-card-right {
-  transform: translateX(-10px) translateY(12px) rotate(6deg) scale(0.94);
-  z-index: 2;
-  text-align: right;
+.deck-reset-btn {
+  min-height: 44px;
+  padding: 0 20px;
+  font-size: 0.92rem;
 }
 
-.deck-card-right .coin-card-top {
-  flex-direction: row-reverse;
+.deck-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  transition: opacity 180ms ease;
 }
 
-.deck-card-right .coin-watermark {
-  right: auto;
-  left: -8px;
+.card-deck-panel[data-state="committing"] .deck-controls,
+.card-deck-panel[data-state="paid"] .deck-controls {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.deck-push-btn {
+  min-height: 46px;
+  padding: 0 22px;
+  font-size: 0.95rem;
+}
+
+.deck-hint {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card-deck-panel.is-hinting .deck-card[data-offset="0"],
+  .card-deck-panel.is-hinting .slot-cue-arrow {
+    animation: none;
+  }
+
+  .deck-result {
+    transform: none;
+  }
 }
 
 /* Features grid */
@@ -720,6 +1041,11 @@ const LANDING_CSS = `
   .shots-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+
+  .card-deck-panel {
+    --deck-step-1: 192px;
+    --deck-step-2: 236px;
+  }
 }
 
 @media (max-width: 700px) {
@@ -806,25 +1132,57 @@ const LANDING_CSS = `
   }
 
   .card-deck-panel {
-    padding: 24px 14px 28px;
+    --deck-card-w: 204px;
+    --deck-card-h: 128px;
+    --deck-step-1: 78px;
+    --deck-step-2: 104px;
+    --deck-runway-top: 66px;
+    --deck-swallow-show: 48px;
+    padding: 22px 14px 24px;
+  }
+
+  .slot-runway {
+    margin: -6px -14px 0;
+    padding: var(--deck-runway-top) 14px 36px;
   }
 
   .deck-card {
-    width: 196px;
-    height: 124px;
     padding: 12px 13px;
   }
 
+  .deck-card .coin-name {
+    font-size: 0.92rem;
+  }
+
+  .deck-card .coin-fiat {
+    font-size: 0.84rem;
+  }
+
   .deck-card .coin-figure {
-    font-size: 1.18rem;
+    font-size: 1.15rem;
   }
 
-  .deck-card-left {
-    transform: translateX(52px) translateY(10px) rotate(-8deg) scale(0.86);
+  .deck-card .coin-unit {
+    font-size: 0.74rem;
   }
 
-  .deck-card-right {
-    transform: translateX(-52px) translateY(10px) rotate(8deg) scale(0.86);
+  .deck-card .coin-sub {
+    font-size: 0.72rem;
+  }
+
+  .deck-result {
+    left: 14px;
+    right: 14px;
+    top: calc(var(--deck-swallow-show) + 32px);
+    gap: 12px;
+  }
+
+  .deck-result-badge {
+    padding: 8px 12px;
+  }
+
+  .deck-result-text {
+    font-size: 0.86rem;
   }
 
   .shots-grid {
@@ -848,6 +1206,326 @@ const LANDING_CSS = `
   }
 }
 `
+
+const LANDING_SCRIPT = `(function () {
+  var root = document.querySelector('[data-slot-demo]');
+  if (!root) return;
+  var housing = root.querySelector('[data-slot-housing]');
+  var lip = root.querySelector('[data-slot-lip]');
+  var runway = root.querySelector('[data-slot-runway]');
+  var shadow = root.querySelector('[data-slot-shadow]');
+  var cue = root.querySelector('[data-slot-cue]');
+  var releaseCue = root.querySelector('[data-slot-release]');
+  var fan = root.querySelector('[data-slot-fan]');
+  var cards = Array.prototype.slice.call(root.querySelectorAll('[data-slot-card]'));
+  var live = root.querySelector('[data-slot-live]');
+  var resetBtn = root.querySelector('[data-slot-reset]');
+  var pushBtn = root.querySelector('[data-slot-push]');
+  var pushCoin = root.querySelector('[data-slot-push-coin]');
+  if (!housing || !lip || !runway || !shadow || !cue || !releaseCue || !fan || !cards.length || !live || !resetBtn || !pushBtn || !pushCoin) return;
+
+  var reducedMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+  var selectedIndex = 1;
+  var isPaid = false;
+  var isCommitting = false;
+  var hasInteracted = false;
+  var drag = null;
+  var suppressClickUntil = 0;
+  var commitTimer = 0;
+
+  function stopHint() {
+    if (hasInteracted) return;
+    hasInteracted = true;
+    root.classList.remove('is-hinting');
+  }
+
+  function cssNum(prop, fallback) {
+    var v = parseFloat(getComputedStyle(root).getPropertyValue(prop));
+    return isNaN(v) ? fallback : v;
+  }
+
+  function basePose(offset) {
+    var step1 = cssNum('--deck-step-1', 196);
+    var step2 = cssNum('--deck-step-2', 248);
+    if (offset === 0) return { tx: 0, ty: 0, rot: 0, sc: 1 };
+    if (offset === -1) return { tx: -step1, ty: 14, rot: -6, sc: 0.93 };
+    if (offset === 1) return { tx: step1, ty: 14, rot: 6, sc: 0.93 };
+    if (offset < -1) return { tx: -step2, ty: 24, rot: -10, sc: 0.86 };
+    return { tx: step2, ty: 24, rot: 10, sc: 0.86 };
+  }
+
+  function measureGeom(card) {
+    var runwayRect = runway.getBoundingClientRect();
+    var fanRect = fan.getBoundingClientRect();
+    var cardH = card.offsetHeight || 148;
+    var restToMouth = Math.max(36, fanRect.top - runwayRect.top);
+    var swallowShow = cssNum('--deck-swallow-show', 54);
+    return {
+      restToMouth: restToMouth,
+      cardH: cardH,
+      commitThreshold: -(restToMouth + cardH * 0.24),
+      swallowY: -(restToMouth + cardH - swallowShow)
+    };
+  }
+
+  function applyFan(idx) {
+    selectedIndex = Math.max(0, Math.min(cards.length - 1, idx));
+    cards.forEach(function (card, i) {
+      card.dataset.offset = String(i - selectedIndex);
+      card.setAttribute('aria-pressed', String(i === selectedIndex));
+    });
+    pushCoin.textContent = cards[selectedIndex].dataset.coin || 'BONK';
+  }
+
+  function setArmed(armed) {
+    housing.classList.toggle('is-armed', armed);
+    lip.classList.toggle('is-armed', armed);
+  }
+
+  function clearDragFeedback() {
+    setArmed(false);
+    releaseCue.style.opacity = '0';
+    releaseCue.classList.remove('is-armed');
+  }
+
+  function commitCard(idx, existingGeom) {
+    if (isPaid || isCommitting) return;
+    stopHint();
+    isCommitting = true;
+    applyFan(idx);
+    var card = cards[selectedIndex];
+    var geom = existingGeom || measureGeom(card);
+    var coin = card.dataset.coin || 'BONK';
+
+    root.dataset.state = 'committing';
+    cue.style.opacity = '0';
+    shadow.style.opacity = '1';
+    clearDragFeedback();
+
+    cards.forEach(function (c, i) {
+      c.tabIndex = -1;
+      if (i === selectedIndex) {
+        c.classList.add('is-committed', 'is-in-slot');
+        c.classList.remove('is-dismissed');
+      } else {
+        c.classList.add('is-dismissed');
+      }
+    });
+    pushBtn.disabled = true;
+    pushBtn.tabIndex = -1;
+
+    var sc = reducedMotion.matches ? 1 : 0.985;
+    card.style.transform = 'translate3d(0px, ' + geom.swallowY.toFixed(1) + 'px, 0) scale(' + sc + ')';
+
+    commitTimer = window.setTimeout(function () {
+      isCommitting = false;
+      isPaid = true;
+      root.dataset.state = 'paid';
+      live.textContent = 'Paid 0.25 USDC with ' + coin + ' · demo, nothing is sent';
+      resetBtn.disabled = false;
+      resetBtn.tabIndex = 0;
+    }, reducedMotion.matches ? 20 : 250);
+  }
+
+  function resetDeck() {
+    var shouldFocus = document.activeElement === resetBtn;
+    window.clearTimeout(commitTimer);
+    isPaid = false;
+    isCommitting = false;
+    root.dataset.state = 'idle';
+    live.textContent = '';
+    resetBtn.disabled = true;
+    resetBtn.tabIndex = -1;
+    pushBtn.disabled = false;
+    pushBtn.tabIndex = 0;
+    shadow.style.opacity = '0';
+    cue.style.opacity = '';
+    clearDragFeedback();
+
+    cards.forEach(function (c) {
+      c.classList.remove('is-committed', 'is-in-slot', 'is-dismissed', 'is-dragging');
+      c.style.transform = '';
+      c.tabIndex = 0;
+    });
+
+    if (shouldFocus) {
+      cards[selectedIndex].focus();
+    }
+  }
+
+  function handlePointerMove(e) {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    var card = drag.card;
+    var dx = e.clientX - drag.startX;
+    var dy = e.clientY - drag.startY;
+    if (!drag.active) {
+      if (Math.hypot(dx, dy) < 6) return;
+      drag.active = true;
+      root.classList.add('is-dragging-deck');
+      card.classList.add('is-dragging');
+    }
+
+    var now = performance.now();
+    var dt = Math.max(1, now - drag.lastT);
+    var instVy = (e.clientY - drag.lastY) / dt;
+    drag.vy = drag.vy * 0.5 + instVy * 0.5;
+    drag.lastY = e.clientY;
+    drag.lastT = now;
+
+    var restToMouth = drag.geom.restToMouth;
+    var mappedY = dy > 0
+      ? Math.min(26, dy * 0.18)
+      : dy >= -restToMouth
+        ? dy
+        : -restToMouth + (dy + restToMouth) * 0.72;
+    mappedY = Math.max(drag.geom.swallowY - 14, mappedY);
+    drag.mappedY = mappedY;
+
+    var upProgress = Math.min(1, Math.max(0, -mappedY) / restToMouth);
+    var enterDepth = Math.max(0, -mappedY - restToMouth);
+    var enterRatio = Math.min(1, enterDepth / 60);
+
+    var x = drag.base.tx * (1 - upProgress) + dx * (0.28 * (1 - enterRatio * 0.78));
+    var y = drag.base.ty * (1 - upProgress) + mappedY;
+    var rot = 0;
+    var sc = 1;
+    if (!reducedMotion.matches) {
+      var tilt = Math.max(-5, Math.min(5, dx * 0.035)) * (1 - enterRatio * 0.85);
+      rot = drag.base.rot * (1 - upProgress) + tilt;
+      sc = drag.base.sc + (1 - drag.base.sc) * upProgress + upProgress * 0.015 - enterRatio * 0.028;
+    }
+
+    card.style.transform =
+      'translate3d(' + x.toFixed(1) + 'px, ' + y.toFixed(1) + 'px, 0) rotate(' + rot.toFixed(2) + 'deg) scale(' + sc.toFixed(4) + ')';
+    card.classList.toggle('is-in-slot', enterDepth > 4);
+
+    shadow.style.opacity = enterRatio.toFixed(3);
+    cue.style.opacity = Math.max(0, 1 - Math.max(0, -mappedY) / 44).toFixed(3);
+
+    var armed = mappedY <= drag.geom.commitThreshold;
+    setArmed(armed);
+    if (armed) {
+      releaseCue.textContent = 'Release to pay 0.25 USDC';
+      releaseCue.classList.add('is-armed');
+      releaseCue.style.opacity = '1';
+    } else if (enterDepth > 6) {
+      releaseCue.textContent = 'Keep pushing to pay';
+      releaseCue.classList.remove('is-armed');
+      releaseCue.style.opacity = Math.min(1, (enterDepth - 4) / 28).toFixed(3);
+    } else {
+      releaseCue.style.opacity = '0';
+      releaseCue.classList.remove('is-armed');
+    }
+  }
+
+  function finishDrag(e) {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    var d = drag;
+    var card = d.card;
+    drag = null;
+    try {
+      card.releasePointerCapture(e.pointerId);
+    } catch (_) {}
+    if (!d.active) return;
+
+    suppressClickUntil = performance.now() + 260;
+    card.classList.remove('is-dragging');
+    root.classList.remove('is-dragging-deck');
+    clearDragFeedback();
+
+    var committed =
+      e.type === 'pointerup' &&
+      (d.mappedY <= d.geom.commitThreshold || (d.mappedY <= -(d.geom.restToMouth - 12) && d.vy < -0.45));
+
+    if (committed) {
+      commitCard(d.idx, d.geom);
+    } else {
+      card.classList.remove('is-in-slot');
+      card.style.transform = '';
+      shadow.style.opacity = '0';
+      cue.style.opacity = '';
+    }
+  }
+
+  window.addEventListener('pointermove', handlePointerMove);
+  window.addEventListener('pointerup', finishDrag);
+  window.addEventListener('pointercancel', finishDrag);
+
+  cards.forEach(function (card, idx) {
+    card.addEventListener('pointerdown', function (e) {
+      if (isPaid || isCommitting) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      stopHint();
+      var offset = parseInt(card.dataset.offset || '0', 10) || 0;
+      drag = {
+        card: card,
+        idx: idx,
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        lastY: e.clientY,
+        lastT: performance.now(),
+        vy: 0,
+        active: false,
+        mappedY: 0,
+        geom: measureGeom(card),
+        base: basePose(offset)
+      };
+      try {
+        card.setPointerCapture(e.pointerId);
+      } catch (_) {}
+    });
+
+    card.addEventListener('click', function () {
+      if (performance.now() < suppressClickUntil || isPaid || isCommitting) return;
+      stopHint();
+      applyFan(idx);
+    });
+
+    card.addEventListener('keydown', function (e) {
+      if (isPaid || isCommitting) return;
+      if (e.key === 'ArrowLeft' && idx > 0) {
+        e.preventDefault();
+        stopHint();
+        applyFan(idx - 1);
+        cards[idx - 1].focus();
+      } else if (e.key === 'ArrowRight' && idx < cards.length - 1) {
+        e.preventDefault();
+        stopHint();
+        applyFan(idx + 1);
+        cards[idx + 1].focus();
+      }
+    });
+  });
+
+  pushBtn.addEventListener('click', function () {
+    commitCard(selectedIndex);
+  });
+
+  resetBtn.addEventListener('click', function () {
+    resetDeck();
+  });
+
+  window.addEventListener('resize', function () {
+    if (!isPaid && !isCommitting) return;
+    var card = cards[selectedIndex];
+    var geom = measureGeom(card);
+    var sc = reducedMotion.matches ? 1 : 0.985;
+    card.style.transform = 'translate3d(0px, ' + geom.swallowY.toFixed(1) + 'px, 0) scale(' + sc + ')';
+  });
+
+  if (!reducedMotion.matches && 'IntersectionObserver' in window) {
+    var observer = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (entry.isIntersecting && !hasInteracted && !isPaid && !isCommitting) {
+          root.classList.add('is-hinting');
+          observer.disconnect();
+        }
+      });
+    }, { threshold: 0.35 });
+    observer.observe(root);
+  }
+})();`
 
 export function renderLandingHtml(): string {
   const stepsHtml = STEPS.map(
@@ -974,43 +1652,98 @@ ${stepsHtml}
             </p>
           </div>
 
-          <div class="card-deck-panel" aria-hidden="true">
-            <div class="slot-housing"></div>
-            <p class="slot-cue">Push card up into slot</p>
-            <div class="deck-fan">
-              <div class="coin-card coin-card-usdc deck-card deck-card-left">
-                <div class="coin-card-top">
-                  <span class="coin-name">USDC</span>
-                  <span class="coin-fiat">$1.00</span>
+          <div class="card-deck-panel" data-slot-demo data-state="idle">
+            <div class="slot-assembly">
+              <div class="slot-housing" data-slot-housing aria-hidden="true"></div>
+              <div class="slot-upper-lip" data-slot-lip aria-hidden="true"></div>
+              <div class="slot-runway" data-slot-runway>
+                <div class="slot-throat-shadow" data-slot-shadow aria-hidden="true"></div>
+                <p class="slot-cue" data-slot-cue>
+                  <span class="slot-cue-arrow" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15 12 9l6 6"/></svg>
+                  </span>
+                  <span>Push card up into slot</span>
+                </p>
+
+                <div class="deck-fan" data-slot-fan role="group" aria-label="Coin cards ranked in your wallet">
+                  <button
+                    type="button"
+                    class="coin-card coin-card-usdc deck-card"
+                    data-slot-card
+                    data-coin="USDC"
+                    data-index="0"
+                    data-offset="-1"
+                    aria-pressed="false"
+                  >
+                    <span class="coin-card-top">
+                      <span class="coin-name">USDC</span>
+                      <span class="coin-fiat">$1.00</span>
+                    </span>
+                    <span class="coin-bottom">
+                      <span class="coin-figure">0.25<span class="coin-unit">USDC</span></span>
+                      <span class="coin-sub">No swap needed</span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    class="coin-card coin-card-bonk deck-card"
+                    data-slot-card
+                    data-coin="BONK"
+                    data-index="1"
+                    data-offset="0"
+                    aria-pressed="true"
+                  >
+                    <span class="coin-card-top">
+                      <span class="coin-name">BONK</span>
+                      <span class="coin-fiat">$0.26</span>
+                    </span>
+                    <span class="coin-bottom">
+                      <span class="coin-figure">135,497<span class="coin-unit">BONK</span></span>
+                      <span class="risk-badge">Low risk</span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    class="coin-card coin-card-jup deck-card"
+                    data-slot-card
+                    data-coin="JUP"
+                    data-index="2"
+                    data-offset="1"
+                    aria-pressed="false"
+                  >
+                    <span class="coin-card-top">
+                      <span class="coin-name">JUP</span>
+                      <span class="coin-fiat">$0.50</span>
+                    </span>
+                    <span class="coin-bottom">
+                      <span class="coin-figure">1.30<span class="coin-unit">JUP</span></span>
+                      <span class="coin-sub">Listed on CoinGecko</span>
+                    </span>
+                  </button>
                 </div>
-                <div class="coin-bottom">
-                  <div class="coin-figure">0.25<span class="coin-unit">USDC</span></div>
-                  <div class="coin-sub">No swap needed</div>
+
+                <p class="slot-release-cue" data-slot-release aria-hidden="true"></p>
+
+                <div class="deck-result" data-slot-result>
+                  <div class="deck-result-badge">
+                    <span class="deck-result-check" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>
+                    </span>
+                    <p class="deck-result-text" role="status" aria-live="polite" aria-atomic="true" data-slot-live></p>
+                  </div>
+                  <button type="button" class="btn btn-secondary deck-reset-btn" data-slot-reset disabled tabindex="-1">
+                    Try another card
+                  </button>
                 </div>
-                <span class="coin-watermark">USDC</span>
               </div>
-              <div class="coin-card coin-card-bonk deck-card deck-card-center">
-                <div class="coin-card-top">
-                  <span class="coin-name">BONK</span>
-                  <span class="coin-fiat">$0.26</span>
-                </div>
-                <div class="coin-bottom">
-                  <div class="coin-figure">135,497<span class="coin-unit">BONK</span></div>
-                  <span class="risk-badge">Low risk</span>
-                </div>
-                <span class="coin-watermark">BONK</span>
-              </div>
-              <div class="coin-card coin-card-jup deck-card deck-card-right">
-                <div class="coin-card-top">
-                  <span class="coin-name">JUP</span>
-                  <span class="coin-fiat">$0.50</span>
-                </div>
-                <div class="coin-bottom">
-                  <div class="coin-figure">1.30<span class="coin-unit">JUP</span></div>
-                  <div class="coin-sub">Listed on CoinGecko</div>
-                </div>
-                <span class="coin-watermark">JUP</span>
-              </div>
+            </div>
+
+            <div class="deck-controls" data-slot-controls>
+              <button type="button" class="btn btn-primary deck-push-btn" data-slot-push>
+                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="m6 11 6-6 6 6"/></svg>
+                <span>Push <span data-slot-push-coin>BONK</span> into slot</span>
+              </button>
+              <p class="deck-hint">Tap to select, or drag up · demo only</p>
             </div>
           </div>
 
@@ -1066,5 +1799,6 @@ ${shotsHtml}
     activePath: '/',
     bodyHtml,
     extraCss: LANDING_CSS,
+    extraScript: LANDING_SCRIPT,
   })
 }
