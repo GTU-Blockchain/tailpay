@@ -21,6 +21,8 @@ export interface LiveWalletData {
   marketByMint: Record<string, TokenMarketSnapshot>
   /** USDC balance in UI units. USDC is kept out of `holdings` (it is the payment currency). */
   usdcBalance?: number
+  /** Exact USDC balance in base units (6 decimals) directly from RPC `tokenAmount.amount`. */
+  usdcBalanceBaseUnits?: bigint
 }
 
 interface ParsedTokenAccount {
@@ -215,5 +217,10 @@ export async function fetchLiveWalletData(
     }
   }
 
-  return { holdings, marketByMint, usdcBalance: usdc ? baseUnitsToUi(usdc.amount, usdc.decimals) : 0 }
+  return {
+    holdings,
+    marketByMint,
+    usdcBalance: usdc ? baseUnitsToUi(usdc.amount, usdc.decimals) : 0,
+    usdcBalanceBaseUnits: usdc ? usdc.amount : 0n,
+  }
 }

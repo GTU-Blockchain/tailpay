@@ -220,4 +220,34 @@ describe('live quotes', () => {
       vi.useRealTimers()
     }
   })
+
+  it('uses exact USDC base units so $19.99 USDC covers a $19.99 payment without float truncation', async () => {
+    const exact1999 = parsePayLink(`solana:${SHOP}?amount=19.99&spl-token=${USDC_MAINNET_MINT}`, true)
+    if (!exact1999.ok) throw new Error(exact1999.message)
+    // Note: in IEEE-754 float, Math.floor(19.99 * 1e6) === 19_989_999 (off by 1 base unit).
+    const client = {
+      ...createProxyClient({ useMocks: true }),
+      getPools: vi.fn(async () => ({ cached: false, network: 'solana', tokens: {} })),
+      getPrices: vi.fn(async () => ({ cached: false, network: 'solana', prices: {} })),
+      rpc: vi.fn(async (method: string) =>
+        method === 'getBalance'
+          ? { value: 0 }
+          : {
+              value: [
+                {
+                  account: {
+                    data: {
+                      parsed: { info: { mint: USDC_MAINNET_MINT, tokenAmount: { amount: '19990000', decimals: 6 } } },
+                    },
+                  },
+                  pubkey: USDC_MAINNET_MINT,
+                },
+              ],
+            },
+      ),
+    } as unknown as ProxyClient
+
+    const quotes = await fetchLiveQuotes(client, OWNER, exact1999.request, COIN_DEFS)
+    expect(quotes.map((q) => [q.coinId, q.recommended])).toEqual([['usdc', true]])
+  })
 })

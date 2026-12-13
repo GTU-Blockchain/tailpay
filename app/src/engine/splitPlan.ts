@@ -25,13 +25,30 @@ export const SPLIT_BALANCE_MARGIN = 1.08
 /** Coins considered for a split: the most valuable ones that can be spent. */
 export const MAX_SPLIT_CANDIDATES = 5
 
-/** Smallest share worth a swap of its own, as a fraction of the payment (when the coin has that much). */
-const MIN_SHARE = 0.05
+/** Smallest share worth a swap of its own: 5% of the payment (when the coin has that much). */
+const MIN_SHARE_PCT = 5n
 
 /** Plans quoted before giving up, when a coin in a cheaper plan has no route. */
 const MAX_QUOTED_PAIRS = 2
 
 const USDC_SCALE = 10 ** USDC_DECIMALS
+const MAX_SAFE_CAPACITY_FLOAT = Number.MAX_SAFE_INTEGER
+
+/**
+ * Safely converts a non-negative floating-point base-unit estimate into a BigInt:
+ * - Non-finite (`NaN`, `±Infinity`) or `<= 0` returns `0n` instead of throwing `RangeError`
+ * - Huge finite values (e.g. from a spam token airdrop) are clamped to `Number.MAX_SAFE_INTEGER` before `BigInt`
+ */
+export function safeFloatToNonNegativeBigInt(value: number): bigint {
+  if (!Number.isFinite(value) || value <= 0) return 0n
+  if (value >= MAX_SAFE_CAPACITY_FLOAT) return BigInt(MAX_SAFE_CAPACITY_FLOAT)
+  return BigInt(Math.floor(value))
+}
+
+function minShareBaseUnits(targetBaseUnits: bigint): bigint {
+  const rounded = (targetBaseUnits * MIN_SHARE_PCT + 50n) / 100n
+  return rounded > 0n ? rounded : 1n
+}
 
 export interface SplitLeg {
   holding: WalletTokenHolding
@@ -107,12 +124,14 @@ export function planSplits(
     .flatMap((holding) => {
       const market = marketByMint[holding.mint]
       const priceUsd = market?.priceUsd
-      if (typeof priceUsd !== 'number' || !(priceUsd > 0)) return []
-      const capacity = BigInt(Math.floor(((holding.uiBalance * priceUsd) / SPLIT_BALANCE_MARGIN) * USDC_SCALE))
+      if (typeof priceUsd !== 'number' || !Number.isFinite(priceUsd) || !(priceUsd > 0)) return []
+      const capacity = safeFloatToNonNegativeBigInt(
+        ((holding.uiBalance * priceUsd) / SPLIT_BALANCE_MARGIN) * USDC_SCALE,
+      )
       return capacity > 0n ? [{ capacity, costRate: swapCostRate(market.liquidityUsd ?? 0), holding, priceUsd }] : []
     })
     .slice(0, MAX_SPLIT_CANDIDATES)
-  const minShare = BigInt(Math.max(1, Math.round(Number(targetBaseUnits) * MIN_SHARE)))
+  const minShare = minShareBaseUnits(targetBaseUnits)
 
   for (let size = 2; size <= MAX_SPLIT_COINS; size++) {
     const plans: { plan: SplitPlan; cost: number; capacity: bigint }[] = []
@@ -285,15 +304,17 @@ export function planUsdcTopUp(
   usdcBaseUnits: bigint,
 ): SplitPlan | null {
   if (usdcBaseUnits <= 0n || usdcBaseUnits >= targetBaseUnits) return null
-  const minShare = BigInt(Math.max(1, Math.round(Number(targetBaseUnits) * MIN_SHARE)))
+  const minShare = minShareBaseUnits(targetBaseUnits)
   const rest = targetBaseUnits - usdcBaseUnits
   const share = rest > minShare ? rest : minShare
   const coin = preselectCandidates(holdings, holdings.length, marketByMint)
     .flatMap((holding) => {
       const market = marketByMint[holding.mint]
       const priceUsd = market?.priceUsd
-      if (typeof priceUsd !== 'number' || !(priceUsd > 0)) return []
-      const capacity = BigInt(Math.floor(((holding.uiBalance * priceUsd) / SPLIT_BALANCE_MARGIN) * USDC_SCALE))
+      if (typeof priceUsd !== 'number' || !Number.isFinite(priceUsd) || !(priceUsd > 0)) return []
+      const capacity = safeFloatToNonNegativeBigInt(
+        ((holding.uiBalance * priceUsd) / SPLIT_BALANCE_MARGIN) * USDC_SCALE,
+      )
       return capacity >= share ? [{ costRate: swapCostRate(market.liquidityUsd ?? 0), holding, priceUsd }] : []
     })
     .sort((a, b) => a.costRate - b.costRate)[0]

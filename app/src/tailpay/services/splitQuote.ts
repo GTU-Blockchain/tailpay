@@ -4,6 +4,7 @@ import {
   planUsdcTopUp,
   rateSplit,
   rateUsdcTopUp,
+  safeFloatToNonNegativeBigInt,
   type QuotedLegCost,
   type QuotedSplit,
   type SplitLeg,
@@ -116,10 +117,10 @@ export function demoSplitQuote(
       inputValueUsd,
     }
   }
-  const target = BigInt(Math.round(amountUsdc * 1e6))
+  const target = safeFloatToNonNegativeBigInt(Math.round(amountUsdc * 1e6))
 
   // Like live: the wallet's USDC plus one coin first, then two or three coins.
-  const usdc = BigInt(Math.round((balances.usdc ?? 0) * 1e6))
+  const usdc = safeFloatToNonNegativeBigInt(Math.round((balances.usdc ?? 0) * 1e6))
   const topUp = planUsdcTopUp(holdings, marketByMint, target, usdc)
   if (topUp) return quoteFromSplit(rateUsdcTopUp(topUp, cost(topUp[1]), marketByMint), coins, amountUsdc, 'mock')
 
