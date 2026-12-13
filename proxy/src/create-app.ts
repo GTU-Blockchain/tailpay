@@ -7,6 +7,7 @@ import { type ClientIpResolver, createRateLimitMiddleware, defaultClientIpResolv
 import { createCoinGeckoRoutes } from './routes/coingecko.js'
 import { createHealthRoutes } from './routes/health.js'
 import { createJupiterRoutes } from './routes/jupiter.js'
+import { createPublicRoutes } from './routes/public.js'
 import { createRpcRoutes } from './routes/rpc.js'
 import type { FetchLike } from './upstream.js'
 
@@ -47,6 +48,7 @@ export function createApp(config: ProxyConfig, deps: AppDependencies = {}): Hono
   app.use('/jup/*', rateLimitMiddleware)
   app.use('/rpc', rateLimitMiddleware)
 
+  app.route('/', createPublicRoutes())
   app.route('/', createHealthRoutes(config, startedAtMs, now))
   app.route('/', createCoinGeckoRoutes({ config, cache, fetchFn }))
   app.route('/', createJupiterRoutes({ config, fetchFn }))

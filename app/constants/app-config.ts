@@ -5,8 +5,14 @@ import { getConfiguredNetworks } from '@/src/wallet/cluster'
 const DEFAULT_MAINNET = createSolanaMainnet({ url: 'https://api.mainnet-beta.solana.com' })
 
 export class AppConfig {
-  // Temporary repository URL until tailpay has a dedicated website; swap `uri` (and add a
-  // relative `icon` path hosted under that domain, e.g. 'favicon.ico') once a site is live.
-  static identity: DappIdentity = { name: 'tailpay', uri: 'https://github.com/GTU-Blockchain/tap-swap-pay' }
+  // MWA resolves `icon` relative to `uri` (`https://.../icon.png`). Falls back to the deployed
+  // HTTPS proxy origin when `EXPO_PUBLIC_PROXY_URL` is unset or non-HTTPS (e.g. local emulator).
+  static identity: DappIdentity = {
+    name: 'tailpay',
+    uri: process.env.EXPO_PUBLIC_PROXY_URL?.trim().startsWith('https://')
+      ? process.env.EXPO_PUBLIC_PROXY_URL.trim().replace(/\/+$/, '')
+      : 'https://proxy-murex-pi.vercel.app',
+    icon: 'icon.png',
+  }
   static networks: SolanaCluster[] = getConfiguredNetworks(process.env.EXPO_PUBLIC_SOLANA_CLUSTER, DEFAULT_MAINNET)
 }

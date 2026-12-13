@@ -9,7 +9,7 @@ Bu belgedeki tüm istek/yanıt tipleri [`proxy/src/contract.ts`](../proxy/src/co
 - **Anahtar güvenliği:** Mobil uygulama hiçbir API key göndermez. Proxy, CoinGecko, Jupiter ve Solana RPC anahtarlarını yalnızca sunucu ortam değişkenlerinden okur; istemciden gelen başlıkları (`Authorization`, `Cookie`, vb.) üst servislere **asla** iletmez.
 - **Eksik anahtar davranışı:** Bir üst servisin anahtarı tanımlı değilse sunucu yine de başlar; yalnızca o üst servise ihtiyaç duyan uçlar `503 UPSTREAM_NOT_CONFIGURED` döner.
 - **Zaman aşımı:** Tüm üst servis istekleri varsayılan **8 saniye** (`UPSTREAM_TIMEOUT_MS=8000`) zaman aşımına sahiptir; aşılırsa `504 UPSTREAM_TIMEOUT` döner.
-- **Hız sınırı:** `/cg/*`, `/jup/*` ve `/rpc` uçlarında IP başına dakikalık sınır uygulanır (`RATE_LIMIT_PER_MIN`, varsayılan `60`). Yanıtlarda `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` başlıkları bulunur; aşımda `429 RATE_LIMITED` ve `Retry-After` döner. `/health` hız sınırından muaftır.
+- **Hız sınırı:** `/cg/*`, `/jup/*` ve `/rpc` uçlarında IP başına dakikalık sınır uygulanır (`RATE_LIMIT_PER_MIN`, varsayılan `60`). Yanıtlarda `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` başlıkları bulunur; aşımda `429 RATE_LIMITED` ve `Retry-After` döner. `/health` ve herkese açık sayfa/kimlik uçları (`/`, `/privacy`, `/icon.png`, `/.well-known/assetlinks.json`) hız sınırından muaftır.
 - **CORS:** `ALLOWED_ORIGINS` (virgülle ayrılmış) ile yönetilir. Boş bırakıldığında tarayıcı kaynakları yansıtılmaz (yerel mobil/emülatör istekleri etkilenmez).
 - **Önbellek:** Yalnızca CoinGecko uçları bellek içi TTL önbellekle çalışır ve `X-Cache: HIT | MISS` başlığı döndürür. `/jup/build` ve `/rpc` **asla** önbelleklenmez (`Cache-Control: no-store`).
 
@@ -326,3 +326,16 @@ Content-Type: application/json
   }
 }
 ```
+
+---
+
+### 7. Herkese açık mağaza ve cüzdan kimliği uçları (hız sınırından muaf)
+
+Solana dApp Store listelemesi, Mobile Wallet Adapter (MWA) kimlik doğrulaması ve Android App Links için sunulan statik/kamusal uçlardır. Hiçbir üst servis anahtarı gerektirmez ve hız sınırından muaftır.
+
+| Uç | `Content-Type` | Açıklama |
+|---|---|---|
+| `GET /` | `text/html; charset=UTF-8` | Kısa tailpay tanıtım sayfası (`/privacy` ve GitHub bağlantılarıyla). |
+| `GET /privacy` | `text/html; charset=UTF-8` | Mobil uyumlu gizlilik politikası sayfası (kök dizindeki `PRIVACY.md` ile aynı kaynaktan üretilir). |
+| `GET /icon.png` | `image/png` | MWA cüzdan onay ekranında ve sekme simgesinde kullanılan 512×512 tailpay uygulama ikonu. |
+| `GET /.well-known/assetlinks.json` | `application/json` | `com.gtublockchain.tailpay` için Android Digital Asset Links bildirimi (`ANDROID_RELEASE_CERT_SHA256` sabitiyle). |
