@@ -335,7 +335,8 @@ Solana dApp Store listelemesi, Mobile Wallet Adapter (MWA) kimlik doğrulaması 
 
 | Uç | `Content-Type` | Açıklama |
 |---|---|---|
-| `GET /` | `text/html; charset=UTF-8` | Kısa tailpay tanıtım sayfası (`/privacy` ve GitHub bağlantılarıyla). |
+| `GET /` | `text/html; charset=UTF-8` | Kısa tailpay tanıtım sayfası (`/privacy`, `/terms` ve GitHub bağlantılarıyla). |
 | `GET /privacy` | `text/html; charset=UTF-8` | Mobil uyumlu gizlilik politikası sayfası (kök dizindeki `PRIVACY.md` ile aynı kaynaktan üretilir). |
+| `GET /terms` | `text/html; charset=UTF-8` | Mobil uyumlu kullanım koşulları sayfası (kök dizindeki `TERMS.md` ile aynı kaynaktan üretilir). |
 | `GET /icon.png` | `image/png` | MWA cüzdan onay ekranında ve sekme simgesinde kullanılan 512×512 tailpay uygulama ikonu. |
 | `GET /.well-known/assetlinks.json` | `application/json` | `com.gtublockchain.tailpay` için Android Digital Asset Links bildirimi (`ANDROID_RELEASE_CERT_SHA256` sabitiyle). |

@@ -10,12 +10,17 @@ import {
   REPO_URL,
   renderPrivacyPolicyMarkdown,
 } from '../src/privacy-policy.js'
+import {
+  TERMS_OF_SERVICE_SECTIONS,
+  TERMS_OF_SERVICE_UPDATED,
+  renderTermsOfServiceMarkdown,
+} from '../src/terms-of-service.js'
 import { ANDROID_PACKAGE_NAME, ANDROID_RELEASE_CERT_SHA256 } from '../src/routes/public.js'
 
 const PNG_MAGIC_BYTES = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
 
 describe('public store and wallet identity routes', () => {
-  it('GET / renders a landing HTML page with links to /privacy and GitHub', async () => {
+  it('GET / renders a landing HTML page with links to /privacy, /terms, and GitHub', async () => {
     const app = createApp(loadConfig({}))
     const res = await app.request('/')
 
@@ -24,6 +29,7 @@ describe('public store and wallet identity routes', () => {
     const html = await res.text()
     expect(html).toContain('tailpay')
     expect(html).toContain('href="/privacy"')
+    expect(html).toContain('href="/terms"')
     expect(html).toContain(`href="${REPO_URL}"`)
   })
 
@@ -37,6 +43,7 @@ describe('public store and wallet identity routes', () => {
     expect(html).toContain('Privacy Policy — tailpay')
     expect(html).toContain(PRIVACY_POLICY_UPDATED)
     expect(html).toContain(ISSUES_URL)
+    expect(html).toContain('href="/terms"')
     for (const section of PRIVACY_POLICY_SECTIONS) {
       expect(html).toContain(section.heading)
     }
@@ -44,6 +51,27 @@ describe('public store and wallet identity routes', () => {
     const privacyMdPath = resolve(import.meta.dirname, '../../PRIVACY.md')
     const privacyMd = readFileSync(privacyMdPath, 'utf8')
     expect(privacyMd).toBe(renderPrivacyPolicyMarkdown())
+  })
+
+  it('GET /terms renders the terms of service HTML and matches TERMS.md', async () => {
+    const app = createApp(loadConfig({}))
+    const res = await app.request('/terms')
+
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toContain('text/html')
+    const html = await res.text()
+    expect(html).toContain('Terms of Service — tailpay')
+    expect(html).toContain(TERMS_OF_SERVICE_UPDATED)
+    expect(html).toContain(REPO_URL)
+    expect(html).toContain(ISSUES_URL)
+    expect(html).toContain('href="/privacy"')
+    for (const section of TERMS_OF_SERVICE_SECTIONS) {
+      expect(html).toContain(section.heading)
+    }
+
+    const termsMdPath = resolve(import.meta.dirname, '../../TERMS.md')
+    const termsMd = readFileSync(termsMdPath, 'utf8')
+    expect(termsMd).toBe(renderTermsOfServiceMarkdown())
   })
 
   it('GET /icon.png serves the bundled PNG icon matching proxy/assets/icon.png', async () => {
@@ -83,7 +111,7 @@ describe('public store and wallet identity routes', () => {
 
   it('serves public routes outside the rate limiter', async () => {
     const app = createApp(loadConfig({ RATE_LIMIT_PER_MIN: '1' }))
-    const paths = ['/', '/privacy', '/icon.png', '/.well-known/assetlinks.json']
+    const paths = ['/', '/privacy', '/terms', '/icon.png', '/.well-known/assetlinks.json']
 
     for (const path of paths) {
       for (let i = 0; i < 3; i++) {

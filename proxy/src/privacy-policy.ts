@@ -197,7 +197,7 @@ export function renderPrivacyPolicyHtml(): string {
       <p>${escapeHtml(PRIVACY_POLICY_INTRO)}</p>
 ${sectionsHtml}
       <footer>
-        <a href="/">Home</a> · <a href="${escapeHtml(REPO_URL)}" rel="noopener noreferrer">GitHub</a>
+        <a href="/">Home</a> · <a href="/terms">Terms of Service</a> · <a href="${escapeHtml(REPO_URL)}" rel="noopener noreferrer">GitHub</a>
       </footer>
     </main>
   </body>
@@ -290,6 +290,7 @@ export function renderLandingHtml(): string {
       <p>Pay any Solana Pay QR code with any coin in your wallet — swap and exact USDC payment in one signature.</p>
       <nav>
         <a href="/privacy">Privacy Policy</a>
+        <a href="/terms">Terms of Service</a>
         <a href="${escapeHtml(REPO_URL)}" rel="noopener noreferrer">GitHub</a>
       </nav>
     </main>
