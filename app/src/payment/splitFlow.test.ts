@@ -86,15 +86,18 @@ const SHARES3: Record<string, bigint> = {
 let threeCoins = false
 const OK = { context: { slot: 1 }, value: { err: null, logs: [] } }
 const BLOCK_HEIGHT = 360_000_100
+/** Counts Jupiter builds, so a rebuilt transaction gets a new blockhash (and new bytes). */
+let buildCount = 0
 
 /** Each coin gets a quote just above its share, with its own blockhash. */
 function build(query: JupBuildQuery, overrides: Partial<JupBuildResponse> = {}): JupBuildResponse {
   const first = query.inputMint === MOCK_MINTS.WIF
   const share = threeCoins ? SHARES3[query.inputMint] : first ? SHARES[0] : SHARES[1]
+  buildCount += 1
   return {
     addressesByLookupTableAddress: {},
     blockhashWithMetadata: {
-      blockhash: Array.from({ length: 32 }, (_, i) => (i + (first ? 31 : 77)) % 256),
+      blockhash: Array.from({ length: 32 }, (_, i) => (i === 0 ? buildCount % 256 : (i + (first ? 31 : 77)) % 256)),
       lastValidBlockHeight: BLOCK_HEIGHT,
     },
     cleanupInstruction: null,
@@ -129,49 +132,67 @@ const shortAt = (index: number) => ({
 })
 
 interface World {
+  /** Signatures of every transaction signed, in signing order (one per leg). */
   signatures: string[]
   sent: string[]
   order: string[]
   signTransactions: ReturnType<typeof vi.fn<(payloads: Uint8Array[]) => Promise<Uint8Array[]>>>
   client: ProxyClient
+  /** Every transaction handed to the wallet, in signing order. */
   payloads: Uint8Array[]
+  /** How many transactions each wallet prompt carried. */
+  batches: number[]
 }
 
 function world(
   options: {
-    /** Simulation result of Tx 2 while Tx 1 is not on-chain. */
+    /** Unsigned simulation of the paying transaction while the earlier swaps are not on-chain. */
     paySimulation?: unknown
+    /** Unsigned simulation of the paying transaction once the earlier swaps are on-chain. */
+    paySimulationAfterSwaps?: unknown
+    /** Simulation of every swap-only transaction. */
+    swapSimulation?: unknown
     status?: (index: number) => unknown
     usdcBalance?: string
     blockHeight?: () => number
     send?: (index: number, signature: string) => unknown
     buildSwap?: ProxyClient['buildSwap']
+    /** Makes a wallet prompt fail; `call` counts prompts from 0. */
+    rejectSign?: (call: number) => unknown
   } = {},
 ): World {
-  const w = { order: [], payloads: [], sent: [], signatures: [] } as unknown as World
-  let wires: string[] = []
+  const w = { batches: [], order: [], payloads: [], sent: [], signatures: [] } as unknown as World
+  const wires: string[] = []
   const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64')
   w.signTransactions = vi.fn(async (payloads: Uint8Array[]) => {
     w.order.push('sign')
-    w.payloads = payloads
+    const rejection = options.rejectSign?.(w.batches.length)
+    w.batches.push(payloads.length)
+    if (rejection) throw rejection
+    w.payloads.push(...payloads)
     const signed = await Promise.all(payloads.map((p) => signWire(p)))
-    w.signatures = signed.map((s) => s.signature)
-    wires = signed.map((s) => base64(s.signedBytes))
+    w.signatures.push(...signed.map((s) => s.signature))
+    wires.push(...signed.map((s) => base64(s.signedBytes)))
     return signed.map((s) => s.signedBytes)
   })
-  let unsignedSimulations = 0
+  const buildSwap = options.buildSwap ?? (async (q: JupBuildQuery) => build(q))
   w.client = {
     ...createProxyClient({ useMocks: true }),
-    buildSwap: options.buildSwap ?? (async (q) => build(q)),
+    buildSwap: (async (q: JupBuildQuery) => {
+      w.order.push(`build:${q.inputMint}`)
+      return buildSwap(q)
+    }) as ProxyClient['buildSwap'],
     rpc: (async (method: string, params: unknown[]) => {
       w.order.push(method)
       if (method === 'simulateTransaction') {
-        const signedIndex = wires.indexOf(params[0] as string)
         const wire = Uint8Array.from(Buffer.from(params[0] as string, 'base64'))
         const isPay = transfersIn(wire).length > 0
-        void signedIndex
-        void unsignedSimulations
-        return isPay && w.sent.length === 0 ? (options.paySimulation ?? shortAt(TRANSFER_INDEX)) : OK
+        if (!isPay) return options.swapSimulation ?? OK
+        // The paying transaction needs the USDC of every earlier swap.
+        const earlierSwaps = threeCoins ? 2 : 1
+        return w.sent.length < earlierSwaps
+          ? (options.paySimulation ?? shortAt(TRANSFER_INDEX))
+          : (options.paySimulationAfterSwaps ?? OK)
       }
       if (method === 'sendTransaction') {
         const index = wires.indexOf(params[0] as string)
@@ -234,19 +255,21 @@ function transfersIn(wire: Uint8Array) {
 }
 
 describe('executeSplitPayment', () => {
-  it('signs both transactions at once and pays the full amount only in the second', async () => {
+  it('signs each transaction alone and pays the full amount only in the second', async () => {
     const w = world()
     const result = await pay(w)
 
-    expect(w.signTransactions).toHaveBeenCalledTimes(1)
-    expect(w.payloads).toHaveLength(2)
+    // One wallet prompt per transaction, never several at once.
+    expect(w.signTransactions).toHaveBeenCalledTimes(2)
+    expect(w.batches).toEqual([1, 1])
     expect(transfersIn(w.payloads[0])).toEqual([])
     expect(transfersIn(w.payloads[1]).map((t) => t.amount)).toEqual([TOTAL])
 
     expect(w.sent).toEqual(w.signatures)
-    // The second one waits for the first to be confirmed.
+    // The second one is signed and sent only after the first is confirmed.
     const sends = w.order.flatMap((m, i) => (m === 'sendTransaction' ? [i] : []))
-    expect(w.order.slice(sends[0], sends[1])).toContain('getSignatureStatuses')
+    const signs = w.order.flatMap((m, i) => (m === 'sign' ? [i] : []))
+    expect(w.order.slice(sends[0], signs[1])).toContain('getSignatureStatuses')
 
     expect(result).toMatchObject({ signature: w.signatures[1], simulated: false, status: 'confirmed' })
     expect(result.split?.legs.map((l) => l.mint)).toEqual([MOCK_MINTS.WIF, MOCK_MINTS.BONK])
@@ -259,6 +282,81 @@ describe('executeSplitPayment', () => {
     const result = await pay(w, { simulateOnly: true })
     expect(result).toMatchObject({ signature: null, simulated: true, status: 'confirmed' })
     expect(result.twoTxFallback?.transferSimulationNote).toBe(SIMULATE_ONLY_SPLIT_NOTE)
+    expect(w.sent).toEqual([])
+  })
+
+  it('rebuilds the paying transaction after the earlier swap is confirmed, and signs that one', async () => {
+    const w = world()
+    await pay(w)
+    const bonkBuilds = w.order.flatMap((m, i) => (m === `build:${MOCK_MINTS.BONK}` ? [i] : []))
+    // Once in the preflight, once more after the first swap landed.
+    expect(bonkBuilds).toHaveLength(2)
+    const firstConfirmed = w.order.indexOf('getSignatureStatuses')
+    expect(bonkBuilds[1]).toBeGreaterThan(firstConfirmed)
+    const signs = w.order.flatMap((m, i) => (m === 'sign' ? [i] : []))
+    expect(signs[1]).toBeGreaterThan(bonkBuilds[1])
+    // The rebuilt transaction (not the preflight one) is what was signed and sent.
+    const preflightPay = w.order.slice(0, signs[0])
+    expect(preflightPay).toContain(`build:${MOCK_MINTS.BONK}`)
+    expect(transfersIn(w.payloads[1]).map((t) => t.amount)).toEqual([TOTAL])
+    expect(w.sent).toEqual(w.signatures)
+  })
+
+  it('practice: never signs a paying transaction that fails at the transfer without the earlier USDC', async () => {
+    const w = world()
+    const result = await pay(w, { simulateOnly: true })
+    // Only the swap went to the wallet, alone.
+    expect(w.batches).toEqual([1])
+    expect(transfersIn(w.payloads[0])).toEqual([])
+    expect(result.twoTxFallback?.transferSimulationNote).toBe(SIMULATE_ONLY_SPLIT_NOTE)
+    // The swap's signed copy was simulated with signature checks.
+    expect(w.order.filter((m) => m === 'simulateTransaction').length).toBeGreaterThanOrEqual(4)
+    expect(w.sent).toEqual([])
+  })
+
+  it('practice: signs the paying transaction alone when it simulates cleanly with USDC already in the wallet', async () => {
+    const w = world({ paySimulation: OK })
+    const result = await pay(w, { simulateOnly: true })
+    expect(w.batches).toEqual([1, 1])
+    expect(transfersIn(w.payloads[1]).map((t) => t.amount)).toEqual([TOTAL])
+    expect(result).toMatchObject({ simulated: true, status: 'confirmed' })
+    expect(result.twoTxFallback?.transferSimulationNote).toBeNull()
+    expect(w.sent).toEqual([])
+  })
+
+  it('practice: stops before signing anything when a swap fails its unsigned simulation', async () => {
+    const w = world({ swapSimulation: shortAt(2) })
+    await expect(pay(w, { simulateOnly: true })).rejects.toThrow(/Pre-sign swap 1 simulation/)
+    expect(w.signTransactions).not.toHaveBeenCalled()
+  })
+
+  it('does not sign the payment when its rebuilt simulation still fails after the swap landed', async () => {
+    const w = world({ paySimulationAfterSwaps: shortAt(TRANSFER_INDEX) })
+    const result = await pay(w)
+    // Only the swap was signed and sent; the payment was never offered to the wallet.
+    expect(w.batches).toEqual([1])
+    expect(w.sent).toEqual(w.signatures)
+    expect(result).toMatchObject({ status: 'failed', twoTxFallback: { userKeepsUsdc: true } })
+    expect(result.errorMessage).toMatch(/payment could not be prepared/)
+    expect(result.twoTxFallback?.transferStep.status).toBe('skipped')
+  })
+
+  it('reports the payer keeps the USDC and the recipient is not paid when the payment prompt is rejected', async () => {
+    const w = world({ rejectSign: (call) => (call === 1 ? new Error('User rejected the request') : undefined) })
+    const result = await pay(w)
+    expect(w.batches).toEqual([1, 1])
+    // Only the swap was sent.
+    expect(w.sent).toEqual([w.signatures[0]])
+    expect(result).toMatchObject({ simulated: false, status: 'failed', twoTxFallback: { userKeepsUsdc: true } })
+    expect(result.errorMessage).toMatch(/payment was not made: the payment was not signed/)
+    expect(result.twoTxFallback?.transferStep).toMatchObject({ signature: null, status: 'skipped' })
+    expect(result.split?.legs.map((l) => l.mint)).toEqual([MOCK_MINTS.WIF])
+  })
+
+  it('spends nothing when the first prompt is rejected', async () => {
+    const w = world({ rejectSign: () => new Error('User rejected the request') })
+    await expect(pay(w)).rejects.toThrow(/rejected or cancelled/)
+    expect(w.batches).toEqual([1])
     expect(w.sent).toEqual([])
   })
 
@@ -410,21 +508,24 @@ describe('executeSplitPayment with three coins', () => {
   }))
   const pay3 = (w: World, overrides: Partial<ExecuteSplitPaymentParams> = {}) => pay(w, { legs, ...overrides })
 
-  it('signs three transactions at once, sends them in order, and pays only in the last', async () => {
+  it('signs three transactions one at a time, sends them in order, and pays only in the last', async () => {
     threeCoins = true
     try {
       // After two swaps: 100k + 150k plus a little change; the last swap brings the rest.
       const w = world({ usdcBalance: '255000' })
       const result = await pay3(w)
-      expect(w.signTransactions).toHaveBeenCalledTimes(1)
-      expect(w.payloads).toHaveLength(3)
+      expect(w.signTransactions).toHaveBeenCalledTimes(3)
+      expect(w.batches).toEqual([1, 1, 1])
       expect(w.payloads.map((p) => transfersIn(p).map((t) => t.amount))).toEqual([[], [], [TOTAL]])
       expect(w.sent).toEqual(w.signatures)
-      // Each send waits for the one before it to be confirmed.
+      // Each transaction is signed only after the one before it is confirmed.
       const sends = w.order.flatMap((m, i) => (m === 'sendTransaction' ? [i] : []))
+      const signs = w.order.flatMap((m, i) => (m === 'sign' ? [i] : []))
       expect(sends).toHaveLength(3)
       for (let i = 1; i < sends.length; i++) {
-        expect(w.order.slice(sends[i - 1], sends[i])).toContain('getSignatureStatuses')
+        expect(w.order.slice(sends[i - 1], signs[i])).toContain('getSignatureStatuses')
+        // Swaps 2 and 3 are built again from fresh quotes after the previous one landed.
+        expect(w.order.slice(sends[i - 1], signs[i]).some((m) => m.startsWith('build:'))).toBe(true)
       }
       expect(result).toMatchObject({ signature: w.signatures[2], status: 'confirmed' })
       expect(result.split?.legs.map((l) => l.mint)).toEqual(legs.map((l) => l.mint))
@@ -449,10 +550,10 @@ describe('executeSplitPayment with three coins', () => {
     }
   })
 
-  it('after the first swap lands, never throws: a wallet switch changes nothing, closing the screen keeps the USDC', async () => {
+  it('after the first swap lands, never throws: a wallet switch or closing the screen keeps the USDC', async () => {
     threeCoins = true
     try {
-      // The wallet account changes once the first swap is on-chain: the signed transactions still go out.
+      // The wallet account changes once the first swap is on-chain: nothing else is signed or sent.
       const switched = world({ usdcBalance: '255000' })
       const other = await getAddressFromPublicKey((await generateKeyPair()).publicKey)
       const result = await pay3(switched, {
@@ -461,7 +562,9 @@ describe('executeSplitPayment with three coins', () => {
           chain: REQUIRED_WALLET_CHAIN,
         }),
       })
-      expect(result.status).toBe('confirmed')
+      expect(result).toMatchObject({ status: 'failed', twoTxFallback: { userKeepsUsdc: true } })
+      expect(result.errorMessage).toMatch(/wallet account changed/)
+      expect(switched.batches).toEqual([1])
       expect(switched.sent).toEqual(switched.signatures)
 
       // The screen closes after the first swap: no throw, the swapped USDC stays, nothing else is sent.
@@ -490,6 +593,38 @@ describe('executeSplitPayment with three coins', () => {
       expect(result.split?.legs.map((l) => l.mint)).toEqual([MOCK_MINTS.WIF, MOCK_MINTS.POPCAT])
       // The payment itself was never sent.
       expect(w.sent).toEqual(w.signatures.slice(0, 2))
+    } finally {
+      threeCoins = false
+    }
+  })
+
+  it('reports the first swap kept as USDC when the second swap prompt is rejected', async () => {
+    threeCoins = true
+    try {
+      const w = world({
+        rejectSign: (call) => (call === 1 ? new Error('User rejected the request') : undefined),
+        usdcBalance: '255000',
+      })
+      const result = await pay3(w)
+      expect(w.batches).toEqual([1, 1])
+      expect(w.sent).toEqual([w.signatures[0]])
+      expect(result).toMatchObject({ status: 'failed', twoTxFallback: { userKeepsUsdc: true } })
+      expect(result.errorMessage).toMatch(/swap 2 was not signed/)
+      expect(result.split?.legs.map((l) => l.mint)).toEqual([MOCK_MINTS.WIF])
+    } finally {
+      threeCoins = false
+    }
+  })
+
+  it('practice: signs the two swaps alone and checks the payment without signing it', async () => {
+    threeCoins = true
+    try {
+      const w = world()
+      const result = await pay3(w, { simulateOnly: true })
+      expect(w.batches).toEqual([1, 1])
+      expect(w.payloads.map((p) => transfersIn(p))).toEqual([[], []])
+      expect(result.twoTxFallback?.transferSimulationNote).toBe(SIMULATE_ONLY_SPLIT_NOTE)
+      expect(w.sent).toEqual([])
     } finally {
       threeCoins = false
     }
