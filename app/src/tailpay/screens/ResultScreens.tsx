@@ -163,6 +163,8 @@ export function FailedScreen({ navigation }: ScreenProps<'Failed'>) {
   const why = failureText(result, error)
   // The swap already landed: trying again would swap a second time. Only Home and Solscan.
   const keptUsdc = Boolean(result?.twoTxFallback?.userKeepsUsdc)
+  // Why the payment step did not run (e.g. the wallet did not respond), shown under the summary.
+  const keptUsdcReason = keptUsdc ? (result?.twoTxFallback?.transferStep.errorMessage ?? null) : null
   useBackToHome(navigation, keptUsdc)
   return (
     <Screen scroll>
@@ -186,6 +188,11 @@ export function FailedScreen({ navigation }: ScreenProps<'Failed'>) {
         {why && !keptUsdc ? (
           <Txt size={14} muted lh={1.45} style={{ marginTop: 8 }} selectable testID="failed-reason">
             {why}
+          </Txt>
+        ) : null}
+        {keptUsdcReason ? (
+          <Txt size={14} muted lh={1.45} style={{ marginTop: 8 }} selectable testID="failed-reason">
+            {keptUsdcReason}
           </Txt>
         ) : null}
       </View>

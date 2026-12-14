@@ -4,10 +4,16 @@
  * - Every coin but the last: a swap to USDC, into the payer's own account.
  * - The last coin: its swap AND the full payment to the recipient, atomically.
  *
- * All are signed in one wallet prompt and sent one at a time, each only after the one before it is
- * confirmed. If the first swap fails, nothing was spent. If a later step fails, the recipient is not
- * paid, the coins not yet swapped are not spent, and the payer keeps the USDC from the swaps that
- * landed. The UI must explain this and ask before calling it.
+ * Every transaction is built, verified and simulated before the wallet opens. Then each one gets its
+ * own wallet prompt, in order: a swap is signed only after the one before it is confirmed, and the
+ * paying transaction is built again once the earlier swaps' USDC is in the wallet, so its simulation
+ * must succeed in full before it is signed. The wallet is never asked to sign a transaction that is
+ * expected to fail. In practice mode nothing is sent, so the paying transaction is signed only if the
+ * wallet already holds the USDC it needs; otherwise it is checked and reported, never signed.
+ *
+ * If the first swap fails or is not signed, nothing was spent. If a later step fails or is not signed,
+ * the recipient is not paid, the coins not yet swapped are not spent, and the payer keeps the USDC
+ * from the swaps that landed. The UI must explain this and ask before calling it.
  */
 import { getCompiledTransactionMessageDecoder, type Address } from '@solana/kit'
 import { TOKEN_PROGRAM_ADDRESS, TRANSFER_CHECKED_DISCRIMINATOR } from '@solana-program/token'
@@ -53,6 +59,7 @@ import {
   verifyCompiledSwapOnlyTx,
   verifySignedTransactions,
   type VerifiedCompiledAtomicPayTx,
+  type VerifiedSignedAtomicPayTx,
 } from '@/src/payment/verifyTx'
 import { USDC_MAINNET_MINT } from '@/src/solanaPay/types'
 import { assertMainnetWalletReady, formatWalletError, type WalletReadinessSnapshot } from '@/src/wallet'
@@ -61,7 +68,7 @@ import { assertMainnetWalletReady, formatWalletError, type WalletReadinessSnapsh
 export const MAX_SPLIT_LEGS = 3
 
 export const SIMULATE_ONLY_SPLIT_NOTE =
-  "The second transaction needs the first swap's USDC, which is not sent in simulate-only mode, so its transfer reports insufficient funds."
+  "Practice mode doesn't send the earlier swaps, so the final payment was checked but not signed: it needs their USDC."
 
 export interface SplitPaymentLeg {
   mint: string
@@ -81,6 +88,16 @@ export interface ExecuteSplitPaymentParams extends Omit<
 }
 
 const messageDecoder = getCompiledTransactionMessageDecoder()
+
+/** One leg built, verified and simulated unsigned, ready for its own wallet prompt. */
+interface PreparedLeg {
+  tx: CompiledAtomicPayTx
+  verified: VerifiedCompiledAtomicPayTx
+  /** The unsigned (`sigVerify: false`) simulation result. */
+  simulation: unknown
+  /** The last leg only: its simulation failed only at the transfer, so it must not be signed yet. */
+  needsEarlierSwaps: boolean
+}
 
 /**
  * True when a simulation of the paying transaction failed only because the earlier swaps' USDC is not
@@ -165,100 +182,135 @@ export async function executeSplitPayment(params: ExecuteSplitPaymentParams): Pr
     taker: payer,
   }))
 
-  let ready: { txs: CompiledAtomicPayTx[]; verified: VerifiedCompiledAtomicPayTx[] } | null = null
   // A route size that fitted once is where the next attempt starts, so a retry needs fewer quotes.
   const maxAccounts: MaxAccountsStep[] = legs.map(() => 64)
   const baselineInputs: (bigint | null)[] = legs.map((leg) => leg.confirmedInputAmountBaseUnits ?? null)
 
-  for (let attempt = 1; attempt <= maxAttempts && !ready; attempt++) {
-    assertActive(payer)
-    params.onProgress?.('quoting')
-    const txs: CompiledAtomicPayTx[] = []
-    for (let i = 0; i <= last; i++) {
-      if (attempt > 1 || i > 0) await delayFn(retryDelayMs)
-      const legParams = { ...quoteParams[i], maxAccounts: maxAccounts[i] }
-      const initialQuote = await quoteForToken(legParams)
-      const initialIn = BigInt(initialQuote.inputAmountBaseUnits)
-      if (baselineInputs[i] !== null) assertInputAmountWithinDrift(initialIn, baselineInputs[i]!)
-      else baselineInputs[i] = initialIn
-      const tx =
-        i < last
-          ? await shrinkSwapOnlyIfTooLarge({
-              delayFn,
-              initialQuote,
-              payer,
-              quoteParams: legParams,
-              // A swap-only transaction pays nobody: the amount check against the request belongs to the last one.
-              request: { ...request.normalizedRequest, amount: undefined },
-              retryDelayMs,
-              transferAmountBaseUnits: legs[i].shareBaseUnits,
-            })
-          : await shrinkIfTooLarge({
-              delayFn,
-              initialQuote,
-              payer,
-              quoteParams: legParams,
-              request: request.normalizedRequest,
-              retryDelayMs,
-              transferAmountBaseUnits: total,
-              usdcFromEarlierSwapBaseUnits: earlierUsdc,
-            })
-      assertInputAmountWithinDrift(BigInt(tx.quote.inputAmountBaseUnits), baselineInputs[i]!)
-      maxAccounts[i] = tx.maxAccounts
-      txs.push(tx)
-      assertActive(payer)
-    }
-
-    const isFresh = () => nowFn() - Math.min(...txs.map((tx) => tx.quote.quotedAtMs)) < maxQuoteAgeMs
-    if (!isFresh()) continue
-
-    params.onProgress?.('checking')
-    const verified = await Promise.all(txs.slice(0, last).map((tx) => verifyCompiledSwapOnlyTx(tx, { payer })))
-    verified.push(
-      await verifyCompiledAtomicPayTx(txs[last], {
-        outputMint: request.outputMint,
-        payer,
-        recipient: request.recipient,
-        references: request.references,
-        transferAmountBaseUnits: total,
-      }),
-    )
-    const simulateUnsigned = (tx: CompiledAtomicPayTx) =>
-      client.rpc('simulateTransaction', [
-        tx.serializedBase64,
-        { commitment: 'confirmed', encoding: 'base64', sigVerify: false },
-      ])
-    for (let i = 0; i < last; i++) {
-      assertSimulationSucceeded(await simulateUnsigned(txs[i]), `Pre-sign swap ${i + 1} simulation`)
-    }
-    const paySimulation = await simulateUnsigned(txs[last])
-    if (!failedOnlyAtTransfer(paySimulation, verified[last].messageBytes)) {
-      assertSimulationSucceeded(paySimulation, 'Pre-sign last swap and payment simulation')
-    }
-    assertActive(payer)
-    if (isFresh()) ready = { txs, verified }
+  /** Quotes and fits one leg: a swap-only transaction, or (the last) the swap and the payment. */
+  const buildLeg = async (i: number): Promise<CompiledAtomicPayTx> => {
+    const legParams = { ...quoteParams[i], maxAccounts: maxAccounts[i] }
+    const initialQuote = await quoteForToken(legParams)
+    const initialIn = BigInt(initialQuote.inputAmountBaseUnits)
+    if (baselineInputs[i] !== null) assertInputAmountWithinDrift(initialIn, baselineInputs[i]!)
+    else baselineInputs[i] = initialIn
+    const tx =
+      i < last
+        ? await shrinkSwapOnlyIfTooLarge({
+            delayFn,
+            initialQuote,
+            payer,
+            quoteParams: legParams,
+            // A swap-only transaction pays nobody: the amount check against the request belongs to the last one.
+            request: { ...request.normalizedRequest, amount: undefined },
+            retryDelayMs,
+            transferAmountBaseUnits: legs[i].shareBaseUnits,
+          })
+        : await shrinkIfTooLarge({
+            delayFn,
+            initialQuote,
+            payer,
+            quoteParams: legParams,
+            request: request.normalizedRequest,
+            retryDelayMs,
+            transferAmountBaseUnits: total,
+            usdcFromEarlierSwapBaseUnits: earlierUsdc,
+          })
+    assertInputAmountWithinDrift(BigInt(tx.quote.inputAmountBaseUnits), baselineInputs[i]!)
+    maxAccounts[i] = tx.maxAccounts
+    return tx
   }
-  if (!ready) {
+
+  const verifyLeg = (i: number, tx: CompiledAtomicPayTx): Promise<VerifiedCompiledAtomicPayTx> =>
+    i < last
+      ? verifyCompiledSwapOnlyTx(tx, { payer })
+      : verifyCompiledAtomicPayTx(tx, {
+          outputMint: request.outputMint,
+          payer,
+          recipient: request.recipient,
+          references: request.references,
+          transferAmountBaseUnits: total,
+        })
+
+  const simulateUnsigned = (tx: CompiledAtomicPayTx) =>
+    client.rpc('simulateTransaction', [
+      tx.serializedBase64,
+      { commitment: 'confirmed', encoding: 'base64', sigVerify: false },
+    ])
+
+  /**
+   * Builds, verifies and simulates (unsigned) the given legs from fresh quotes, retrying while quotes go
+   * stale. Every simulation must succeed fully, except that with `allowLastNeedsEarlierSwaps` the last
+   * leg may fail only at its transfer (it needs the earlier swaps' USDC): it is then marked
+   * `needsEarlierSwaps` and must never be signed.
+   */
+  const buildFresh = async (
+    indexes: number[],
+    { allowLastNeedsEarlierSwaps }: { allowLastNeedsEarlierSwaps: boolean },
+  ): Promise<PreparedLeg[]> => {
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      assertActive(payer)
+      params.onProgress?.('quoting')
+      const built: CompiledAtomicPayTx[] = []
+      for (const [k, i] of indexes.entries()) {
+        if (attempt > 1 || k > 0) await delayFn(retryDelayMs)
+        built.push(await buildLeg(i))
+        assertActive(payer)
+      }
+
+      const isFresh = () => nowFn() - Math.min(...built.map((tx) => tx.quote.quotedAtMs)) < maxQuoteAgeMs
+      if (!isFresh()) continue
+
+      params.onProgress?.('checking')
+      const verified = await Promise.all(indexes.map((i, k) => verifyLeg(i, built[k])))
+      const prepared: PreparedLeg[] = []
+      for (const [k, i] of indexes.entries()) {
+        const simulation = await simulateUnsigned(built[k])
+        let needsEarlierSwaps = false
+        if (i < last) {
+          assertSimulationSucceeded(simulation, `Pre-sign swap ${i + 1} simulation`)
+        } else if (allowLastNeedsEarlierSwaps && failedOnlyAtTransfer(simulation, verified[k].messageBytes)) {
+          needsEarlierSwaps = true
+        } else {
+          assertSimulationSucceeded(simulation, 'Pre-sign last swap and payment simulation')
+        }
+        prepared.push({ needsEarlierSwaps, simulation, tx: built[k], verified: verified[k] })
+      }
+      assertActive(payer)
+      if (isFresh()) return prepared
+    }
     throw new Error(`Quotes expired before wallet signing after ${maxAttempts} attempts; please try again.`)
   }
-  const { txs, verified } = ready
 
-  params.onProgress?.('signing')
-  let signedPayloads: Uint8Array[]
-  try {
-    signedPayloads = await params.wallet.signTransactions(verified.map((v) => v.wireBytes))
-  } catch (error) {
-    if (params.isAborted?.()) throw new PaymentFlowAbortedError()
-    throw new Error(formatWalletError(error), { cause: error })
+  /** Asks the wallet to sign exactly one transaction, and checks what it returns. */
+  const signAlone = async (leg: PreparedLeg): Promise<VerifiedSignedAtomicPayTx> => {
+    params.onProgress?.('signing')
+    let signedPayloads: Uint8Array[]
+    try {
+      signedPayloads = await params.wallet.signTransactions([leg.verified.wireBytes])
+    } catch (error) {
+      if (params.isAborted?.()) throw new PaymentFlowAbortedError()
+      throw new Error(formatWalletError(error), { cause: error })
+    }
+    const [signedTx] = await verifySignedTransactions({
+      expectedMessageBytes: [leg.verified.messageBytes],
+      payer,
+      signedPayloads,
+    })
+    return signedTx
   }
-  assertActive(payer)
-  const signed = await verifySignedTransactions({
-    expectedMessageBytes: verified.map((v) => v.messageBytes),
-    payer,
-    signedPayloads,
-  })
 
-  const estimatedChange = txs.reduce((sum, tx) => sum + BigInt(tx.quote.estimatedChangeBaseUnits), 0n)
+  // Preflight, nothing signed: every leg is built, verified and simulated before the first prompt, so a
+  // missing route, an oversized transaction or a price move stops the payment before anything is spent.
+  // The paying transaction may fail here only at its transfer, because the earlier swaps' USDC is not
+  // there yet; it is rebuilt (and must then simulate cleanly) before it is ever signed.
+  const preflight = await buildFresh(
+    legs.map((_, i) => i),
+    { allowLastNeedsEarlierSwaps: true },
+  )
+  /** The transactions as last built: a rebuilt leg replaces its entry, so results use what was signed. */
+  const txs: CompiledAtomicPayTx[] = preflight.map((leg) => leg.tx)
+  const signed: VerifiedSignedAtomicPayTx[] = []
+
   const legResult = (i: number, sent?: PaymentExecutionResult): SplitLegResult => {
     const actual = sent?.actualInputSpentUi
     return {
@@ -277,7 +329,11 @@ export async function executeSplitPayment(params: ExecuteSplitPaymentParams): Pr
     actualChangeUsdc: null,
     changeIsEstimated: true,
     errorMessage: null,
-    estimatedChangeUsdc: formatBaseUnitsDecimal(estimatedChange, USDC_DECIMALS, { minFractionDigits: 4 }),
+    estimatedChangeUsdc: formatBaseUnitsDecimal(
+      txs.reduce((sum, tx) => sum + BigInt(tx.quote.estimatedChangeBaseUnits), 0n),
+      USDC_DECIMALS,
+      { minFractionDigits: 4 },
+    ),
     signature: null,
     solscanUrl: null,
     split: { legs: spent },
@@ -292,26 +348,48 @@ export async function executeSplitPayment(params: ExecuteSplitPaymentParams): Pr
   })
 
   if (simulateOnly) {
-    params.onProgress?.('simulating')
+    // Practice: each swap is signed alone and its signed copy simulated. Nothing is sent, so the
+    // earlier swaps' USDC never arrives and the paying transaction is signed only if it simulates
+    // cleanly without it (the wallet already holds enough USDC).
     const simulations: unknown[] = []
-    for (let i = 0; i <= last; i++) {
+    for (let i = 0; i < last; i++) {
+      const leg = i === 0 ? preflight[0] : (await buildFresh([i], { allowLastNeedsEarlierSwaps: false }))[0]
+      txs[i] = leg.tx
+      signed[i] = await signAlone(leg)
+      assertActive(payer)
+      params.onProgress?.('simulating')
       simulations.push(
         await client.rpc('simulateTransaction', [
           signed[i].signedTransactionBase64,
           { commitment: 'confirmed', encoding: 'base64', sigVerify: true },
         ]),
       )
-      if (i < last) assertSimulationSucceeded(simulations[i], `Signed swap ${i + 1} simulation`)
+      assertSimulationSucceeded(simulations[i], `Signed swap ${i + 1} simulation`)
     }
-    const needsEarlierSwaps = failedOnlyAtTransfer(simulations[last], verified[last].messageBytes)
-    if (!needsEarlierSwaps) assertSimulationSucceeded(simulations[last], 'Signed last swap and payment simulation')
+    const payLeg = (await buildFresh([last], { allowLastNeedsEarlierSwaps: true }))[0]
+    txs[last] = payLeg.tx
+    if (payLeg.needsEarlierSwaps) {
+      // Never ask the wallet to sign a transaction expected to fail: report the unsigned check instead.
+      simulations.push(payLeg.simulation)
+    } else {
+      signed[last] = await signAlone(payLeg)
+      assertActive(payer)
+      params.onProgress?.('simulating')
+      simulations.push(
+        await client.rpc('simulateTransaction', [
+          signed[last].signedTransactionBase64,
+          { commitment: 'confirmed', encoding: 'base64', sigVerify: true },
+        ]),
+      )
+      assertSimulationSucceeded(simulations[last], 'Signed last swap and payment simulation')
+    }
     assertActive(payer)
     return finish(
       { simulated: true, simulationResult: simulations, status: 'confirmed' },
       legs.map((_, i) => legResult(i)),
       {
         swapStep: step('simulated'),
-        transferSimulationNote: needsEarlierSwaps ? SIMULATE_ONLY_SPLIT_NOTE : null,
+        transferSimulationNote: payLeg.needsEarlierSwaps ? SIMULATE_ONLY_SPLIT_NOTE : null,
         transferStep: step('simulated'),
         userKeepsUsdc: false,
       },
@@ -369,15 +447,40 @@ export async function executeSplitPayment(params: ExecuteSplitPaymentParams): Pr
         userKeepsUsdc: true,
       },
     )
+  const closedMessage = 'the screen was closed before the payment was sent.'
+  /** Rebuilds a later leg after a swap landed; never throws, since throwing would offer a retry. */
+  const rebuildAfterSwap = async (
+    i: number,
+    what: string,
+  ): Promise<{ leg: PreparedLeg } | { result: PaymentExecutionResult }> => {
+    try {
+      const [leg] = await buildFresh([i], { allowLastNeedsEarlierSwaps: false })
+      txs[i] = leg.tx
+      return { leg }
+    } catch (error) {
+      if (error instanceof PaymentFlowAbortedError) return { result: keptUsdc(closedMessage, 'skipped') }
+      return { result: keptUsdc(`${what} could not be prepared (${errorText(error)}).`, 'skipped') }
+    }
+  }
 
   for (let i = 0; i < last; i++) {
     if (i === 0) {
-      // Nothing is on-chain yet: stopping here, or on a wallet switch, spends nothing.
+      // Nothing is on-chain yet: stopping here, a rejected prompt or a wallet switch spends nothing.
       assertActive(payer)
-    } else if (params.isAborted?.()) {
-      // A swap already landed: never throw (that would show "Failed" and offer a retry). The
-      // transactions are signed, so a wallet switch from here on changes nothing either.
-      return keptUsdc('the screen was closed before the payment was sent.', 'skipped')
+      signed[0] = await signAlone(preflight[0])
+      assertActive(payer)
+    } else {
+      // A swap already landed: never throw (that would show "Failed" and offer a retry).
+      if (params.isAborted?.()) return keptUsdc(closedMessage, 'skipped')
+      // Built again from a fresh quote, so its blockhash and price are current when it is signed.
+      const rebuilt = await rebuildAfterSwap(i, `swap ${i + 1}`)
+      if ('result' in rebuilt) return rebuilt.result
+      try {
+        signed[i] = await signAlone(rebuilt.leg)
+      } catch (error) {
+        if (params.isAborted?.()) return keptUsdc(closedMessage, 'skipped')
+        return keptUsdc(`swap ${i + 1} was not signed (${errorText(error)}).`, 'skipped')
+      }
     }
     let result: PaymentExecutionResult
     try {
@@ -433,8 +536,12 @@ export async function executeSplitPayment(params: ExecuteSplitPaymentParams): Pr
     return keptUsdc(`swap ${i + 1} failed.`, 'skipped', result, spentSoFar())
   }
 
-  const pay = txs[last]
-  if (params.isAborted?.()) return keptUsdc('the screen was closed before the payment was sent.', 'skipped')
+  // The earlier swaps are confirmed: the paying transaction is built again now that their USDC is in
+  // the wallet, so its unsigned simulation must succeed in full before the wallet is asked to sign it.
+  if (params.isAborted?.()) return keptUsdc(closedMessage, 'skipped')
+  const rebuiltPay = await rebuildAfterSwap(last, 'the payment')
+  if ('result' in rebuiltPay) return rebuiltPay.result
+  const pay = rebuiltPay.leg.tx
   try {
     const balance = await readPayerUsdcBalanceBaseUnits(client, payer)
     if (balance + BigInt(pay.quote.minOutputBaseUnits) < total) {
@@ -443,6 +550,13 @@ export async function executeSplitPayment(params: ExecuteSplitPaymentParams): Pr
   } catch (error) {
     return keptUsdc(`your USDC balance could not be checked (${errorText(error)}).`, 'skipped')
   }
+  try {
+    signed[last] = await signAlone(rebuiltPay.leg)
+  } catch (error) {
+    if (params.isAborted?.()) return keptUsdc(closedMessage, 'skipped')
+    return keptUsdc(`the payment was not signed (${errorText(error)}).`, 'skipped')
+  }
+  if (params.isAborted?.()) return keptUsdc(closedMessage, 'skipped')
   try {
     const height = await client.rpc<unknown>('getBlockHeight', [{ commitment: 'confirmed' }])
     if (typeof height === 'number' && height > pay.quote.jupBuild.blockhashWithMetadata.lastValidBlockHeight) {

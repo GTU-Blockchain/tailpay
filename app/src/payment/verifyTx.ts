@@ -55,11 +55,6 @@ export interface VerifiedSignedAtomicPayTx {
   signatureBase58: string
 }
 
-export interface VerifiedSignedTwoTxFallback {
-  swap: VerifiedSignedAtomicPayTx
-  transfer: VerifiedSignedAtomicPayTx
-}
-
 function formatErrorValue(value: unknown): string {
   if (typeof value === 'string') {
     return value
@@ -752,14 +747,15 @@ async function verifySingleSignedPayload(params: {
 }
 
 /**
- * Verifies the wallet's `signTransactions` response for a single atomic transaction.
+ * Verifies the wallet's `signTransactions` response for a single transaction (`label` names it in errors).
  */
 export async function verifySignedAtomicPayTx(params: {
   expectedMessageBytes: Uint8Array
+  label?: string
   payer: Address
   signedPayloads: Uint8Array[]
 }): Promise<VerifiedSignedAtomicPayTx> {
-  const { expectedMessageBytes, payer, signedPayloads } = params
+  const { expectedMessageBytes, label = 'payment', payer, signedPayloads } = params
 
   if (!Array.isArray(signedPayloads) || signedPayloads.length !== 1) {
     throw new Error(
@@ -769,15 +765,15 @@ export async function verifySignedAtomicPayTx(params: {
 
   return verifySingleSignedPayload({
     expectedMessageBytes,
-    label: 'payment',
+    label,
     payer,
     signedWireBytes: signedPayloads[0],
   })
 }
 
 /**
- * Verifies the wallet's single `signTransactions` response for several transactions signed together
- * (a split payment): same count, each message byte-for-byte as sent, each signature valid for payer.
+ * Verifies a wallet `signTransactions` response: same count as sent (the payment flows send exactly
+ * one transaction per prompt), each message byte-for-byte as sent, each signature valid for payer.
  */
 export async function verifySignedTransactions(params: {
   expectedMessageBytes: Uint8Array[]
@@ -800,40 +796,4 @@ export async function verifySignedTransactions(params: {
       }),
     ),
   )
-}
-
-/**
- * Verifies the wallet's single `signTransactions([A, B])` response for the two-transaction fallback:
- * count must be 2, both message bytes identical to what we sent, both Ed25519 signatures valid for payer.
- */
-export async function verifySignedTwoTxFallback(params: {
-  expectedMessageBytesA: Uint8Array
-  expectedMessageBytesB: Uint8Array
-  payer: Address
-  signedPayloads: Uint8Array[]
-}): Promise<VerifiedSignedTwoTxFallback> {
-  const { expectedMessageBytesA, expectedMessageBytesB, payer, signedPayloads } = params
-
-  if (!Array.isArray(signedPayloads) || signedPayloads.length !== 2) {
-    throw new Error(
-      `Wallet must return exactly 2 signed transactions for two-tx fallback, got ${Array.isArray(signedPayloads) ? signedPayloads.length : 0}.`,
-    )
-  }
-
-  const [swap, transfer] = await Promise.all([
-    verifySingleSignedPayload({
-      expectedMessageBytes: expectedMessageBytesA,
-      label: 'swap (Tx 1)',
-      payer,
-      signedWireBytes: signedPayloads[0],
-    }),
-    verifySingleSignedPayload({
-      expectedMessageBytes: expectedMessageBytesB,
-      label: 'transfer (Tx 2)',
-      payer,
-      signedWireBytes: signedPayloads[1],
-    }),
-  ])
-
-  return { swap, transfer }
 }

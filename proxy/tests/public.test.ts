@@ -38,7 +38,7 @@ describe('public store and wallet identity routes', () => {
     expect(html).toContain(`href="${SITE_RELEASES_URL}"`)
     expect(html).toContain(`href="${SITE_X_URL}"`)
     expect(html).toContain(`href="${COINGECKO_URL}"`)
-    expect(html).toContain('Data by')
+    expect(html).toContain('Data provided by')
     expect(html).toContain('CoinGecko')
   })
 

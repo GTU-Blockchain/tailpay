@@ -55,12 +55,38 @@ export function isWalletUserRejection(error: unknown): boolean {
   )
 }
 
+export const WALLET_TIMEOUT_MESSAGE = "The wallet didn't respond, so nothing was signed. Please try again."
+
+/**
+ * True when the wallet never answered a Mobile Wallet Adapter request (e.g. the raw
+ * `java.util.concurrent.TimeoutException: Timed out waiting for response with id=2`).
+ */
+export function isWalletTimeout(error: unknown): boolean {
+  const code =
+    error !== null && typeof error === 'object' && 'code' in error ? String((error as { code?: unknown }).code) : ''
+  const message =
+    error instanceof Error
+      ? error.message
+      : error !== null && typeof error === 'object' && 'message' in error
+        ? String((error as { message?: unknown }).message)
+        : typeof error === 'string'
+          ? error
+          : ''
+  const lower = message.toLowerCase()
+  return (
+    code === 'ERROR_TIMEOUT' || message.includes('TimeoutException') || lower.includes('timed out waiting for response')
+  )
+}
+
 /**
  * Normalizes wallet errors (including non-Error throws) into a clear, retry-friendly message.
  */
 export function formatWalletError(error: unknown): string {
   if (isWalletUserRejection(error)) {
     return 'Wallet signature was rejected or cancelled. You can retry when ready.'
+  }
+  if (isWalletTimeout(error)) {
+    return WALLET_TIMEOUT_MESSAGE
   }
   if (error instanceof Error && error.message.trim().length > 0) {
     return error.message

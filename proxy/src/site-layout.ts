@@ -1,7 +1,7 @@
 export const SITE_REPO_URL = 'https://github.com/GTU-Blockchain/tailpay'
 export const SITE_RELEASES_URL = 'https://github.com/GTU-Blockchain/tailpay/releases/latest'
 export const SITE_X_URL = 'https://x.com/tailpay_sol'
-export const COINGECKO_URL = 'https://www.coingecko.com'
+export const COINGECKO_URL = 'https://www.coingecko.com/en/api?utm_source=tailpay&utm_medium=referral'
 export const STORE_SCREENSHOT_BASE = 'https://raw.githubusercontent.com/GTU-Blockchain/tailpay/main/docs/store'
 
 export type ActiveSitePath = '/' | '/privacy' | '/terms'
@@ -653,7 +653,7 @@ ${options.bodyHtml}
         </div>
         <div class="footer-bottom">
           <p class="coingecko-credit">
-            Data by <a href="${COINGECKO_URL}" rel="noopener noreferrer">CoinGecko</a>
+            Data provided by <a href="${COINGECKO_URL}" rel="noopener noreferrer">CoinGecko</a>
           </p>
           <p class="footer-meta">Built for Solana Mobile · CoinGecko × Superteam Long Tail · Istanbul</p>
         </div>

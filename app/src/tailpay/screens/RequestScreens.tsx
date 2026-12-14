@@ -144,7 +144,7 @@ export function RequestAmountScreen({ navigation, route }: ScreenProps<'RequestA
           <Txt size={14} muted>
             {rate?.rateText ?? 'Loading the rate…'}
           </Txt>
-          <CoinGeckoCredit prefix="Rate by" />
+          <CoinGeckoCredit prefix="Price data by" />
         </View>
       </View>
 
@@ -288,7 +288,7 @@ export function RequestCodeScreen({ navigation, route }: ScreenProps<'RequestCod
           />
         </ButtonRow>
         <View style={{ marginTop: 12, alignItems: 'center' }}>
-          <CoinGeckoCredit prefix="Rate by" />
+          <CoinGeckoCredit prefix="Price data by" />
         </View>
       </Footer>
     </Screen>
@@ -374,7 +374,7 @@ export function RateUnavailableScreen({ navigation }: ScreenProps<'RateUnavailab
       </View>
       <Footer centered style={{ paddingTop: 16 }}>
         <PrimaryButton label="Retry" onPress={() => retry(state.fiatCurrency)} />
-        <CoinGeckoCredit prefix="Rate by" />
+        <CoinGeckoCredit prefix="Price data by" />
       </Footer>
     </Screen>
   )
