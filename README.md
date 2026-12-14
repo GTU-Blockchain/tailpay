@@ -35,8 +35,8 @@ To pay with Solana Pay, you need enough of the exact token the recipient asks fo
 ## Demo
 
 - **Website:** [tailpay.dev](https://tailpay.dev) · [Privacy](https://tailpay.dev/privacy) · [Terms](https://tailpay.dev/terms)
-- **APK (GitHub Release):** _coming soon_ ([GitHub Releases](https://github.com/GTU-Blockchain/tailpay/releases)); signed release build, package `com.gtublockchain.tailpay`
-- **Solana dApp Store:** _coming soon_
+- **APK:** [tailpay-v1.0.2.apk](https://github.com/GTU-Blockchain/tailpay/releases/download/v1.0.2/tailpay-v1.0.2.apk) ([release notes](https://github.com/GTU-Blockchain/tailpay/releases/tag/v1.0.2)); signed release build for arm64 phones and emulators, package `com.gtublockchain.tailpay`
+- **Solana dApp Store:** v1.0.2 submitted on 14 Dec 2026, in review
 - **Demo video (1:25):** [youtu.be/1-jZ71aBTdQ](https://youtu.be/1-jZ71aBTdQ). It includes the real 0.25 USDC mainnet payment below.
 - **Real mainnet payment:** [0.25 USDC paid with BONK on Solscan](https://solscan.io/tx/61zPRtgqSgVLvny6zFaU8xpDyqgcHjG1kjLuC2pVbs1FCM1azXi4dXbLxEmvFou1VVSEzxQxBjAmYy8iySUTzXhS): one v0 transaction with the Jupiter swap (BONK → USDC) and the exact `transferChecked` of 0.25 USDC to the recipient, approved with one Phantom signature. The 0.005 USDC change came back to the payer.
 - **More real mainnet payments (14 Dec 2026, release APK + Phantom):** [0.30 USDC paid directly from USDC](https://solscan.io/tx/4DEKcYNy3PyCSbw4g1V4VFf8caGzxLNAAA33pjZGFa7tNs8YdtnwgByuRDYV3knuB1bba8RNAosDdDkHV9p6ahRY) and [1.00 USDC paid with 0.70 USDC + 1.49 JUP](https://solscan.io/tx/3vyaqRtyShcJ9ZRG6ZA3gPaqYfMRDyCeb3VHSYixUanQXFU9uUG1jwDQnkLQpGEqFvUkskohuoCQk1qWX6beFeyb) (USDC top-up: the swap and the full payment in one transaction, one signature).
@@ -68,6 +68,12 @@ CoinGecko data drives the recommendation. The app calls CoinGecko only through o
 - **One signature for swap + payment:** The app builds a single v0 transaction: Jupiter's compute budget, setup and swap instructions, then creating the recipient's USDC account if needed, then an exact `transferChecked` of USDC with the Solana Pay `reference`, then Jupiter's cleanup. You approve it once in your wallet.
 - **Solana Pay:** Payment requests are parsed from `solana:` links (recipient, amount, SPL token, reference, label, message). Request Money creates the same kind of link as a QR code.
 - **Fits in one transaction:** If the transaction is larger than 1232 bytes, the app asks Jupiter for a simpler route (`maxAccounts` 64 → 40 → 30 → 20).
+
+### Seeker-specific
+
+- **SKR:** The Seeker's own token is detected in the wallet and priced with CoinGecko like any other coin, but it is locked by default so it is never spent by accident. Turning on **Settings → Pay with SKR** makes it a normal payment option: it is ranked by real cost and risk, and swapped to exact USDC in the same single transaction.
+- **dApp Store ready:** The signed release APK has been submitted to the Solana dApp Store. The app identifies itself to wallets as `tailpay.dev`, verified with Android `assetlinks.json` against the release signing key, and asks only for the camera, internet and network-state permissions.
+- **Seed Vault:** Seeker's wallet speaks MWA, which the app uses for every signature. It has not been tested on a Seeker device yet.
 
 ## Architecture
 
