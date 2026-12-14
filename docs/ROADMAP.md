@@ -11,7 +11,7 @@
 - Real 0.25 USDC mainnet payment ([README.md](../README.md) has the Solscan link).
 - Signed arm64 release APK submitted to the Solana dApp Store (in review).
 
-## v1.0.2 (dApp Store resubmission)
+## v1.0.2 (live on the dApp Store, 14 Dec 2026)
 
 - The app identifies itself to wallets as `tailpay.dev`, a domain the project owns. The `.vercel.app` subdomain made wallet security tools show "Scam site detected" during transaction simulation, which caused the v1.0.0 and v1.0.1 rejections.
 
@@ -27,7 +27,8 @@
 
 - Show a readable message when Phantom blocks a request.
 - Test with the Seeker wallet (Seed Vault) on a real device, and adapt the signed-message check if that wallet modifies transactions.
-- Real-payment tests of split, Request/`findReference`, and SKR.
+- Show a readable message when Jupiter's route needs a Token-2022 account (the app rejects it before signing), and ask Jupiter for another route automatically.
+- Request Money: also notice a payment of the exact amount that arrives without the Solana Pay `reference` (Phantom's Send screen drops it when it scans the QR).
 - Watch Phantom's "domain is new" notice.
 
 ## Later (ideas, not committed)
