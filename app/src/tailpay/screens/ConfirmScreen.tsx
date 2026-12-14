@@ -345,7 +345,7 @@ function SplitBody({ quote, legs, navigation }: { quote: Quote; legs: SplitQuote
       ) : (
         <View testID="split-warning">
           <Txt size={20} weight={700} ls={-0.02} lh={1.2}>
-            {legs.length > 2 ? 'Three transactions, one approval' : 'Two transactions, one approval'}
+            {legs.length > 2 ? 'Three transactions, three approvals' : 'Two transactions, two approvals'}
           </Txt>
           {legs.slice(0, -1).map((l, i) => (
             <Txt key={l.coinId} size={15} lh={1.48} style={i === 0 ? { marginTop: 8 } : undefined}>
@@ -356,8 +356,12 @@ function SplitBody({ quote, legs, navigation }: { quote: Quote; legs: SplitQuote
             {`${legs.length}. Swap ${last.name} and pay ${request.label} ${formatUsdc(request.amount)}.`}
           </Txt>
           <Txt size={15} muted lh={1.48} style={{ marginTop: 8 }}>
-            If a later step fails, {request.label} isn{'’'}t paid. You keep the USDC from {notLast} and any coin not
-            swapped yet.
+            Your wallet asks once per transaction: the swaps go first, the payment last, each after the one before it
+            lands.
+          </Txt>
+          <Txt size={15} muted lh={1.48} style={{ marginTop: 8 }}>
+            If a later step fails or you don{'’'}t approve it, {request.label} isn{'’'}t paid. You keep the USDC from{' '}
+            {notLast} and any coin not swapped yet.
           </Txt>
         </View>
       )}
@@ -468,8 +472,9 @@ function TwoStepBody({ quote, navigation }: { quote: Quote; navigation: Nav }) {
             This coin needs two steps
           </Txt>
           <Txt size={14} muted lh={1.48} style={{ marginTop: 8 }}>
-            First we swap your {quote.name} to USDC, then we pay {request.label}. If the second step fails, the
-            recipient isn{'’'}t paid, but you keep the USDC.
+            First we swap your {quote.name} to USDC, then we pay {request.label}. Your wallet asks twice: once for the
+            swap, then once for the payment after the swap lands. If the second step fails or you don{'’'}t approve it,
+            the recipient isn{'’'}t paid, but you keep the USDC.
           </Txt>
           <Txt size={14} muted lh={1.48} style={{ marginTop: 8 }} testID="two-step-reason">
             Why: this coin{'’'}s swap route is too large to fit in one transaction with the payment. Its risk rating is
