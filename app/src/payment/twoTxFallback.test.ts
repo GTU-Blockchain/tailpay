@@ -139,6 +139,10 @@ function makeJupBuildForQuery(query: JupBuildQuery, overrides: Partial<JupBuildR
   }
 }
 
+/** The blockhash `getLatestBlockhash` hands out for a freshly built Transaction B. */
+const FRESH_BLOCKHASH = testAddress(888)
+const FRESH_LAST_VALID_BLOCK_HEIGHT = 360_000_200
+
 function makeClient(
   rpcImpl: (method: string, params?: unknown) => Promise<unknown>,
   buildSwapImpl?: ProxyClient['buildSwap'],
@@ -147,8 +151,35 @@ function makeClient(
   return {
     ...base,
     buildSwap: buildSwapImpl ?? (async (query) => makeJupBuildForQuery(query)),
-    rpc: rpcImpl as ProxyClient['rpc'],
+    rpc: (async (method: string, params?: unknown) => {
+      if (method === 'getLatestBlockhash') {
+        return {
+          context: { slot: 1 },
+          value: { blockhash: FRESH_BLOCKHASH, lastValidBlockHeight: FRESH_LAST_VALID_BLOCK_HEIGHT },
+        }
+      }
+      return rpcImpl(method, params)
+    }) as ProxyClient['rpc'],
   }
+}
+
+/** Has a single transaction per wallet prompt been asked for? */
+function expectOneTxPerPrompt(signTransactions: { mock: { calls: unknown[][] } }): void {
+  for (const [payloads] of signTransactions.mock.calls) {
+    expect(payloads).toHaveLength(1)
+  }
+}
+
+/** Which instructions does this signed or unsigned wire transaction hold? */
+function transfersInWire(wire: Uint8Array): bigint[] {
+  const message = decompileTransactionMessage(
+    compiledMessageDecoder.decode(transactionDecoder.decode(wire).messageBytes),
+  )
+  return message.instructions
+    .filter((ix) => ix.programAddress === TOKEN_PROGRAM_ADDRESS && ix.data?.[0] === 12)
+    .map(
+      (ix) => parseTransferCheckedInstruction(ix as Parameters<typeof parseTransferCheckedInstruction>[0]).data.amount,
+    )
 }
 
 describe('two-transaction fallback trigger gating', () => {
@@ -443,7 +474,7 @@ describe('executeTwoTxFallbackPayment — signing, verification, simulate-only, 
     splToken: USDC_MAINNET_MINT,
   }
 
-  it('signs [A, B] in ONE wallet call and explains insufficient-funds on B in simulate-only mode without failing', async () => {
+  it("signs only A in simulate-only mode, and checks B without signing it when it needs A's USDC", async () => {
     const rpcCalls: { method: string; params: unknown }[] = []
     let simIdx = 0
 
@@ -451,7 +482,7 @@ describe('executeTwoTxFallbackPayment — signing, verification, simulate-only, 
       rpcCalls.push({ method, params })
       if (method === 'simulateTransaction') {
         simIdx += 1
-        // 1 = pre-sign unsigned A, 2 = signed A, 3 = B (fails with SPL InsufficientFunds because A wasn't sent)
+        // 1 = pre-sign unsigned A, 2 = signed A, 3 = fresh unsigned B (fails with SPL InsufficientFunds because A wasn't sent)
         if (simIdx <= 2) {
           return { context: { slot: 1 }, value: { err: null, logs: ['Program success'] } }
         }
@@ -467,9 +498,7 @@ describe('executeTwoTxFallbackPayment — signing, verification, simulate-only, 
     })
 
     const signTransactions = vi.fn(async (payloads: Uint8Array[]) => {
-      expect(payloads).toHaveLength(2)
-      const [a, b] = await Promise.all([signWire(payloads[0]), signWire(payloads[1])])
-      return [a.signedBytes, b.signedBytes]
+      return Promise.all(payloads.map(async (p) => (await signWire(p)).signedBytes))
     })
 
     const result = await executeTwoTxFallbackPayment({
@@ -486,25 +515,75 @@ describe('executeTwoTxFallbackPayment — signing, verification, simulate-only, 
       },
     })
 
+    // Only A went to the wallet, alone; B was never offered for signing.
     expect(signTransactions).toHaveBeenCalledTimes(1)
+    expectOneTxPerPrompt(signTransactions)
+    expect(transfersInWire(signTransactions.mock.calls[0][0][0])).toEqual([])
     expect(result.simulated).toBe(true)
     expect(result.status).toBe('confirmed')
     expect(result.twoTxFallback?.isFallback).toBe(true)
     expect(result.twoTxFallback?.swapStep.status).toBe('simulated')
     expect(result.twoTxFallback?.transferStep.status).toBe('simulated')
     expect(result.twoTxFallback?.transferSimulationNote).toBe(SIMULATE_ONLY_TWO_TX_TRANSFER_NOTE)
-    expect(rpcCalls[2].params).toEqual([
+    const simulations = rpcCalls.filter((c) => c.method === 'simulateTransaction')
+    expect(simulations).toHaveLength(3)
+    expect(simulations[2].params).toEqual([
       expect.any(String),
-      { commitment: 'confirmed', encoding: 'base64', replaceRecentBlockhash: true, sigVerify: false },
+      { commitment: 'confirmed', encoding: 'base64', sigVerify: false },
     ])
     expect(rpcCalls.some((c) => c.method === 'sendTransaction')).toBe(false)
   })
 
-  it('rejects verification failures for either A or B (wrong count, altered message bytes, bad signature)', async () => {
-    const otherKeyPair = await generateKeyPair()
-    const client = makeClient(async () => ({ context: { slot: 1 }, value: { err: null, logs: [] } }))
+  it('in simulate-only mode signs B alone and simulates it signed when it already succeeds unsigned', async () => {
+    const simulations: unknown[] = []
+    const client = makeClient(async (method, params) => {
+      if (method === 'simulateTransaction') {
+        simulations.push(params)
+        return { context: { slot: 1 }, value: { err: null, logs: [] } }
+      }
+      throw new Error(`Unexpected method ${method}`)
+    })
+    const signTransactions = vi.fn(async (payloads: Uint8Array[]) =>
+      Promise.all(payloads.map(async (p) => (await signWire(p)).signedBytes)),
+    )
 
-    // 1. Wallet returns only 1 transaction instead of 2
+    const result = await executeTwoTxFallbackPayment({
+      client,
+      delayFn: noDelay,
+      request: validRequest,
+      selectedTokenMint: MOCK_MINTS.WIF,
+      simulateOnly: true,
+      useMocks: true,
+      wallet: {
+        account: { address: throwawayPayer, label: 'Throwaway' },
+        chain: REQUIRED_WALLET_CHAIN,
+        signTransactions,
+      },
+    })
+
+    expect(signTransactions).toHaveBeenCalledTimes(2)
+    expectOneTxPerPrompt(signTransactions)
+    expect(transfersInWire(signTransactions.mock.calls[1][0][0])).toEqual([500_000n])
+    // B was built with a fresh blockhash, not the swap quote's.
+    const messageB = compiledMessageDecoder.decode(
+      transactionDecoder.decode(signTransactions.mock.calls[1][0][0]).messageBytes,
+    )
+    expect(messageB.lifetimeToken).toBe(FRESH_BLOCKHASH)
+    // pre-sign A, signed A, unsigned B, signed B
+    expect(simulations).toHaveLength(4)
+    expect((simulations[3] as unknown[])[1]).toEqual({ commitment: 'confirmed', encoding: 'base64', sigVerify: true })
+    expect(result).toMatchObject({ simulated: true, status: 'confirmed' })
+    expect(result.twoTxFallback?.transferSimulationNote).toBeNull()
+  })
+
+  it('opens no wallet prompt when unsigned A fails its simulation', async () => {
+    const signTransactions = vi.fn()
+    const client = makeClient(async (method) => {
+      if (method === 'simulateTransaction') {
+        return { context: { slot: 1 }, value: { err: 'InsufficientFundsForFee', logs: [] } }
+      }
+      throw new Error(`Unexpected method ${method}`)
+    })
     await expect(
       executeTwoTxFallbackPayment({
         client,
@@ -516,12 +595,18 @@ describe('executeTwoTxFallbackPayment — signing, verification, simulate-only, 
         wallet: {
           account: { address: throwawayPayer, label: 'Throwaway' },
           chain: REQUIRED_WALLET_CHAIN,
-          signTransactions: vi.fn(async (payloads) => [(await signWire(payloads[0])).signedBytes]),
+          signTransactions,
         },
       }),
-    ).rejects.toThrow(/exactly 2 signed transactions/)
+    ).rejects.toThrow(/Pre-sign swap \(Tx 1\) simulation failed/)
+    expect(signTransactions).not.toHaveBeenCalled()
+  })
 
-    // 2. Altered message bytes on B
+  it('rejects verification failures for either A or B (wrong count, altered message bytes, bad signature)', async () => {
+    const otherKeyPair = await generateKeyPair()
+    const client = makeClient(async () => ({ context: { slot: 1 }, value: { err: null, logs: [] } }))
+
+    // 1. Wallet returns 2 transactions for the single one it was asked to sign
     await expect(
       executeTwoTxFallbackPayment({
         client,
@@ -534,8 +619,30 @@ describe('executeTwoTxFallbackPayment — signing, verification, simulate-only, 
           account: { address: throwawayPayer, label: 'Throwaway' },
           chain: REQUIRED_WALLET_CHAIN,
           signTransactions: vi.fn(async (payloads) => {
-            const a = await signWire(payloads[0])
-            const decB = transactionDecoder.decode(payloads[1])
+            const signed = (await signWire(payloads[0])).signedBytes
+            return [signed, signed]
+          }),
+        },
+      }),
+    ).rejects.toThrow(/exactly 1 signed transaction/)
+
+    // 2. Altered message bytes on B (B simulates cleanly here, so it gets its own prompt)
+    let prompts = 0
+    await expect(
+      executeTwoTxFallbackPayment({
+        client,
+        delayFn: noDelay,
+        request: validRequest,
+        selectedTokenMint: MOCK_MINTS.WIF,
+        simulateOnly: true,
+        useMocks: true,
+        wallet: {
+          account: { address: throwawayPayer, label: 'Throwaway' },
+          chain: REQUIRED_WALLET_CHAIN,
+          signTransactions: vi.fn(async (payloads) => {
+            prompts += 1
+            if (prompts === 1) return [(await signWire(payloads[0])).signedBytes]
+            const decB = transactionDecoder.decode(payloads[0])
             const tamperedB = new Uint8Array(decB.messageBytes)
             tamperedB[tamperedB.length - 1] ^= 0xff
             const sigB = await signBytes(throwawayKeyPair.privateKey, tamperedB)
@@ -545,7 +652,7 @@ describe('executeTwoTxFallbackPayment — signing, verification, simulate-only, 
                 signatures: { [throwawayPayer]: sigB },
               }),
             )
-            return [a.signedBytes, bytesB]
+            return [bytesB]
           }),
         },
       }),
@@ -565,8 +672,7 @@ describe('executeTwoTxFallbackPayment — signing, verification, simulate-only, 
           chain: REQUIRED_WALLET_CHAIN,
           signTransactions: vi.fn(async (payloads) => {
             const badA = await signWire(payloads[0], otherKeyPair, throwawayPayer)
-            const goodB = await signWire(payloads[1])
-            return [badA.signedBytes, goodB.signedBytes]
+            return [badA.signedBytes]
           }),
         },
       }),
@@ -603,10 +709,10 @@ describe('executeTwoTxFallbackPayment — signing, verification, simulate-only, 
     let sendCount = 0
 
     const signTransactions = vi.fn(async (payloads: Uint8Array[]) => {
-      const [a, b] = await Promise.all([signWire(payloads[0]), signWire(payloads[1])])
-      sigA = a.signature
-      sigB = b.signature
-      return [a.signedBytes, b.signedBytes]
+      const signed = await signWire(payloads[0])
+      if (sigA === '') sigA = signed.signature
+      else sigB = signed.signature
+      return [signed.signedBytes]
     })
 
     const client = makeClient(async (method, params) => {
@@ -670,7 +776,9 @@ describe('executeTwoTxFallbackPayment — signing, verification, simulate-only, 
       },
     })
 
-    expect(signTransactions).toHaveBeenCalledTimes(1)
+    // A and B each got their own prompt, and B only after A was confirmed.
+    expect(signTransactions).toHaveBeenCalledTimes(2)
+    expectOneTxPerPrompt(signTransactions)
     expect(sendCount).toBe(2)
     expect(result.simulated).toBe(false)
     expect(result.status).toBe('confirmed')
@@ -693,9 +801,9 @@ describe('executeTwoTxFallbackPayment — signing, verification, simulate-only, 
       let sigA = ''
       let sendCalls = 0
       const signTransactions = vi.fn(async (payloads: Uint8Array[]) => {
-        const [a, b] = await Promise.all([signWire(payloads[0]), signWire(payloads[1])])
-        sigA = a.signature
-        return [a.signedBytes, b.signedBytes]
+        const signed = await signWire(payloads[0])
+        sigA = signed.signature
+        return [signed.signedBytes]
       })
 
       const client = makeClient(async (method) => {
@@ -730,6 +838,8 @@ describe('executeTwoTxFallbackPayment — signing, verification, simulate-only, 
       })
 
       expect(sendCalls).toBe(1) // ONLY A was sent; B was never sent
+      expect(signTransactions).toHaveBeenCalledTimes(1) // B was never even signed
+      expectOneTxPerPrompt(signTransactions)
       expect(result.status).toBe(outcomeA)
       expect(result.twoTxFallback?.swapStep.status).toBe(outcomeA)
       expect(result.twoTxFallback?.transferStep.status).toBe('skipped')
@@ -742,9 +852,9 @@ describe('executeTwoTxFallbackPayment — signing, verification, simulate-only, 
     let sigA = ''
     let sendCalls = 0
     const signTransactions = vi.fn(async (payloads: Uint8Array[]) => {
-      const [a, b] = await Promise.all([signWire(payloads[0]), signWire(payloads[1])])
-      sigA = a.signature
-      return [a.signedBytes, b.signedBytes]
+      const signed = await signWire(payloads[0])
+      if (sigA === '') sigA = signed.signature
+      return [signed.signedBytes]
     })
 
     const client = makeClient(async (method) => {
@@ -789,6 +899,7 @@ describe('executeTwoTxFallbackPayment — signing, verification, simulate-only, 
     })
 
     expect(sendCalls).toBe(1) // B never sent
+    expect(signTransactions).toHaveBeenCalledTimes(1) // B never signed
     expect(result.status).toBe('failed')
     expect(result.twoTxFallback?.swapStep.status).toBe('confirmed')
     expect(result.twoTxFallback?.transferStep.status).toBe('skipped')
@@ -796,13 +907,13 @@ describe('executeTwoTxFallbackPayment — signing, verification, simulate-only, 
     expect(result.errorMessage).toMatch(/keep your 0\.45 USDC/i)
   })
 
-  it('reports clearly when B blockhash expires after A confirms, without building or signing a new B', async () => {
+  it('reports clearly when the signed B expires before sending, without building or signing another B', async () => {
     let sigA = ''
     let sendCalls = 0
     const signTransactions = vi.fn(async (payloads: Uint8Array[]) => {
-      const [a, b] = await Promise.all([signWire(payloads[0]), signWire(payloads[1])])
-      sigA = a.signature
-      return [a.signedBytes, b.signedBytes]
+      const signed = await signWire(payloads[0])
+      if (sigA === '') sigA = signed.signature
+      return [signed.signedBytes]
     })
 
     const client = makeClient(async (method) => {
@@ -828,7 +939,7 @@ describe('executeTwoTxFallbackPayment — signing, verification, simulate-only, 
         }
       }
       if (method === 'getBlockHeight') {
-        return 360_000_500 // > lastValidBlockHeight (360_000_100)
+        return 360_000_500 // > fresh B's lastValidBlockHeight (360_000_200)
       }
       throw new Error(`Unexpected method ${method}`)
     })
@@ -848,13 +959,94 @@ describe('executeTwoTxFallbackPayment — signing, verification, simulate-only, 
       },
     })
 
-    expect(signTransactions).toHaveBeenCalledTimes(1) // never auto-signed a new B
+    expect(signTransactions).toHaveBeenCalledTimes(2) // A, then B once; never another B
+    expectOneTxPerPrompt(signTransactions)
     expect(sendCalls).toBe(1) // B never sent
     expect(result.status).toBe('failed')
     expect(result.twoTxFallback?.swapStep.status).toBe('confirmed')
     expect(result.twoTxFallback?.transferStep.status).toBe('expired')
     expect(result.twoTxFallback?.userKeepsUsdc).toBe(true)
     expect(result.errorMessage).toMatch(/blockhash expired/i)
+  })
+
+  /** A live world where A confirms and the payer then holds enough USDC; B's unsigned simulation is configurable. */
+  function liveAfterSwap(options: { freshBSimulation?: unknown; rejectB?: boolean }) {
+    const state = { sendCalls: 0, sigA: '' }
+    const signTransactions = vi.fn(async (payloads: Uint8Array[]) => {
+      if (state.sigA !== '' && options.rejectB) throw new Error('User rejected the request')
+      const signed = await signWire(payloads[0])
+      if (state.sigA === '') state.sigA = signed.signature
+      return [signed.signedBytes]
+    })
+    const client = makeClient(async (method, params) => {
+      if (method === 'simulateTransaction') {
+        const wire = base64Encoder.encode((params as [string])[0])
+        const isTransfer = transfersInWire(new Uint8Array(wire)).length > 0
+        if (isTransfer && options.freshBSimulation) return options.freshBSimulation
+        return { context: { slot: 1 }, value: { err: null, logs: [] } }
+      }
+      if (method === 'sendTransaction') {
+        state.sendCalls += 1
+        return state.sigA
+      }
+      if (method === 'getSignatureStatuses') {
+        return { context: { slot: 10 }, value: [{ confirmationStatus: 'confirmed', err: null }] }
+      }
+      if (method === 'getTransaction') return null
+      if (method === 'getTokenAccountsByOwner') {
+        return {
+          context: { slot: 11 },
+          value: [{ account: { data: { parsed: { info: { tokenAmount: { amount: '510000', decimals: 6 } } } } } }],
+        }
+      }
+      if (method === 'getBlockHeight') return 360_000_050
+      throw new Error(`Unexpected method ${method}`)
+    })
+    const run = () =>
+      executeTwoTxFallbackPayment({
+        client,
+        delayFn: noDelay,
+        maxLiveUsdc: '1.00',
+        request: validRequest,
+        selectedTokenMint: MOCK_MINTS.WIF,
+        simulateOnly: false,
+        useMocks: true,
+        wallet: {
+          account: { address: throwawayPayer, label: 'Throwaway' },
+          chain: REQUIRED_WALLET_CHAIN,
+          signTransactions,
+        },
+      })
+    return { run, signTransactions, state }
+  }
+
+  it('reports the user keeps the USDC and the recipient is not paid when the B prompt is rejected', async () => {
+    const { run, signTransactions, state } = liveAfterSwap({ rejectB: true })
+    const result = await run()
+    expect(signTransactions).toHaveBeenCalledTimes(2)
+    expectOneTxPerPrompt(signTransactions)
+    expect(state.sendCalls).toBe(1) // only A
+    expect(result.status).toBe('failed')
+    expect(result.twoTxFallback?.swapStep).toMatchObject({ signature: state.sigA, status: 'confirmed' })
+    expect(result.twoTxFallback?.transferStep).toMatchObject({ signature: null, status: 'skipped' })
+    expect(result.twoTxFallback?.userKeepsUsdc).toBe(true)
+    expect(result.errorMessage).toMatch(/Transfer \(Tx 2\) was not signed.*recipient was not paid/)
+  })
+
+  it('does not ask the wallet to sign B when its fresh unsigned simulation fails after A confirms', async () => {
+    const { run, signTransactions, state } = liveAfterSwap({
+      freshBSimulation: {
+        context: { slot: 2 },
+        value: { err: { InstructionError: [3, { Custom: 1 }] }, logs: ['Program log: Error: insufficient funds'] },
+      },
+    })
+    const result = await run()
+    expect(signTransactions).toHaveBeenCalledTimes(1) // A only
+    expect(state.sendCalls).toBe(1)
+    expect(result.status).toBe('failed')
+    expect(result.twoTxFallback?.transferStep.status).toBe('skipped')
+    expect(result.twoTxFallback?.userKeepsUsdc).toBe(true)
+    expect(result.errorMessage).toMatch(/Transfer \(Tx 2\) could not be prepared/)
   })
 
   it('rejects locked tokens (SOL, wSOL, locked SKR) before quoting or signing, and allows unlocked SKR', async () => {
@@ -867,6 +1059,9 @@ describe('executeTwoTxFallbackPayment — signing, verification, simulate-only, 
       buildSwap,
       rpc: vi.fn(async (method: string) => {
         if (method === 'simulateTransaction') return { context: { slot: 1 }, value: { err: null, logs: [] } }
+        if (method === 'getLatestBlockhash') {
+          return { value: { blockhash: FRESH_BLOCKHASH, lastValidBlockHeight: FRESH_LAST_VALID_BLOCK_HEIGHT } }
+        }
         throw new Error(`Unexpected RPC method: ${method}`)
       }),
     } as unknown as ProxyClient
@@ -898,7 +1093,9 @@ describe('executeTwoTxFallbackPayment — signing, verification, simulate-only, 
       expect(result.status).toBe('confirmed')
       expect(result.simulated).toBe(true)
       expect(buildSwap).toHaveBeenCalled()
-      expect(signTransactions).toHaveBeenCalledTimes(1)
+      // A and B each signed alone (B simulates cleanly in this mock).
+      expect(signTransactions).toHaveBeenCalledTimes(2)
+      expectOneTxPerPrompt(signTransactions)
     } finally {
       setSkrSpendable(false)
     }
