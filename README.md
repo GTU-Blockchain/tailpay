@@ -34,7 +34,7 @@ To pay with Solana Pay, you need enough of the exact token the recipient asks fo
 
 ## Demo
 
-- **Website:** [tailpaysol.vercel.app](https://tailpaysol.vercel.app) · [Privacy](https://tailpaysol.vercel.app/privacy) · [Terms](https://tailpaysol.vercel.app/terms)
+- **Website:** [tailpay.dev](https://tailpay.dev) · [Privacy](https://tailpay.dev/privacy) · [Terms](https://tailpay.dev/terms)
 - **APK (GitHub Release):** _coming soon_ ([GitHub Releases](https://github.com/GTU-Blockchain/tailpay/releases)); signed release build, package `com.gtublockchain.tailpay`
 - **Solana dApp Store:** _coming soon_
 - **Demo video (1:25):** [youtu.be/1-jZ71aBTdQ](https://youtu.be/1-jZ71aBTdQ). It includes the real 0.25 USDC mainnet payment below.
@@ -96,7 +96,7 @@ cp app/.env.example app/.env
 
 In `app/.env`:
 
-- `EXPO_PUBLIC_PROXY_URL` points to the deployed proxy (`https://tailpaysol.vercel.app`) by default, so **no API keys are needed** to run the app.
+- `EXPO_PUBLIC_PROXY_URL` points to the deployed proxy (`https://tailpay.dev`) by default, so **no API keys are needed** to run the app.
 - Set `EXPO_PUBLIC_USE_MOCKS=false` to use your real wallet and live data (`true` uses built-in sample data).
 - `EXPO_PUBLIC_SIMULATE_ONLY=true` (default) signs and simulates but never sends. Set it to `false` for real payments. In the app, **Settings → Practice mode** is the same switch.
 - `EXPO_PUBLIC_MAX_LIVE_USDC=1.00` is the per-payment limit in live mode.

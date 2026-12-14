@@ -2,7 +2,7 @@
   "expo": {
     "name": "tailpay",
     "slug": "tap-swap-pay",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "tailpay",
@@ -25,7 +25,7 @@
       ],
       "predictiveBackGestureEnabled": false,
       "package": "com.gtublockchain.tailpay",
-      "versionCode": 2
+      "versionCode": 3
     },
     "web": {
       "output": "static",

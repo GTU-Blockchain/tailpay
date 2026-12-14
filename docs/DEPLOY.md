@@ -78,7 +78,7 @@ For internal device testing without a release keystore, trigger **Actions → CI
 The release workflow bakes in the following public build flags (no API keys are ever embedded in the APK):
 
 ```env
-EXPO_PUBLIC_PROXY_URL=https://tailpaysol.vercel.app
+EXPO_PUBLIC_PROXY_URL=https://tailpay.dev
 EXPO_PUBLIC_SOLANA_CLUSTER=mainnet-beta
 EXPO_PUBLIC_USE_MOCKS=false
 EXPO_PUBLIC_SIMULATE_ONLY=true

@@ -8,7 +8,7 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-DEPLOYED_PROXY_URL="https://tailpaysol.vercel.app"
+DEPLOYED_PROXY_URL="https://tailpay.dev"
 LOCAL_PROXY_URL="http://localhost:8787"
 EMULATOR_PROXY_URL="http://10.0.2.2:8787"
 

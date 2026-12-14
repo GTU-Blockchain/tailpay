@@ -30,7 +30,7 @@ import {
 } from '@/src/payment/verifyTx'
 import { USDC_MAINNET_MINT } from '@/src/solanaPay/types'
 
-const PROXY_URL = process.env.PROXY_URL?.trim() || 'https://tailpaysol.vercel.app'
+const PROXY_URL = process.env.PROXY_URL?.trim() || 'https://tailpay.dev'
 const TAKER = '4yfXpcyBXeqm6aA1FHoNxnXLfrDRGgdSWkikH4TxeXEs'
 const RECIPIENT = '9MiYisxWjScTp1x74Ahewf3mQ7tH55Fq2ExJTd5H1oZi'
 const REFERENCE = 'AqQXQugadsGQBXDxb1Tzq4xaEELitVWngaihan2aLftn'

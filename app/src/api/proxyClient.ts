@@ -23,7 +23,7 @@ import {
 
 export const DEFAULT_PROXY_URL = 'http://10.0.2.2:8787'
 /** Production proxy used by release builds when `EXPO_PUBLIC_PROXY_URL` is not set. */
-export const RELEASE_PROXY_URL = 'https://tailpaysol.vercel.app'
+export const RELEASE_PROXY_URL = 'https://tailpay.dev'
 
 export interface ProxyClientOptions {
   /** Proxy base URL without trailing slash. Defaults to EXPO_PUBLIC_PROXY_URL. */

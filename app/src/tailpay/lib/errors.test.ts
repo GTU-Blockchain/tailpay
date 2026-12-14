@@ -7,7 +7,7 @@ describe('userFacingError', () => {
     const raw = new ProxyApiError(
       0,
       'NETWORK_ERROR',
-      'fetch failed: java.net.UnknownHostException: Unable to resolve host "tailpaysol.vercel.app"',
+      'fetch failed: java.net.UnknownHostException: Unable to resolve host "tailpay.dev"',
     )
     expect(userFacingError(raw, 'Payment failed')).toBe(NETWORK_ERROR_TEXT)
   })
