@@ -5,10 +5,10 @@ import { useTheme } from '../theme/ThemeProvider'
 import { Txt } from './Txt'
 
 /**
- * "Data by CoinGecko", linking to CoinGecko, small and centered at the bottom of the screen. Every screen that shows CoinGecko data shows it
+ * "Data provided by CoinGecko" (wording from CoinGecko's attribution guide), linking to the CoinGecko API page, small and centered at the bottom of the screen. Every screen that shows CoinGecko data shows it
  * (CLAUDE.md; https://brand.coingecko.com/resources/attribution-guide).
  */
-export function CoinGeckoCredit({ prefix = 'Data by' }: { prefix?: string }) {
+export function CoinGeckoCredit({ prefix = 'Data provided by' }: { prefix?: string }) {
   const t = useTheme()
   const open = async () => {
     try {

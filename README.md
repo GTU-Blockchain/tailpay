@@ -58,7 +58,7 @@ CoinGecko data drives the recommendation. The app calls CoinGecko only through o
 - **Call budget (measured, see `docs/TECHNICAL.md`):** For a wallet with up to 30 tokens, Home costs 3 CoinGecko calls (pools, prices, SOL price) and the quotes for a payment cost 2 more. Signing and sending cost none. A full payment round, including the return to Home, is at most 8 calls; the proxy cache cuts this to about 5–6. Request Money costs 1 fiat call per 5 minutes.
 - **Payment cost:** `net cost = tokens sold (from the Jupiter quote) × CoinGecko price − USDC change returned`. The app sells 2% more than needed so the payment is always covered, and raises this in 1% steps (up to 5 times) if the quote still falls short; the extra comes back as USDC, so it is subtracted.
 - **Risk label:** Set by CoinGecko pool data (liquidity, 24h price change, and whether the token is listed on CoinGecko) and by the payment cost: more than 3% over the payment amount is yellow, more than 10% is red. 24h volume is shown as a reason but does not change the label.
-- **Attribution:** Every screen that shows CoinGecko data credits CoinGecko with a link ("Data by CoinGecko", or "Rate by CoinGecko" on Request Money).
+- **Attribution:** Every screen that shows CoinGecko data credits CoinGecko with a link ("Data provided by CoinGecko", or "Price data by CoinGecko" on Request Money), using the wording from CoinGecko's attribution guide and linking to the CoinGecko API page.
 
 ## How Solana Mobile is used
 
