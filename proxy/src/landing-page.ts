@@ -1585,7 +1585,7 @@ export function renderLandingHtml(): string {
                 <span>View on GitHub</span>
               </a>
             </div>
-            <p class="hero-note">Coming to the Solana dApp Store</p>
+            <p class="hero-note">Available on the Solana dApp Store</p>
           </div>
 
           <div class="hero-stage" aria-label="tailpay app preview">
@@ -1787,7 +1787,7 @@ ${shotsHtml}
                 <span>View on GitHub</span>
               </a>
             </div>
-            <p class="hero-note">Coming to the Solana dApp Store</p>
+            <p class="hero-note">Available on the Solana dApp Store</p>
           </div>
         </div>
       </section>`
