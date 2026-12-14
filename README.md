@@ -21,7 +21,7 @@ To pay with Solana Pay, you need enough of the exact token the recipient asks fo
 - **Recommendation with reasons:** For each token you see the real cost of this payment (from a live Jupiter quote, priced with CoinGecko) and a green / yellow / red risk label. The reasons are always on screen; you make the decision.
 - **All or nothing:** The swap and the USDC transfer are in the same transaction. If the swap does not produce enough USDC, the whole transaction fails and nothing is paid. If a swap cannot fit into one transaction even with the simplest route, the app offers a two-transaction fallback. It is not atomic, so the app explains the risk and asks for an extra confirmation first.
 - **USDC you already hold:** If the wallet has enough USDC, paying with it directly is always on offer, with no swap. If it has some but not enough, and no single coin can pay, the USDC pays what it can and one coin is swapped for the rest, in the same single transaction: all or nothing.
-- **Two or three coins together:** If no single coin can make the payment, the app finds the cheapest two that can, for example 27% POPCAT + 73% BONK, or three when no two are enough, and shows why. This takes one transaction per coin with one approval: each swaps a coin, and the last one also pays. The app says what happens if a later step fails: the recipient is not paid, and you keep the USDC and the coins not swapped yet. **Phantom currently blocks this flow** (see [Known limitations](#known-limitations)); a fix is planned.
+- **Two or three coins together:** If no single coin can make the payment, the app finds the cheapest two that can, for example 27% POPCAT + 73% BONK, or three when no two are enough, and shows why. This takes one transaction per coin, and the wallet asks once per transaction: the swaps go first, each after the one before it is confirmed, and the payment goes last. The payment is built again once the swapped USDC is in the wallet, so the wallet is never asked to sign a transaction that would fail. The app says what happens if a later step fails or is not approved: the recipient is not paid, and you keep the USDC and the coins not swapped yet.
 - **Safety:** SOL (needed for fees) is locked and never recommended. SKR, the Seeker's own token, is locked too until you turn on **Settings → Pay with SKR**, so it is never spent by accident. Before you sign, the recipient and amount from the QR code are shown for you to check.
 - **Activity:** Each payment is listed with a Solscan link. The list is stored only on the phone, per wallet address.
 - **Request money:** Enter an amount in USD, EUR or TRY. The app converts it to USDC with the CoinGecko rate and shows a Solana Pay QR code. The app watches for the payment by its `reference` and shows it when it arrives.
@@ -135,7 +135,7 @@ The default payment amount is about $0.10, and the app starts in simulate-only m
 | Request Money QR with CoinGecko fiat rates               | Done                                      |
 | "Paid" detection with `findReference`                    | Done (not yet tested with a real payment) |
 | UI design                                                | Done                                      |
-| Split payment across 2 or 3 tokens                       | Built; blocked by Phantom (fix planned)   |
+| Split payment across 2 or 3 tokens                       | Done (one approval per transaction)       |
 | Pay from USDC, or USDC + one coin                        | Done (tested on mainnet)                  |
 | Pay with SKR (opt-in in Settings)                        | Built, not yet tried with a real payment  |
 | Genesis Token perks                                      | Not planned                               |
@@ -164,7 +164,7 @@ tailpay never holds keys or funds. Your wallet signs every transaction. Before r
 
 - **Seed Vault** on Seeker uses the same MWA protocol but has not been tested on a device yet. Tested wallets: Phantom and Fake Wallet.
 - **Phantom notices:** Phantom shows "This domain is new" on the confirm screen because the app's domain was registered recently. This notice is Phantom's domain reputation check and fades as the domain ages.
-- **Split payment blocked by Phantom:** a split signs all its transactions in one approval. Phantom simulates each transaction on its own, and the last one fails there because it needs the USDC from the earlier swaps, so Phantom shows "Request blocked" and nothing is sent. Single-coin, USDC and USDC + coin payments are not affected. Planned fix: sign and send the swaps one by one, then build the final payment from the confirmed balance.
+- **Split payment and two-step payment ask several times:** each transaction gets its own wallet approval (since v1.0.1), because a wallet simulates each transaction on its own and the payment can only succeed after the swaps before it have landed. In Practice mode nothing is sent, so the final payment of a split (or the second step of a two-step payment) is checked but not signed when it needs the swapped USDC. A split payment has not yet been made with real funds.
 - **Out of scope:** Token-2022 tokens (including xStocks), ExactOut swaps, NFC.
 
 > Note: In many countries, spending a token can count as a taxable disposal.
