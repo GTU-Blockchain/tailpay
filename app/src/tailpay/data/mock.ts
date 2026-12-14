@@ -29,7 +29,6 @@ export const CONFIG = {
    * Keep this off for the demo; turn it on to route larger payments to "Over limit".
    */
   enforcePaymentLimit: false,
-  version: '0.4.0',
 }
 
 export type ActivityType = 'paid' | 'received' | 'failed'

@@ -1,6 +1,7 @@
 import React from 'react'
 import { StyleSheet, View } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
+import Constants from 'expo-constants'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { BackButton, SecondaryButton, TextLink } from '../components/Buttons'
 import { Tab, Toggle } from '../components/Controls'
@@ -9,7 +10,6 @@ import { CoinGeckoCredit } from '../components/CoinGeckoCredit'
 import { Txt } from '../components/Txt'
 import { useToast } from '../components/Toast'
 import { useWallet } from '@/src/wallet'
-import { CONFIG } from '../data/mock'
 import { shortAddress } from '../lib/format'
 import type { ScreenProps } from '../navigation/types'
 import { liveCapUsdc } from '../services/livePayment'
@@ -18,6 +18,9 @@ import { useAppState, type Appearance } from '../state/AppState'
 import { usePracticeMode } from '../state/practice'
 import { usePaysWithSkr } from '../state/skrStore'
 import { useTheme } from '../theme/ThemeProvider'
+
+/** The version the build was made with (app.json `expo.version`). */
+const APP_VERSION = Constants.expoConfig?.version ?? 'unknown'
 
 const APPEARANCES: { id: Appearance; label: string }[] = [
   { id: 'system', label: 'System' },
@@ -63,7 +66,7 @@ export function SettingsScreen({ navigation }: ScreenProps<'Settings'>) {
       <TopBar>
         <BackButton onPress={() => navigation.goBack()} />
         <Txt size={12} muted lh={1.3}>
-          Version {CONFIG.version}
+          Version {APP_VERSION}
         </Txt>
       </TopBar>
       <PageTitle title="Settings" />
