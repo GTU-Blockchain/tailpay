@@ -40,6 +40,7 @@ To pay with Solana Pay, you need enough of the exact token the recipient asks fo
 - **Demo video (1:25):** [youtu.be/1-jZ71aBTdQ](https://youtu.be/1-jZ71aBTdQ). It includes the real 0.25 USDC mainnet payment below.
 - **Real mainnet payment:** [0.25 USDC paid with BONK on Solscan](https://solscan.io/tx/61zPRtgqSgVLvny6zFaU8xpDyqgcHjG1kjLuC2pVbs1FCM1azXi4dXbLxEmvFou1VVSEzxQxBjAmYy8iySUTzXhS): one v0 transaction with the Jupiter swap (BONK → USDC) and the exact `transferChecked` of 0.25 USDC to the recipient, approved with one Phantom signature. The 0.005 USDC change came back to the payer.
 - **More real mainnet payments (14 Dec 2026, release APK + Phantom):** [0.30 USDC paid directly from USDC](https://solscan.io/tx/4DEKcYNy3PyCSbw4g1V4VFf8caGzxLNAAA33pjZGFa7tNs8YdtnwgByuRDYV3knuB1bba8RNAosDdDkHV9p6ahRY) and [1.00 USDC paid with 0.70 USDC + 1.49 JUP](https://solscan.io/tx/3vyaqRtyShcJ9ZRG6ZA3gPaqYfMRDyCeb3VHSYixUanQXFU9uUG1jwDQnkLQpGEqFvUkskohuoCQk1qWX6beFeyb) (USDC top-up: the swap and the full payment in one transaction, one signature).
+- **Real split payment (14 Dec 2026, v1.0.1 build + Phantom):** 0.44 USDC paid with JUP + BONK in two transactions, one approval each: [JUP → USDC swap](https://solscan.io/tx/24syUyxDeBB4RpEjFzSfosV9CphAJVNn7sS6Qqj7vjdvEGuJEFhBJZpSBB4hixWudCLF4KfXKeezc6ai8nPcK9LZ), then [BONK swap + exact 0.44 USDC payment](https://solscan.io/tx/2GFGAJ9GNFt8B6nAWBRMC4GboZghS1RyFb8QHwTojttBRiDFCfHo4JiSGB6wpPMBv8EmkpMHZTRi9P7XQoSxh3o4).
 
 > **Practice mode is on when the app starts.** Your wallet still opens and signs, and the payment is simulated on mainnet with real quotes, but nothing is sent. To make a real payment, turn off **Settings → Practice mode**. A real payment is capped at 1 USDC. Practice mode turns back on each time the app is opened, so nothing is ever spent by accident.
 
@@ -135,7 +136,7 @@ The default payment amount is about $0.10, and the app starts in simulate-only m
 | Request Money QR with CoinGecko fiat rates               | Done                                      |
 | "Paid" detection with `findReference`                    | Done (not yet tested with a real payment) |
 | UI design                                                | Done                                      |
-| Split payment across 2 or 3 tokens                       | Done (one approval per transaction)       |
+| Split payment across 2 or 3 tokens                       | Done (tested on mainnet, 2 coins)         |
 | Pay from USDC, or USDC + one coin                        | Done (tested on mainnet)                  |
 | Pay with SKR (opt-in in Settings)                        | Built, not yet tried with a real payment  |
 | Genesis Token perks                                      | Not planned                               |
@@ -164,7 +165,7 @@ tailpay never holds keys or funds. Your wallet signs every transaction. Before r
 
 - **Seed Vault** on Seeker uses the same MWA protocol but has not been tested on a device yet. Tested wallets: Phantom and Fake Wallet.
 - **Phantom notices:** Phantom shows "This domain is new" on the confirm screen because the app's domain was registered recently. This notice is Phantom's domain reputation check and fades as the domain ages.
-- **Split payment and two-step payment ask several times:** each transaction gets its own wallet approval (since v1.0.1), because a wallet simulates each transaction on its own and the payment can only succeed after the swaps before it have landed. In Practice mode nothing is sent, so the final payment of a split (or the second step of a two-step payment) is checked but not signed when it needs the swapped USDC. A split payment has not yet been made with real funds.
+- **Split payment and two-step payment ask several times:** each transaction gets its own wallet approval (since v1.0.1), because a wallet simulates each transaction on its own and the payment can only succeed after the swaps before it have landed. In Practice mode nothing is sent, so the final payment of a split (or the second step of a two-step payment) is checked but not signed when it needs the swapped USDC. A 2-coin split was paid on mainnet on 14 Dec 2026 (links under [Demo](#demo)).
 - **Out of scope:** Token-2022 tokens (including xStocks), ExactOut swaps, NFC.
 
 > Note: In many countries, spending a token can count as a taxable disposal.
