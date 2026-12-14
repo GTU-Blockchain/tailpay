@@ -63,7 +63,7 @@ You do **not** need any CoinGecko, Jupiter, or Solana RPC API keys to work on th
    ```
 2. Point `EXPO_PUBLIC_PROXY_URL` to the deployed Vercel proxy (replace `<project>` with the team's Vercel deployment URL):
    ```env
-   EXPO_PUBLIC_PROXY_URL=https://tailpaysol.vercel.app
+   EXPO_PUBLIC_PROXY_URL=https://tailpay.dev
    EXPO_PUBLIC_SOLANA_CLUSTER=mainnet-beta
    EXPO_PUBLIC_SIMULATE_ONLY=true
    EXPO_PUBLIC_USE_MOCKS=true

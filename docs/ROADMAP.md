@@ -11,7 +11,11 @@
 - Real 0.25 USDC mainnet payment ([README.md](../README.md) has the Solscan link).
 - Signed arm64 release APK submitted to the Solana dApp Store (in review).
 
-## v1.0.1 (dApp Store resubmission)
+## v1.0.2 (dApp Store resubmission)
+
+- The app identifies itself to wallets as `tailpay.dev`, a domain the project owns. The `.vercel.app` subdomain made wallet security tools show "Scam site detected" during transaction simulation, which caused the v1.0.0 and v1.0.1 rejections.
+
+## v1.0.1
 
 - One transaction per wallet prompt: split payments and the two-transaction fallback sign each transaction alone, and only after its unsigned simulation has fully succeeded. The final split payment (and fallback Transaction B) is built again after the earlier swaps confirm. Practice mode never signs a payment that needs USDC from swaps it did not send. Fixes the store rejection "a transaction could not be simulated successfully before signing" and Phantom's "Request blocked" on splits.
 - Readable message when the wallet request times out (instead of the raw `TimeoutException` text).

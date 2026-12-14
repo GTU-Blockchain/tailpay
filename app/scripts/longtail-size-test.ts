@@ -45,7 +45,7 @@ import {
 import { verifyCompiledAtomicPayTx } from '@/src/payment/verifyTx'
 import { type SolanaPayTransferRequest, USDC_MAINNET_MINT } from '@/src/solanaPay/types'
 
-const DEFAULT_DEPLOYED_PROXY_URL = 'https://tailpaysol.vercel.app'
+const DEFAULT_DEPLOYED_PROXY_URL = 'https://tailpay.dev'
 const PAYER_ADDRESS = '4yfXpcyBXeqm6aA1FHoNxnXLfrDRGgdSWkikH4TxeXEs'
 const EXISTING_RECIPIENT_ADDRESS = '9MiYisxWjScTp1x74Ahewf3mQ7tH55Fq2ExJTd5H1oZi'
 const PAYMENT_AMOUNT_USDC = '0.10'

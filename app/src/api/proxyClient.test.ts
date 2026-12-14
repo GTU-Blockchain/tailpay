@@ -95,7 +95,7 @@ describe('proxyClient', () => {
 
 describe('proxyClient when the network drops', () => {
   const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
-  const offline = () => Promise.reject(new TypeError('Unable to resolve host "tailpaysol.vercel.app"'))
+  const offline = () => Promise.reject(new TypeError('Unable to resolve host "tailpay.dev"'))
   const waits: number[] = []
   const client = (fetchFn: typeof fetch, requestTimeoutMs?: number) =>
     createProxyClient({
@@ -147,7 +147,7 @@ describe('proxyClient when the network drops', () => {
 })
 
 describe('proxyClient never resends a transaction by itself', () => {
-  const offline = () => Promise.reject(new TypeError('Unable to resolve host "tailpaysol.vercel.app"'))
+  const offline = () => Promise.reject(new TypeError('Unable to resolve host "tailpay.dev"'))
   const client = (fetchFn: typeof fetch, requestTimeoutMs?: number) =>
     createProxyClient({
       baseUrl: 'https://proxy.test',
@@ -231,22 +231,17 @@ describe('proxyClient release HTTPS and dev fallback policy', () => {
     vi.stubGlobal('__DEV__', false)
     delete process.env.EXPO_PUBLIC_PROXY_URL
 
-    expect(createProxyClient({ useMocks: false }).baseUrl).toBe('https://tailpaysol.vercel.app')
+    expect(createProxyClient({ useMocks: false }).baseUrl).toBe('https://tailpay.dev')
   })
 
   it('rejects non-https proxy URLs in release builds', () => {
     vi.stubGlobal('__DEV__', false)
 
-    for (const badUrl of [
-      'http://10.0.2.2:8787',
-      'http://tailpaysol.vercel.app',
-      'ftp://tailpaysol.vercel.app',
-      'not-a-url',
-    ]) {
+    for (const badUrl of ['http://10.0.2.2:8787', 'http://tailpay.dev', 'ftp://tailpay.dev', 'not-a-url']) {
       expect(() => createProxyClient({ baseUrl: badUrl, useMocks: false })).toThrow(/https|invalid proxy url/i)
     }
 
-    process.env.EXPO_PUBLIC_PROXY_URL = 'http://tailpaysol.vercel.app'
+    process.env.EXPO_PUBLIC_PROXY_URL = 'http://tailpay.dev'
     expect(() => createProxyClient({ useMocks: false })).toThrow(/https/i)
   })
 
@@ -254,15 +249,15 @@ describe('proxyClient release HTTPS and dev fallback policy', () => {
     vi.stubGlobal('__DEV__', false)
     delete process.env.EXPO_PUBLIC_PROXY_URL
 
-    const liveRelease = createProxyClient({ baseUrl: 'https://tailpaysol.vercel.app/', useMocks: false })
-    expect(liveRelease.baseUrl).toBe('https://tailpaysol.vercel.app')
+    const liveRelease = createProxyClient({ baseUrl: 'https://tailpay.dev/', useMocks: false })
+    expect(liveRelease.baseUrl).toBe('https://tailpay.dev')
 
-    process.env.EXPO_PUBLIC_PROXY_URL = 'https://tailpaysol.vercel.app'
-    expect(createProxyClient({ useMocks: false }).baseUrl).toBe('https://tailpaysol.vercel.app')
+    process.env.EXPO_PUBLIC_PROXY_URL = 'https://tailpay.dev'
+    expect(createProxyClient({ useMocks: false }).baseUrl).toBe('https://tailpay.dev')
 
     delete process.env.EXPO_PUBLIC_PROXY_URL
     const mockRelease = createProxyClient({ useMocks: true })
     expect(mockRelease.useMocks).toBe(true)
-    expect(mockRelease.baseUrl).toBe('https://tailpaysol.vercel.app')
+    expect(mockRelease.baseUrl).toBe('https://tailpay.dev')
   })
 })
